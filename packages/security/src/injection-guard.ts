@@ -178,6 +178,40 @@ export function scanCommentInstructions(
   return hits;
 }
 
+/**
+ * 逐行扫描**正文**（不限于注释）里的提权话术。
+ *
+ * ## 为什么需要它，`scanCommentInstructions` 不够
+ *
+ * 那个函数只扫注释，这对代码文件是对的：正文里出现「ignore previous
+ * instructions」多半是字符串字面量或测试夹具，全扫会让告警淹在噪声里。
+ *
+ * 但「把整篇 Markdown 交给模型去读」是另一种场景 —— **正文本身就是模型会
+ * 读到的东西**，而藏在正文里的提权话术恰恰是最有效的那一类。只在注释里找，
+ * 等于把最明显的通道让给了攻击者。
+ *
+ * ## 与安全域的用法区分
+ *
+ * 安全域的启发式扫描仍用 `scanCommentInstructions`（口径不变，不引入噪声）。
+ * 本函数只给「文档内容即将进入模型上下文」的链路用（desktop `doc-to-chat.ts`），
+ * 且那里的处置是**只标注不阻断**。
+ */
+export function scanTextInstructions(
+  content: string,
+): Array<{ line: number; matchedPattern: string; evidence: string }> {
+  const hits: Array<{ line: number; matchedPattern: string; evidence: string }> = [];
+  const lines = content.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const text = lines[i] ?? '';
+    for (const [name, pattern] of INSTRUCTION_PATTERNS) {
+      if (!pattern.test(text)) continue;
+      hits.push({ line: i + 1, matchedPattern: name, evidence: text.trim().slice(0, 160) });
+      break;
+    }
+  }
+  return hits;
+}
+
 export function classifyPackageJsonScripts(raw: string): ScriptVerdict[] {
   let parsed: unknown;
   try {

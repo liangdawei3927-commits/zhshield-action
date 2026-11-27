@@ -39,4 +39,19 @@ export type ChatEvent =
       /** 写档的范围核对告警；无越界 / 只讨论档时为 undefined */
       warning?: string;
     }
+  | {
+      /**
+       * 本轮改动已记账，界面据此显示「撤销本轮」入口。
+       *
+       * 只讨论档、没动文件的轮次、以及账本落库失败时**不发**这条 ——
+       * 界面缺省就是「没有可撤销的改动」，比挂一个点不动的按钮诚实。
+       */
+      type: 'write-ledger';
+      /** 账本轮次 id，撤销时按它取明细 */
+      roundId: string;
+      /** 本轮改了哪些文件（供界面直接列出，不必再查库） */
+      files: Array<{ path: string; changeKind: 'created' | 'modified' | 'deleted' }>;
+      /** 整轮不可撤销的原因（不是 git 仓库 / 脏文件过多 / 备份写失败） */
+      unavailableReason?: string;
+    }
   | { type: 'error'; message: string };

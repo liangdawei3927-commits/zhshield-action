@@ -320,6 +320,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     builtinAgents: () => ipcRenderer.invoke('chat:builtinAgents'),
     // 探测各家 CLI 是否可用（只查可执行文件，不发真实请求）
     probeChannels: () => ipcRenderer.invoke('chat:probeChannels'),
+    // 改动账本：列出可撤销的轮次 / 整轮撤销（撤销是真的写盘，主进程会先复核磁盘现状）
+    listWriteRounds: (sessionId: string) =>
+      ipcRenderer.invoke('chat:listWriteRounds', sessionId),
+    undoWriteRound: (roundId: string) => ipcRenderer.invoke('chat:undoWriteRound', roundId),
     // 增量按段推送：单角色首个 token 约 20 秒才到，不推增量界面会像卡死
     onEvent: (callback: (event: unknown) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);

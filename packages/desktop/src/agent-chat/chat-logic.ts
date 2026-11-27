@@ -27,7 +27,9 @@ import type {
   RemoveAgentPayload,
   SendPayload,
   SessionSummary,
+  UndoRoundReply,
   UpsertAgentPayload,
+  WriteLedgerState,
 } from './chat-contract';
 import { useChatStore, type ChatStore, type LoadSessionData } from './chat-store';
 
@@ -183,6 +185,8 @@ interface ChatActionsOpts {
   setThinking: (v: { key: string; name: string } | null) => void;
   setStreaming: (v: StreamingMap) => void;
   setError: (v: string | null) => void;
+  /** 撤销成功后清掉「可撤销」提示；null 表示当前没有待撤销的轮次 */
+  setWriteLedger: (v: WriteLedgerState | null) => void;
 }
 
 /** 保存（新增或更新）一名参与者 */
@@ -237,6 +241,42 @@ async function persistRemoveAgent(
 }
 
 /** 发言与角色保存（从 useChat 拆出，压缩 hook 体量） */
+/**
+ * 把撤销结果落到界面上。
+ *
+ * ## 为什么只有「全部退回」才清掉提示
+ *
+ * 部分成功时（某个文件在轮后被外部改过，或备份已缺失）如果把提示清掉，
+ * 界面就变成「什么都没发生」，而用户去 `git status` 仍会看到残留 ——
+ * 那正是本仓反复拒绝的假开关。所以只有 `skipped` 为空才清，否则用
+ * 横幅逐条说明哪几个没退成、为什么。
+ */
+function applyUndoResult(opts: ChatActionsOpts, res: UndoRoundReply): void {
+  const done = res.restored.length + res.removed.length;
+  if (done === 0) {
+    opts.setError(res.error ?? '撤销未成功：没有任何文件被退回');
+    return;
+  }
+  if (res.skipped.length > 0) {
+    opts.setError(
+      `已退回 ${done} 个文件，但以下未能退回：${formatSkipped(res.skipped)}。请手动核对。`,
+    );
+    return;
+  }
+  // 全退回：清掉提示与横幅，界面回到「没有待撤销改动」
+  opts.setWriteLedger(null);
+  opts.setError(null);
+}
+
+/** 未退成的文件清单；最多列 5 个，其余折成计数（横幅只有一行，列全了反而看不清） */
+function formatSkipped(skipped: UndoRoundReply['skipped']): string {
+  const rows = skipped
+    .slice(0, 5)
+    .map((s) => `${s.path}（${s.reason}）`)
+    .join('、');
+  return skipped.length > 5 ? `${rows} 等 ${skipped.length} 个` : rows;
+}
+
 function useChatActions(opts: ChatActionsOpts) {
   const { projectPath, serial, permission, activeIdRef, agentsRef } = opts;
 
@@ -286,7 +326,25 @@ function useChatActions(opts: ChatActionsOpts) {
     [activeIdRef, opts],
   );
 
-  return { send, stop, saveAgent, removeAgent };
+  /**
+   * 整轮撤销改动账本。结果如何呈现交给 {@link applyUndoResult}。
+   *
+   * 失败不重试：失败原因（备份缺失 / 路径越界 / 磁盘被外部改动）重试也是同样
+   * 的结果，而自动重试会变成反复写盘。把话说明白，让用户自己判断。
+   */
+  const undoRound = useCallback(
+    async (roundId: string) => {
+      const bridge = getBridge();
+      if (!bridge) {
+        opts.setError('当前版本未启用群聊接口，请重启应用。');
+        return;
+      }
+      applyUndoResult(opts, await bridge.undoWriteRound(roundId));
+    },
+    [opts],
+  );
+
+  return { send, stop, saveAgent, removeAgent, undoRound };
 }
 
 /** 三个订阅型副作用：拉列表 / 探测通道 / 事件推送 */
@@ -301,6 +359,7 @@ function useChatEffects(store: ChatStore, loadSessions: () => Promise<void>): vo
     setTotalTokens,
     setRunning,
     setError,
+    setWriteLedger,
   } = store;
 
   useEffect(() => {
@@ -319,6 +378,7 @@ function useChatEffects(store: ChatStore, loadSessions: () => Promise<void>): vo
     setTotalTokens,
     setRunning,
     setError,
+    setWriteLedger,
     loadSessions,
   });
 }
@@ -341,6 +401,7 @@ function pickChatView(store: ChatStore) {
     thinking: store.thinking,
     running: store.running,
     error: store.error,
+    writeLedger: store.writeLedger,
     totalCost: store.totalCost,
     totalTokens: store.totalTokens,
     loading: store.loading,
@@ -368,6 +429,7 @@ export function useChat(projectPath: string) {
     setRunning,
     setThinking,
     setStreaming,
+    setWriteLedger,
     serial,
     permission,
   } = store;
@@ -392,7 +454,7 @@ export function useChat(projectPath: string) {
 
   useChatEffects(store, loadSessions);
 
-  const { send, stop, saveAgent, removeAgent } = useChatActions({
+  const { send, stop, saveAgent, removeAgent, undoRound } = useChatActions({
     projectPath,
     serial,
     permission,
@@ -404,6 +466,7 @@ export function useChat(projectPath: string) {
     setThinking,
     setStreaming,
     setError,
+    setWriteLedger,
   });
 
   return {
@@ -417,6 +480,7 @@ export function useChat(projectPath: string) {
     stop,
     saveAgent,
     removeAgent,
+    undoRound,
   };
 }
 

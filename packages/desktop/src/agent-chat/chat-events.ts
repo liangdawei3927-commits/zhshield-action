@@ -6,7 +6,7 @@
  * 拆出来后每类事件的处理规则独立可读，也便于单独断言。
  */
 import type { ChatAgent, ChatMessage } from './chat-core';
-import type { ChatEventPayload } from './chat-contract';
+import type { ChatEventPayload, WriteLedgerState } from './chat-contract';
 import type { StreamingMap } from './chat-logic';
 
 /** 事件处理所需的状态写入器 */
@@ -19,6 +19,8 @@ export interface EventSink {
   setRunning: (v: boolean) => void;
   setError: (msg: string | null) => void;
   reloadSessions: () => void;
+  /** 本轮改动账本；null 表示当前没有可撤销的轮次 */
+  setWriteLedger: (v: WriteLedgerState | null) => void;
 }
 
 /** 清掉某个角色的流式临时内容 */
@@ -73,6 +75,20 @@ export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
       sink.reloadSessions();
       // 写档的范围核对结论走这里：不冒充「讨论失败」，但必须让用户看见
       if (e.warning) sink.setError(e.warning);
+      return;
+
+    case 'write-ledger':
+      // 只讨论档与「没动文件」的轮次主进程根本不发这条，故这里不必再判空。
+      // 单独一条状态而不是塞进 error：可撤销提示不是错误，混进错误横幅会让
+      // 用户以为这轮讨论失败了。
+      sink.setWriteLedger({
+        roundId: e.roundId ?? '',
+        files: (e.files ?? []).map((f) => ({
+          path: f.path,
+          changeKind: f.changeKind ?? 'modified',
+        })),
+        unavailableReason: e.unavailableReason ?? null,
+      });
       return;
 
     case 'error':

@@ -163,4 +163,61 @@ export interface ChatEventPayload {
   totalTokens?: number;
   /** 写档一轮结束后的范围核对告警（主进程 → 渲染层） */
   warning?: string;
+  /** `write-ledger` 专用：账本轮次 id（撤销时按它取明细） */
+  roundId?: string;
+  /**
+   * `write-ledger` 专用：本轮改了哪些文件。
+   *
+   * 主进程直接带上来，是为了让界面不必为了显示一个列表再走一趟 IPC ——
+   * 撤销时仍会按 `roundId` 从库里取权威明细。
+   */
+  files?: Array<{ path: string; changeKind?: 'created' | 'modified' | 'deleted' }>;
+  /** `write-ledger` 专用：整轮不可撤销的原因（非 git 仓库 / 备份失败等） */
+  unavailableReason?: string;
+}
+
+/**
+ * 界面上「本轮改动」那一条所需的最小状态。
+ *
+ * 放在 contract 层而不是 `chat-events.ts`：事件的**生产者**（主进程）与
+ * **消费者**（store + 界面）都要用同一个形状，而 `chat-store` 去 import
+ * `chat-events` 会绕成 `store → events → logic → store` 的循环。
+ * 这里只放类型，编译后消失，两边都拿得到同一份定义。
+ */
+export interface WriteLedgerState {
+  roundId: string;
+  files: Array<{ path: string; changeKind: 'created' | 'modified' | 'deleted' }>;
+  /** 非空表示这一轮退不回去，界面要明说而不是给一个点不动的按钮 */
+  unavailableReason: string | null;
+}
+
+/**
+ * 账本里的一轮（历史列表用）。
+ *
+ * `status` 三态而不是布尔：`unavailable` 是「这一轮压根没能留底」
+ * （不是 git 仓库 / 轮前脏文件过多 / 备份写失败），与「已经撤回过」是
+ * 两件完全不同的事，界面该说的话也不同。
+ */
+export interface LedgerRoundView {
+  id: string;
+  status: 'done' | 'undone' | 'unavailable';
+  fileCount: number;
+  createdAt: string;
+  undoneAt: string | null;
+  unavailableReason: string | null;
+  files: Array<{
+    path: string;
+    changeKind: 'created' | 'modified' | 'deleted';
+    /** 该文件是否已被撤回；false 而轮次已 undone 表示这个没退成 */
+    restored: boolean;
+  }>;
+}
+
+/** 整轮撤销的返回体；成功与部分成功都要回，界面逐条列出「退回去了 / 没退成」 */
+export interface UndoRoundReply {
+  ok: boolean;
+  restored: string[];
+  removed: string[];
+  skipped: Array<{ path: string; reason: string }>;
+  error?: string;
 }

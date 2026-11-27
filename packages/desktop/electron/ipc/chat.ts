@@ -63,6 +63,7 @@ import { resolveMcpServerPath } from '../agent-channels/mcp-injection';
 import { normalizeMcpTier, type McpTier } from '../mcp-tier';
 import { ensureAgents, toChatAgent, toChatMessage } from './chat-agents';
 import { registerChatGroupIpc } from './chat-groups';
+import { registerChatLedgerIpc } from './chat-ledger';
 import type { ChatEvent } from './chat-events-type';
 import { RunningRegistry, registerStopHandler } from './running-registry';
 import { getDb, requireDbReady, whenDbReady } from '../ipc-context';
@@ -349,6 +350,7 @@ function registerSendIpc(): void {
 
 export function registerChatIpc(): void {
   registerChatGroupIpc();
+  registerChatLedgerIpc();
   registerCreateSession();
   registerSessionRead();
   registerAgentIpc();

@@ -2357,7 +2357,10 @@
     "emptyHint2": "在下方輸入，或用 @ 指定由哪些 Agent 回答",
     "disclaimerDocs": "已允許改文件：僅 .md 等文件檔與 docs/ 目錄；發言自動改為序列，本輪結束後核對實際變更。",
     "disclaimerCode": "已允許改程式碼：文件、原始碼、測試與工程設定；不改相依清單、鎖檔與 CI，發言自動序列。",
-    "disclaimerAll": "已全允許：專案內任意檔案與本機命令；發言自動序列，請先提交或備份，本輪結束後核對實際變更。"
+    "disclaimerAll": "已全允許：專案內任意檔案與本機命令；發言自動序列，請先提交或備份，本輪結束後核對實際變更。",
+    "ledgerTitle": "本輪改動了 {count} 個檔案：",
+    "ledgerUndo": "撤銷本輪",
+    "ledgerUnavailable": "本輪改動無法撤銷：{reason}；請自行用 git 核對。"
   },
   "agentVerify": {
     "button": "多Agent核實",

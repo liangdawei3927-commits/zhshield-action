@@ -2357,7 +2357,10 @@
     "emptyHint2": "在下方输入，或用 @ 指定由哪些 Agent 回答",
     "disclaimerDocs": "已允许改文档：仅 .md 等文档文件与 docs/ 目录；发言自动串行，本轮结束后核对实际改动。",
     "disclaimerCode": "已允许改代码：文档、源码、测试与工程配置；不改依赖清单、锁文件与 CI，发言自动串行。",
-    "disclaimerAll": "已全允许：项目内任意文件与本地命令；发言自动串行，请先提交或备份，本轮结束后核对实际改动。"
+    "disclaimerAll": "已全允许：项目内任意文件与本地命令；发言自动串行，请先提交或备份，本轮结束后核对实际改动。",
+    "ledgerTitle": "本轮改动了 {count} 个文件：",
+    "ledgerUndo": "撤销本轮",
+    "ledgerUnavailable": "本轮改动无法撤销：{reason}；请自行用 git 核对。"
   },
   "agentVerify": {
     "button": "多Agent核实",

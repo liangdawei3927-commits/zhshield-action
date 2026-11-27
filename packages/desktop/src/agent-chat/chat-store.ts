@@ -21,7 +21,7 @@ import {
   type ChatMessage,
   type ChatPermission,
 } from './chat-core';
-import type { ChannelProbeInfo, SessionSummary } from './chat-contract';
+import type { ChannelProbeInfo, SessionSummary, WriteLedgerState } from './chat-contract';
 import type { StreamingMap } from './chat-logic';
 
 export interface ChatStore {
@@ -42,6 +42,9 @@ export interface ChatStore {
   setRunning: React.Dispatch<React.SetStateAction<boolean>>;
   error: string | null;
   setError: React.Dispatch<React.SetStateAction<string | null>>;
+  /** 本轮改动账本；null = 没有可撤销的轮次（只讨论档 / 没动文件 / 已切走） */
+  writeLedger: WriteLedgerState | null;
+  setWriteLedger: React.Dispatch<React.SetStateAction<WriteLedgerState | null>>;
   totalCost: number;
   setTotalCost: React.Dispatch<React.SetStateAction<number>>;
   totalTokens: number;
@@ -87,6 +90,7 @@ function useStateBundle() {
   const [thinking, setThinking] = useState<{ key: string; name: string } | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [writeLedger, setWriteLedger] = useState<WriteLedgerState | null>(null);
   const [totalCost, setTotalCost] = useState(0);
   const [totalTokens, setTotalTokens] = useState(0);
   const [serial, setSerial] = useState(false);
@@ -113,6 +117,8 @@ function useStateBundle() {
     setRunning,
     error,
     setError,
+    writeLedger,
+    setWriteLedger,
     totalCost,
     setTotalCost,
     totalTokens,

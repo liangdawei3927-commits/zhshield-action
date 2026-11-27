@@ -5,7 +5,7 @@
  * 「挂载即订阅、卸载即退订」的纯接线，与聊天状态机本身无关。
  */
 import { useEffect } from 'react';
-import type { ChannelProbeInfo, ChatEventPayload } from './chat-contract';
+import type { ChannelProbeInfo, ChatEventPayload, WriteLedgerState } from './chat-contract';
 import type { ChatMessage } from './chat-core';
 import { applyChatEvent } from './chat-events';
 
@@ -33,6 +33,8 @@ export interface ChatSubscriptionDeps {
   setTotalTokens: React.Dispatch<React.SetStateAction<number>>;
   setRunning: (v: boolean) => void;
   setError: (v: string | null) => void;
+  /** 本轮改动账本；null 表示没有可撤销的轮次 */
+  setWriteLedger: (v: WriteLedgerState | null) => void;
   loadSessions: () => Promise<void>;
 }
 
@@ -74,6 +76,7 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
     setTotalTokens,
     setRunning,
     setError,
+    setWriteLedger,
     loadSessions,
   } = deps;
 
@@ -90,6 +93,7 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
         addTokens: (delta) => setTotalTokens((c) => c + delta),
         setRunning,
         setError,
+        setWriteLedger,
         reloadSessions: () => void loadSessions(),
       });
     });
@@ -103,5 +107,6 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
     setTotalTokens,
     setRunning,
     setError,
+    setWriteLedger,
   ]);
 }

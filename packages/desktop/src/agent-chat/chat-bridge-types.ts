@@ -11,9 +11,11 @@ import type {
   ChannelProbeInfo,
   ChatGroupSummary,
   GroupMember,
+  LedgerRoundView,
   RemoveAgentPayload,
   SendPayload,
   SessionSummary,
+  UndoRoundReply,
   UpsertAgentPayload,
 } from './chat-contract';
 
@@ -53,6 +55,14 @@ export interface ChatBridge {
   stop: () => Promise<{ ok: boolean; error?: string }>;
   builtinAgents: () => Promise<BuiltinAgentTemplate[]>;
   probeChannels: () => Promise<{ ok: boolean; channels?: ChannelProbeInfo[] }>;
+  /** 列出该会话最近几轮的改动账本（新→旧） */
+  listWriteRounds: (sessionId: string) => Promise<{
+    ok: boolean;
+    rounds?: LedgerRoundView[];
+    error?: string;
+  }>;
+  /** 整轮撤销：会把文件真的写回磁盘，主进程先复核磁盘现状再决定是否覆盖 */
+  undoWriteRound: (roundId: string) => Promise<UndoRoundReply>;
   onEvent: (cb: (e: unknown) => void) => () => void;
 }
 

@@ -24,7 +24,16 @@ export function ChatCenter({ vm }: { vm: ChatPageVm }) {
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-zh-bg">
       {vm.docOpen ? (
-        <DocReader docs={vm.docs} onClose={() => vm.setDocOpen(false)} />
+        <DocReader
+          docs={vm.docs}
+          onClose={() => vm.setDocOpen(false)}
+          // 预填输入框后回到对话流：用户立刻能看到「送进去的是什么」，
+          // 并接着在同一个输入框里补自己的问题。不自动发送 —— 见 DocReader 注释
+          onSendToChat={(message) => {
+            vm.setDraft(message);
+            vm.setDocOpen(false);
+          }}
+        />
       ) : vm.chat.activeId === null ? (
         <EmptyTopicView
           group={vm.activeGroup}

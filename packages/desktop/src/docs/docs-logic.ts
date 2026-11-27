@@ -45,6 +45,14 @@ export interface DocsState {
   /** 已打开的文档，按打开顺序 —— 正文区的标签条直接渲染这个（2026-11-26 多文档） */
   openPaths: readonly string[];
   blocks: BlockNode[] | null;
+  /**
+   * 当前这篇的原文（未解析）。
+   *
+   * 只给「发给群聊」用：注入检测必须扫**原文** —— 解析后的 AST 丢掉了原始
+   * HTML 与零宽字符，而那一类内容恰恰是 `scanMarkdownHiddenLinks` 要抓的东西。
+   * 渲染仍然只用 `blocks`，不把原文交给 `MarkdownView`（那条零 HTML 通路不能破）。
+   */
+  rawContent: string | null;
   contentLoading: boolean;
   contentError: string | null;
   expanded: Set<string>;
@@ -143,9 +151,15 @@ function useDocContent(
   projectPath: string,
   activePath: string | null,
   contentToken: number,
-  cache: Map<string, BlockNode[]>,
-): { blocks: BlockNode[] | null; loading: boolean; error: string | null } {
+  cache: Map<string, { blocks: BlockNode[]; raw: string }>,
+): {
+  blocks: BlockNode[] | null;
+  rawContent: string | null;
+  loading: boolean;
+  error: string | null;
+} {
   const [blocks, setBlocks] = useState<BlockNode[] | null>(null);
+  const [rawContent, setRawContent] = useState<string | null>(null);
   const [status, setStatus] = useState<{ loading: boolean; error: string | null }>({
     loading: false,
     error: null,
@@ -154,13 +168,15 @@ function useDocContent(
   useEffect(() => {
     if (!activePath) {
       setBlocks(null);
+      setRawContent(null);
       setStatus({ loading: false, error: null });
       return;
     }
     let cancelled = false;
     // 切回读过的文档：先把上次解析结果放出去，再后台重读（见函数头注释）
     const cached = cache.get(activePath);
-    setBlocks(cached ?? null);
+    setBlocks(cached?.blocks ?? null);
+    setRawContent(cached?.raw ?? null);
     setStatus({ loading: cached === undefined, error: null });
 
     const api = getDocsApi();
@@ -174,8 +190,10 @@ function useDocContent(
       .then((file) => {
         if (cancelled) return;
         const parsed = parseMarkdown(file.content);
-        cache.set(activePath, parsed);
+        // 原文与解析结果一起缓存：注入检测要扫原文（AST 已丢掉隐藏字符）
+        cache.set(activePath, { blocks: parsed, raw: file.content });
         setBlocks(parsed);
+        setRawContent(file.content);
         setStatus({ loading: false, error: null });
       })
       .catch((e: unknown) => {
@@ -183,6 +201,7 @@ function useDocContent(
         // 读失败就别再拿旧缓存糊过去：盘上那篇可能已经没了或没权限
         cache.delete(activePath);
         setBlocks(null);
+        setRawContent(null);
         setStatus({
           loading: false,
           error: `打开失败：${e instanceof Error ? e.message : String(e)}`,
@@ -194,7 +213,7 @@ function useDocContent(
     };
   }, [projectPath, activePath, contentToken, cache]);
 
-  return { blocks, loading: status.loading, error: status.error };
+  return { blocks, rawContent, loading: status.loading, error: status.error };
 }
 
 /**
@@ -213,8 +232,9 @@ export function useDocs(projectPath: string): DocsState {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [reloadToken, setReloadToken] = useState(0);
   const [contentToken, setContentToken] = useState(0);
-  // 解析缓存：切回读过的文档时首帧就有正文（见 useDocContent 头注释）
-  const cache = useRef(new Map<string, BlockNode[]>());
+  // 解析缓存 + 原文缓存：切回读过的文档时首帧就有正文（见 useDocContent 头注释）；
+  // 原文另存一份供「发给群聊」前的注入检测使用
+  const cache = useRef(new Map<string, { blocks: BlockNode[]; raw: string }>());
 
   const resetTabs = useCallback(() => {
     cache.current.clear();
@@ -261,6 +281,7 @@ export function useDocs(projectPath: string): DocsState {
     activePath,
     openPaths: tabs.paths,
     blocks: content.blocks,
+    rawContent: content.rawContent,
     contentLoading: content.loading,
     contentError: content.error,
     expanded,

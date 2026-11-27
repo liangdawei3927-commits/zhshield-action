@@ -2348,7 +2348,9 @@
     "backToChat": "대화로 돌아가기",
     "opened": "열린 문서",
     "closeTab": "닫기",
-    "viewDocs": "문서 보기"
+    "viewDocs": "문서 보기",
+    "sendToChat": "채팅으로 보내기",
+    "sendToChatHint": "이 문서를 채팅 입력창에 채웁니다(자동 전송하지 않음)"
   },
   "chat": {
     "emptyHint": "첫 번째 논의를 시작하세요",

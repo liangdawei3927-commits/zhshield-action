@@ -24,6 +24,7 @@ import { useT } from '../i18n';
 import { MarkdownView } from './MarkdownView';
 import { DocTabs } from './DocTabs';
 import type { DocsState } from './docs-logic';
+import { buildDocChatMessage, scanDocForInjection } from './doc-to-chat';
 import { ViewToggle } from '../components/ui/ViewToggle';
 import { PANEL_GUTTER, PANEL_HEADER, VIEW_SLOT } from '../agent-chat/panel-header';
 
@@ -42,11 +43,15 @@ function ReaderHeader({
   docs,
   onCloseTab,
   onBackToChat,
+  onSendToChat,
 }: {
   docs: DocsState;
   onCloseTab: (path: string) => void;
   onBackToChat: () => void;
+  /** 把当前这篇带进群聊输入框；null 表示没有可发的文档（按钮不渲染） */
+  onSendToChat: (() => void) | null;
 }) {
+  const t = useT();
   return (
     <div className={`${PANEL_HEADER} gap-2 ${PANEL_GUTTER}`}>
       <DocTabs
@@ -57,6 +62,27 @@ function ReaderHeader({
       />
       {/* 位置由 `VIEW_SLOT` 决定，与聊天栏头那枚共用同一条类名 —— 切换时要停在原地 */}
       <span className={VIEW_SLOT}>
+        {onSendToChat && (
+          <button
+            onClick={onSendToChat}
+            className="flex items-center gap-1 px-2 h-7 rounded-md border border-zh-line bg-zh-card text-zh-ink-2 text-[12px] cursor-pointer hover:text-zh-ink transition-colors"
+            title={t('docs.sendToChatHint')}
+          >
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+            <span className="whitespace-nowrap">{t('docs.sendToChat')}</span>
+          </button>
+        )}
         <ViewToggle to="chat" onToggle={onBackToChat} />
       </span>
     </div>
@@ -102,7 +128,22 @@ function ReaderBody({ docs }: { docs: DocsState }) {
   );
 }
 
-export function DocReader({ docs, onClose }: { docs: DocsState; onClose: () => void }) {
+export function DocReader({
+  docs,
+  onClose,
+  onSendToChat,
+}: {
+  docs: DocsState;
+  onClose: () => void;
+  /**
+   * 把当前这篇交给群聊输入框（`null` 表示本页不提供该入口）。
+   *
+   * 只**预填草稿**、不直接发送：用户要能先看见「送进去的是什么」再补自己的
+   * 问题。直接自动发送会让人事后翻记录才想起当时发了什么 ——
+   * 而群聊里每条发言都是要留在记录里被回看的。
+   */
+  onSendToChat?: (message: string) => void;
+}) {
   /**
    * 关掉一枚标签。
    *
@@ -116,10 +157,36 @@ export function DocReader({ docs, onClose }: { docs: DocsState; onClose: () => v
     if (last) onClose();
   };
 
+  /**
+   * 「发给群聊」。
+   *
+   * 检测用**原文**而不是解析后的 AST：`MarkdownView` 已经把原始 HTML 与零宽
+   * 字符丢掉了，而那些正是 `scanMarkdownHiddenLinks` 要抓的隐蔽通道 ——
+   * 拿 AST 去扫等于永远扫不出东西。
+   *
+   * 正文还没读完（`rawContent` 为 null）时不渲染按钮：发一条「请读某文件」
+   * 而不带任何检测结果，等于告诉用户「这篇是干净的」，而其实根本没扫过。
+   */
+  const sendToChat =
+    onSendToChat && docs.activePath && docs.rawContent !== null
+      ? () =>
+          onSendToChat(
+            buildDocChatMessage({
+              path: docs.activePath as string,
+              findings: scanDocForInjection(docs.rawContent as string, docs.activePath as string),
+            }),
+          )
+      : null;
+
   return (
     <div className="flex flex-col flex-1 min-h-0 min-w-0 bg-zh-bg">
       {/* 标签条已经在栏头里了（不再单独占一行），栏头吃满 44px */}
-      <ReaderHeader docs={docs} onCloseTab={closeTab} onBackToChat={onClose} />
+      <ReaderHeader
+        docs={docs}
+        onCloseTab={closeTab}
+        onBackToChat={onClose}
+        onSendToChat={sendToChat}
+      />
       <ReaderBody docs={docs} />
     </div>
   );

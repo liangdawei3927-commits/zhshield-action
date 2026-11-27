@@ -2348,7 +2348,9 @@
     "backToChat": "会話に戻る",
     "opened": "開いているドキュメント",
     "closeTab": "閉じる",
-    "viewDocs": "ドキュメントを表示"
+    "viewDocs": "ドキュメントを表示",
+    "sendToChat": "チャットに送る",
+    "sendToChatHint": "このドキュメントをチャット入力欄に読み込みます（自動送信はしません）"
   },
   "chat": {
     "emptyHint": "最初のラウンドを始めましょう",

@@ -2348,7 +2348,9 @@
     "backToChat": "Back to chat",
     "opened": "Open documents",
     "closeTab": "Close",
-    "viewDocs": "View docs"
+    "viewDocs": "View docs",
+    "sendToChat": "Send to chat",
+    "sendToChatHint": "Drop this doc into the group chat composer (prefills only, never auto-sends)"
   },
   "chat": {
     "emptyHint": "Start the first round",

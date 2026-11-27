@@ -2348,7 +2348,9 @@
     "backToChat": "返回對話",
     "opened": "已開啟的文件",
     "closeTab": "關閉",
-    "viewDocs": "檢視文件"
+    "viewDocs": "檢視文件",
+    "sendToChat": "傳給群聊",
+    "sendToChatHint": "把這篇文件帶進群聊輸入框（只預填，不會自動傳送）"
   },
   "chat": {
     "emptyHint": "開始第一輪討論",

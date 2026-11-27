@@ -2348,7 +2348,9 @@
     "backToChat": "返回对话",
     "opened": "已打开的文档",
     "closeTab": "关闭",
-    "viewDocs": "查看文档"
+    "viewDocs": "查看文档",
+    "sendToChat": "发给群聊",
+    "sendToChatHint": "把这篇文档带进群聊输入框（只预填，不会自动发送）"
   },
   "chat": {
     "emptyHint": "开始第一轮讨论",

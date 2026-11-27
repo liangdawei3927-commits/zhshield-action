@@ -31,6 +31,7 @@ import {
 } from './commands';
 // 检测能力矩阵命令：声明 vs 实际（CI 门禁用）
 import { runCapabilityCommand } from './capability-command';
+import { runAcceptCommand } from './accept-command';
 
 // 双模兼容：bundle 为 CJS（esbuild format:'cjs'），__dirname 原生可用；
 // 开发态（tsx 以 ESM 运行）__dirname 未声明，typeof 安全返回 undefined，
@@ -70,6 +71,10 @@ zhshield — 智汇码盾 代码质量治理
   zhshield capability               检测能力矩阵：每个域「声明了多少 / 实际会执行多少」
                                      有 active 规则永远不会执行时 exit 2（CI 门禁）
   zhshield sop sync            从云端拉取 SOP 规则（验签后落盘，供无桌面端的 CI 使用）
+  zhshield accept --before <改动前.json> --after <改动后.json> [--target <file>:<ruleId> ...]
+                               修复验收：判定改动是否真的消除了指定问题（按 (文件,规则)
+                               计数比对，不受行号位移影响）。全部 fixed 时 exit 0，
+                               未消除/恶化/证据不足时 exit 1
   zhshield help                显示此帮助
 
 选项:
@@ -88,6 +93,11 @@ zhshield — 智汇码盾 代码质量治理
   --format <fmt>  报告格式: text(默认) | json | sarif
   --report <path> 机器可读报告输出路径 (json/sarif 时生效)
   --fail-on <lvl> 阻断阈值: guard/refactor/pipeline 默认 error | inspect 默认 none(仅报告) | warning | info | 合法值: error | warning | info | none
+
+  accept 专用:
+  --before <path> 改动前的重构报告（json）
+  --after <path>  改动后的重构报告（json）
+  --target <f:r>  验收目标 <文件>:<规则id>，可重复；省略则做整体趋势比对
 `);
 }
 
@@ -162,6 +172,43 @@ function applyBooleanFlag(arg: string, opts: CLIOptions): boolean {
   }
 }
 
+/** 需要取下一个参数作为值的开关：`--dir <path>` 之类 */
+type ValueFlagHandler = (opts: CLIOptions, value: string | undefined) => void;
+
+const VALUE_FLAGS: Record<string, ValueFlagHandler> = {
+  '--dir': (o, v) => {
+    o.dir = v || o.dir;
+  },
+  '--format': (o, v) => {
+    o.format = (v as CLIOptions['format']) || o.format;
+  },
+  '--report': (o, v) => {
+    o.report = v || o.report;
+  },
+  '--domains': (o, v) => {
+    o.domains = v || o.domains;
+  },
+  '--before': (o, v) => {
+    o.acceptBefore = v || o.acceptBefore;
+  },
+  '--after': (o, v) => {
+    o.acceptAfter = v || o.acceptAfter;
+  },
+  '--target': (o, v) => {
+    // 可重复给出：`--target a.ts:rule --target b.ts:rule`
+    if (v) (o.acceptTargets ??= []).push(v);
+  },
+};
+
+/** 解析 `--fail-on`：非法值（含缺参/空串）直接报错退出，禁止静默降级为默认阈值 */
+function applyFailOn(opts: CLIOptions, raw: string | undefined): void {
+  if (!isFailOnValue(raw)) {
+    console.error(`[CLI] 非法 --fail-on 值: ${raw ?? '(空)'}，合法值: ${FAIL_ON_VALUES.join(' | ')}`);
+    process.exit(2);
+  }
+  opts.failOn = raw;
+}
+
 function parseFlags(args: string[], opts: CLIOptions): boolean {
   let explicitFailOn = false;
   for (let i = 1; i < args.length; i++) {
@@ -171,32 +218,19 @@ function parseFlags(args: string[], opts: CLIOptions): boolean {
       i = hookNext;
       continue;
     }
-    switch (args[i]) {
-      case '--dir':
-        opts.dir = args[++i] || opts.dir;
-        break;
-      case '--format':
-        opts.format = (args[++i] as CLIOptions['format']) || opts.format;
-        break;
-      case '--report':
-        opts.report = args[++i] || opts.report;
-        break;
-      case '--domains':
-        opts.domains = args[++i] || opts.domains;
-        break;
-      case '--fail-on': {
-        // 解析边界校验：非法值（含缺参/空串）直接报错退出，禁止静默降级为默认阈值
-        const raw = args[++i];
-        if (!isFailOnValue(raw)) {
-          console.error(
-            `[CLI] 非法 --fail-on 值: ${raw ?? '(空)'}，合法值: ${FAIL_ON_VALUES.join(' | ')}`,
-          );
-          process.exit(2);
-        }
-        opts.failOn = raw;
-        explicitFailOn = true;
-        break;
-      }
+
+    const token = args[i];
+    if (token === '--fail-on') {
+      applyFailOn(opts, args[i + 1]);
+      explicitFailOn = true;
+      i++; // 消费值
+      continue;
+    }
+
+    const handler = VALUE_FLAGS[token];
+    if (handler) {
+      handler(opts, args[i + 1]);
+      i++; // 消费值
     }
   }
   return explicitFailOn;
@@ -224,6 +258,75 @@ async function main(): Promise<void> {
   }
 }
 
+/**
+ * 装配 runner：机器可读格式下把人类日志切到 stderr，
+ * 否则日志混进 stdout 会让 `--format json/sarif` 的产物不是合法 JSON
+ *（实测 `accept --format json` 因前两行 Pipeline 日志解析失败）。
+ */
+function createRunner(
+  opts: CLIOptions,
+  projectDir: string,
+  sopDir: string | null | undefined,
+): PipelineRunner {
+  const machineReadable = opts.format === 'json' || opts.format === 'sarif';
+  const logOpt = machineReadable ? { logStream: 'stderr' as const } : {};
+  const config = sopDir ? { configDir: sopDir, ...logOpt } : machineReadable ? logOpt : undefined;
+  return new PipelineRunner(projectDir, config);
+}
+
+/** SOP 规则注册为 0 条时的降级警告：引擎在盲检，所有检查都会默认通过 */
+function warnBlindScan(summary: SopSourceSummary): void {
+  if (summary.total !== 0) return;
+  console.error(
+    '[CLI] ============================================================\n' +
+      '[CLI] 降级警告: SOP 规则注册为 0 条 — 引擎处于盲检状态，所有检查将默认通过。\n' +
+      '[CLI] 请检查规则目录（presets/sop-templates 下应包含 guard/inspect/security/sentinel/evolve 域目录）。\n' +
+      '[CLI] ============================================================\n',
+  );
+  process.exitCode = 2;
+}
+
+/** 各命令共用的执行环境 */
+interface CommandContext {
+  runner: PipelineRunner;
+  opts: CLIOptions;
+  reporter: ConsoleReporter;
+  projectDir: string;
+}
+
+/** 按命令分发。各命令实现多以 process.exit() 终止，故此处不回传结果 */
+async function dispatchCommand(ctx: CommandContext): Promise<void> {
+  const { runner, opts, reporter, projectDir } = ctx;
+  switch (opts.command) {
+    case 'guard':
+      await runGuardCommand(runner, opts, reporter, projectDir);
+      return;
+    case 'inspect':
+      await runInspectCommand(runner, opts, reporter, projectDir);
+      return;
+    case 'refactor':
+      await runRefactorCommand(runner, opts, reporter, projectDir);
+      return;
+    case 'pipeline':
+      await runPipelineCommand(runner, opts, { reporter, projectDir });
+      return;
+    case 'baseline':
+      await runBaselineCommand(runner, opts, reporter, projectDir);
+      return;
+    case 'capability':
+      await runCapabilityCommand(runner, opts);
+      return;
+    case 'accept':
+      // 纯离线比对两份既有报告，不派发任何扫描器，故无需 runner
+      runAcceptCommand(opts);
+      return;
+    default:
+      console.error(`未知命令: ${opts.command}`);
+      printUsage();
+      process.exit(1);
+  }
+}
+
 /** 加载 SOP 规则（内置 + 云端同步）并按命令分发执行 */
 async function runPipeline(opts: CLIOptions, reporter: ConsoleReporter): Promise<void> {
   // `sop sync` 在这里分流：它只取数不扫描，走下面那条路会先白载 43 条内置规则，
@@ -234,50 +337,18 @@ async function runPipeline(opts: CLIOptions, reporter: ConsoleReporter): Promise
   }
 
   const projectDir = resolveProjectDir(opts.dir);
-  const sopDir = resolveBundledSopDir(baseDir);
-  const runner = new PipelineRunner(projectDir, sopDir ? { configDir: sopDir } : undefined);
+  const runner = createRunner(opts, projectDir, resolveBundledSopDir(baseDir));
   const summary = await loadSopRulesWithCloud(runner);
   for (const line of formatSopSourceBanner(summary)) console.error(line);
   // 必须在分发**之前**注入：命令实现以 process.exit() 终止进程，switch 之后的所有代码
   // 在真实进程里都不可达（本轮实测踩到，见 sop-banner.ts 头注释的形态⑧）。
   setSopSourceSummary(summary);
 
-  if (opts.sop && summary.total === 0) {
-    console.error(
-      '[CLI] ============================================================\n' +
-        '[CLI] 降级警告: SOP 规则注册为 0 条 — 引擎处于盲检状态，所有检查将默认通过。\n' +
-        '[CLI] 请检查规则目录（presets/sop-templates 下应包含 guard/inspect/security/sentinel/evolve 域目录）。\n' +
-        '[CLI] ============================================================\n',
-    );
-    process.exitCode = 2;
-  }
+  if (opts.sop) warnBlindScan(summary);
 
-  switch (opts.command) {
-    case 'guard':
-      await runGuardCommand(runner, opts, reporter, projectDir);
-      break;
-    case 'inspect':
-      await runInspectCommand(runner, opts, reporter, projectDir);
-      break;
-    case 'refactor':
-      await runRefactorCommand(runner, opts, reporter, projectDir);
-      break;
-    case 'pipeline':
-      await runPipelineCommand(runner, opts, { reporter, projectDir });
-      break;
-    case 'baseline':
-      await runBaselineCommand(runner, opts, reporter, projectDir);
-      break;
-    case 'capability':
-      await runCapabilityCommand(runner, opts);
-      break;
-    default:
-      console.error(`未知命令: ${opts.command}`);
-      printUsage();
-      process.exit(1);
-  }
+  await dispatchCommand({ runner, opts, reporter, projectDir });
 
-  // 命令若正常返回（未 exit），此处收尾；命令已 exit 时下面两行不会执行
+  // 命令若正常返回（未 exit），此处收尾；命令已 exit 时下面这行不会执行
   await runner.destroy();
 }
 

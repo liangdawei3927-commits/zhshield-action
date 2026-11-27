@@ -3,7 +3,9 @@ import { SEVERITY_CONFIG } from './performance-logic';
 import { useT } from '../i18n';
 import { ResultCard } from '../components/ui/ResultCard';
 import { CopyToAiButton } from '../components/ui/CopyToAiButton';
-import { CopyAllToAiButton } from '../components/ui/CopyAllToAiButton';
+import { VerifySingleIssueButton } from '../components/ui/VerifyWithAgentsButton';
+import { VerifyActionsRow } from '../components/ui/VerifyActionsRow';
+import { performanceIssueToAiIssue } from './performance-logic';
 import { SeverityBadge } from '../components/ui/SeverityBadge';
 
 function IssueCard({
@@ -15,6 +17,7 @@ function IssueCard({
 }) {
   const t = useT();
   const cfg = SEVERITY_CONFIG[issue.severity] ?? SEVERITY_CONFIG.low;
+  const mapped = performanceIssueToAiIssue(issue);
   return (
     <ResultCard>
       <div className="flex items-center gap-3">
@@ -25,7 +28,12 @@ function IssueCard({
             {t('page.performance.autoFixable')}
           </span>
         )}
-        <CopyToAiButton className="ml-auto" onClick={() => onCopyToAi(issue)} />
+        <VerifySingleIssueButton
+          issue={mapped}
+          domainLabel={t('nav.performance')}
+          className="ml-auto"
+        />
+        <CopyToAiButton onClick={() => onCopyToAi(issue)} />
       </div>
       <div className="mt-2 text-xs text-zh-muted">
         {issue.file}
@@ -58,7 +66,12 @@ export function IssuesPanel({
           <span className="text-xs text-zh-muted">
             {t('page.performance.copyAllHint', { count: issues.length })}
           </span>
-          <CopyAllToAiButton onClick={onCopyAll} />
+          <VerifyActionsRow
+            issues={issues.map(performanceIssueToAiIssue)}
+            title={t('page.performance.source')}
+            domainLabel={t('nav.performance')}
+            onCopyAll={onCopyAll}
+          />
         </div>
       )}
       <div className="space-y-3">

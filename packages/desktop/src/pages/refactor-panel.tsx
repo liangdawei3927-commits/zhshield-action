@@ -12,6 +12,9 @@ import { BounceCard } from '../components/ui/Bounce';
 import { ResultCard } from '../components/ui/ResultCard';
 import { CopyToAiButton } from '../components/ui/CopyToAiButton';
 import { CopyAllToAiButton } from '../components/ui/CopyAllToAiButton';
+import { VerifySingleIssueButton } from '../components/ui/VerifyWithAgentsButton';
+import { VerifyActionsRow } from '../components/ui/VerifyActionsRow';
+import { refactorSmellToAiIssue } from './refactor-logic';
 
 /**
  * 「一键应用自动修复」按钮：带二次确认行（写盘动作，先备份再改）。
@@ -108,8 +111,17 @@ export function AutoFixUndoBar({
   );
 }
 
-function SmellRow({ smell, onCopy }: { smell: Smell; onCopy: () => void }) {
+function SmellRow({
+  smell,
+  onCopy,
+}: {
+  smell: Smell;
+  onCopy: () => void;
+}) {
   const t = useT();
+  const issue = refactorSmellToAiIssue(smell.location.filePath, smell);
+  /** 域展示名：进核实的群名，用导航栏同一份文案（术语只在一个地方定义） */
+  const domainLabel = t('nav.refactor');
   return (
     <BounceCard className="flex items-start gap-3 p-3 rounded-lg bg-zh-panel">
       <span
@@ -128,6 +140,12 @@ function SmellRow({ smell, onCopy }: { smell: Smell; onCopy: () => void }) {
           {t('page.refactor.suggestion', { suggestion: smell.suggestion.description })}
         </p>
       </div>
+      {/* 核实与复制并列：不信这条结论就点核实让多家交叉验证，确定要改就复制给 AI */}
+      <VerifySingleIssueButton
+        issue={issue}
+        domainLabel={domainLabel}
+        className="shrink-0 mt-0.5"
+      />
       <CopyToAiButton className="shrink-0" onClick={onCopy} />
     </BounceCard>
   );
@@ -143,6 +161,7 @@ export function SmellGroupPanel({
   onCopyItem: (smell: Smell) => void;
 }) {
   const t = useT();
+  const issues = group.items.map((smell) => refactorSmellToAiIssue(smell.location.filePath, smell));
   return (
     <ResultCard variant="score">
       <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
@@ -159,7 +178,14 @@ export function SmellGroupPanel({
             </span>
           ) : null}
         </div>
-        <CopyAllToAiButton onClick={onCopyGroup} />
+        {/* 核实放在「全部复制」左边：两者都是对整类的动作，
+            先核实（这些真的成立吗）再复制（怎么改）符合决策顺序 */}
+        <VerifyActionsRow
+          issues={issues}
+          title={t(group.label)}
+          domainLabel={t('nav.refactor')}
+          onCopyAll={onCopyGroup}
+        />
       </div>
       <div className="flex flex-col gap-2">
         {group.items.map((smell) => (

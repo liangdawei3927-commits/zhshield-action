@@ -38,28 +38,63 @@
     "@zh/sentinel": "workspace:*",
     "@zh/shared": "workspace:*",
     "electron-updater": "^6.3.9",
+    "marked": "^18.2.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zod": "^4.6.6"
   },
   "dependenciesMeta": {
-    "@zh/db": { "injected": true },
-    "@zh/dependency": { "injected": true },
-    "@zh/evolve": { "injected": true },
-    "@zh/fingerprint": { "injected": true },
-    "@zh/garbage": { "injected": true },
-    "@zh/guard": { "injected": true },
-    "@zh/i18n": { "injected": true },
-    "@zh/inspect": { "injected": true },
-    "@zh/kernel": { "injected": true },
-    "@zh/performance": { "injected": true },
-    "@zh/pipeline": { "injected": true },
-    "@zh/refactor": { "injected": true },
-    "@zh/reporter": { "injected": true },
-    "@zh/scoring": { "injected": true },
-    "@zh/security": { "injected": true },
-    "@zh/sentinel": { "injected": true },
-    "@zh/shared": { "injected": true }
+    "@zh/db": {
+      "injected": true
+    },
+    "@zh/dependency": {
+      "injected": true
+    },
+    "@zh/evolve": {
+      "injected": true
+    },
+    "@zh/fingerprint": {
+      "injected": true
+    },
+    "@zh/garbage": {
+      "injected": true
+    },
+    "@zh/guard": {
+      "injected": true
+    },
+    "@zh/i18n": {
+      "injected": true
+    },
+    "@zh/inspect": {
+      "injected": true
+    },
+    "@zh/kernel": {
+      "injected": true
+    },
+    "@zh/performance": {
+      "injected": true
+    },
+    "@zh/pipeline": {
+      "injected": true
+    },
+    "@zh/refactor": {
+      "injected": true
+    },
+    "@zh/reporter": {
+      "injected": true
+    },
+    "@zh/scoring": {
+      "injected": true
+    },
+    "@zh/security": {
+      "injected": true
+    },
+    "@zh/sentinel": {
+      "injected": true
+    },
+    "@zh/shared": {
+      "injected": true
+    }
   },
   "devDependencies": {
     "@electron/windows-sign": "^2.0.6",

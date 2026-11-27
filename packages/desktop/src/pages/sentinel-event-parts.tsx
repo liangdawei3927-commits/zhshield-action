@@ -12,7 +12,8 @@ import { useT } from '../i18n';
 import { Bounce } from '../components/ui/Bounce';
 import { ResultCard } from '../components/ui/ResultCard';
 import { CopyToAiButton } from '../components/ui/CopyToAiButton';
-import { CopyAllToAiButton } from '../components/ui/CopyAllToAiButton';
+import { VerifySingleIssueButton } from '../components/ui/VerifyWithAgentsButton';
+import { VerifyActionsRow } from '../components/ui/VerifyActionsRow';
 import { useToast } from '../components/ui/Toast';
 import { copyIssuesToAi } from '../utils/copyToAi';
 import { reportFalsePositive } from '../services/engineApi';
@@ -132,6 +133,7 @@ function EventRow({ event, projectPath }: { event: SentinelEventItem; projectPat
           >
             {t('page.sentinel.markFalsePositive')}
           </Bounce>
+          <VerifySingleIssueButton issue={eventToAiFixIssue(event)} domainLabel={t('nav.sentinel')} />
           <CopyToAiButton
             onClick={() => copyIssuesToAi(projectPath, toast, [eventToAiFixIssue(event)])}
           />
@@ -194,7 +196,12 @@ export function EventsPanel({
           <span className="text-xs text-zh-muted">
             {t('page.sentinel.copyAllHint', { count: events.length })}
           </span>
-          <CopyAllToAiButton onClick={handleCopyAll} />
+          <VerifyActionsRow
+            issues={events.map((e) => eventToAiFixIssue(e))}
+            title={t('page.sentinel.aiFixSource')}
+            domainLabel={t('nav.sentinel')}
+            onCopyAll={handleCopyAll}
+          />
         </div>
       )}
       <div className="space-y-2">

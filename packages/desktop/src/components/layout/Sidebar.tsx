@@ -9,10 +9,17 @@ import {
 } from './sidebar-interactive';
 import { ThemeSection, LanguageSection, AboutSection } from './sidebar-about';
 import { SidebarOverlay } from './sidebar-common';
-import { EngineStatusSection, WisdomBrainCard, type EngineCardProps } from './sidebar-status';
+import { EngineStatusSection, WisdomBrainCard } from './sidebar-status';
 import type { ProjectInfo } from './sidebar-interactive';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useT } from '../../i18n';
+
+/**
+ * 侧边栏面板的完整入参：壳层（`Sidebar`）与内部分区（`SidebarBody`）共用同一份。
+ *
+ * `onRemoveProject` 只在壳层用（面板内部拿的是 `onRequestDelete`，先弹确认再删），
+ * 故从面板入参里剔除 —— 否则 `SidebarBody` 会收到一个它永远不用的回调。
+ */
 interface SidebarProps {
   open: boolean;
   onClose: () => void;
@@ -32,81 +39,78 @@ interface SidebarProps {
   intelligentLoading: boolean;
 }
 
-function SidebarPanel({
+type SidebarPanelProps = Omit<SidebarProps, 'onRemoveProject'> & {
+  /** 面板内的删除动作先弹确认，确认后才落到壳层的 onRemoveProject */
+  onRequestDelete: (project: ProjectInfo) => void;
+};
+
+/** 侧边栏滚动区里的各分区（项目 / 大脑 / 引擎 / 外观 / 语言 / 关于） */
+function SidebarBody({
   open,
   onClose,
+  onNavigate,
+  currentPage,
   projects,
   currentProjectIndex,
   onSwitchProject,
-  onNavigate,
   onAddProject,
   onRequestDelete,
+  onOpenProjectProfile,
   aiTool,
   aiApplying,
   onToggleAiTool,
   intelligentEnabled,
   setIntelligentEnabled,
   intelligentLoading,
-  currentPage,
-  onOpenProjectProfile,
-}: {
-  open: boolean;
-  onClose: () => void;
-  projects: ProjectInfo[];
-  currentProjectIndex: number;
-  onSwitchProject: (index: number) => void;
-  onNavigate: (page: string) => void;
-  onAddProject: () => void;
-  onRequestDelete: (project: ProjectInfo) => void;
-  aiTool: AiToolConfigData | null;
-  aiApplying: boolean;
-  onToggleAiTool: (enabled: boolean) => void;
-  currentPage: string;
-  onOpenProjectProfile: (project: ProjectInfo, index: number) => void;
-} & EngineCardProps) {
+}: SidebarPanelProps) {
+  return (
+    <div
+      key={open ? 'sidebar-open' : 'sidebar-closed'}
+      className="flex-1 overflow-y-auto px-4 py-5 space-y-8"
+    >
+      <ProjectsSection
+        projects={projects}
+        currentProjectIndex={currentProjectIndex}
+        onSwitchProject={onSwitchProject}
+        onNavigate={onNavigate}
+        onClose={onClose}
+        onAddProject={onAddProject}
+        onRequestDelete={onRequestDelete}
+        onOpenProjectProfile={onOpenProjectProfile}
+      />
+      <WisdomBrainCard />
+      <EngineStatusSection
+        intelligentEnabled={intelligentEnabled}
+        setIntelligentEnabled={setIntelligentEnabled}
+        intelligentLoading={intelligentLoading}
+      />
+      {/* ⛔ AI 工具暂下线：功能未闭环（仍需手动搬运给外部 AI），入口隐藏。
+          勿改回直接渲染 — 恢复需用户明确指示并同步文档/e2e（见 feature-flags.ts） */}
+      {FEATURE_AI_TOOL_ENABLED && (
+        <AiToolSection aiTool={aiTool} aiApplying={aiApplying} onToggleAiTool={onToggleAiTool} />
+      )}
+      {/* ⛔ 规则进化暂下线：用户规模未达千人门槛，单人判断不能成为可信标准。勿改回直接渲染 */}
+      {FEATURE_EVOLVE_ENABLED && (
+        <EvolveSection currentPage={currentPage} onNavigate={onNavigate} onClose={onClose} />
+      )}
+      <ThemeSection />
+      <LanguageSection />
+      <AboutSection />
+    </div>
+  );
+}
+
+function SidebarPanel(props: SidebarPanelProps) {
   return (
     <aside
       className="fixed top-0 right-0 z-50 h-full bg-zh-card shadow-2xl flex flex-col transition-transform duration-300 ease-out"
       style={{
         width: 280,
-        transform: open ? 'translateX(0)' : 'translateX(100%)',
+        transform: props.open ? 'translateX(0)' : 'translateX(100%)',
       }}
     >
-      <SidebarHeader onClose={onClose} />
-
-      <div
-        key={open ? 'sidebar-open' : 'sidebar-closed'}
-        className="flex-1 overflow-y-auto px-4 py-5 space-y-8"
-      >
-        <ProjectsSection
-          projects={projects}
-          currentProjectIndex={currentProjectIndex}
-          onSwitchProject={onSwitchProject}
-          onNavigate={onNavigate}
-          onClose={onClose}
-          onAddProject={onAddProject}
-          onRequestDelete={onRequestDelete}
-          onOpenProjectProfile={onOpenProjectProfile}
-        />
-        <WisdomBrainCard />
-        <EngineStatusSection
-          intelligentEnabled={intelligentEnabled}
-          setIntelligentEnabled={setIntelligentEnabled}
-          intelligentLoading={intelligentLoading}
-        />
-        {/* ⛔ AI 工具暂下线：功能未闭环（仍需手动搬运给外部 AI），入口隐藏。
-            勿改回直接渲染 — 恢复需用户明确指示并同步文档/e2e（见 feature-flags.ts） */}
-        {FEATURE_AI_TOOL_ENABLED && (
-          <AiToolSection aiTool={aiTool} aiApplying={aiApplying} onToggleAiTool={onToggleAiTool} />
-        )}
-        {/* ⛔ 规则进化暂下线：用户规模未达千人门槛，单人判断不能成为可信标准。勿改回直接渲染 */}
-        {FEATURE_EVOLVE_ENABLED && (
-          <EvolveSection currentPage={currentPage} onNavigate={onNavigate} onClose={onClose} />
-        )}
-        <ThemeSection />
-        <LanguageSection />
-        <AboutSection />
-      </div>
+      <SidebarHeader onClose={props.onClose} />
+      <SidebarBody {...props} />
     </aside>
   );
 }

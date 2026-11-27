@@ -2,7 +2,9 @@ import type { SecretReportData } from '../types/electron';
 import { useT } from '../i18n';
 import { ResultCard } from '../components/ui/ResultCard';
 import { CopyToAiButton } from '../components/ui/CopyToAiButton';
-import { CopyAllToAiButton } from '../components/ui/CopyAllToAiButton';
+import { VerifySingleIssueButton } from '../components/ui/VerifyWithAgentsButton';
+import { VerifyActionsRow } from '../components/ui/VerifyActionsRow';
+import { secretFindingToAiIssue } from './secrets-logic';
 import { SectionTitle } from '../components/ui/SectionTitle';
 import { SectionIcon, AlertCircleIcon } from '../components/ui/Icons';
 import { SECRET_SEVERITY_CONFIG, SECRET_STATUS_CONFIG, SECRET_TYPE_LABEL } from './secrets-logic';
@@ -122,6 +124,10 @@ function SecretsFindingActions({
 }) {
   return (
     <span className="ml-auto flex items-center gap-2">
+      <VerifySingleIssueButton
+        issue={secretFindingToAiIssue(finding)}
+        domainLabel={t('nav.secrets')}
+      />
       <CopyToAiButton onClick={() => onCopyToAi(finding)} />
       {finding.status === 'active' && (
         <ActionButton
@@ -245,7 +251,12 @@ export function SecretsListCard({
             <span className="text-xs text-zh-muted">
               {t('page.secrets.copyAllPrompt', { count: findings.length })}
             </span>
-            <CopyAllToAiButton onClick={() => onCopyAll(findings)} />
+            <VerifyActionsRow
+              issues={findings.map(secretFindingToAiIssue)}
+              title={t('page.secrets.source')}
+              domainLabel={t('nav.secrets')}
+              onCopyAll={() => onCopyAll(findings)}
+            />
           </div>
           <div className="space-y-3">
             {findings.map((finding) => (

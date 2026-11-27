@@ -40,7 +40,7 @@ function ScheduleControls({
         aria-label={t('page.backup.schedule.frequency')}
         value={schedule.frequency}
         onChange={(e) => onUpdate({ frequency: e.target.value })}
-        className="px-2 py-1.5 rounded-lg border border-black/10 bg-white"
+        className="px-2 py-1.5 rounded-lg border border-zh-line bg-zh-card"
       >
         <option value="daily">{t('page.backup.schedule.freqDaily')}</option>
         <option value="weekly">{t('page.backup.schedule.freqWeekly')}</option>
@@ -51,7 +51,7 @@ function ScheduleControls({
           aria-label={t('page.backup.schedule.dayOfWeek')}
           value={String(schedule.dayOfWeek ?? 0)}
           onChange={(e) => onUpdate({ dayOfWeek: Number(e.target.value) })}
-          className="px-2 py-1.5 rounded-lg border border-black/10 bg-white"
+          className="px-2 py-1.5 rounded-lg border border-zh-line bg-zh-card"
         >
           {WEEKDAY_KEYS.map((key, idx) => (
             <option key={idx} value={idx}>
@@ -71,7 +71,7 @@ function ScheduleControls({
             onChange={(e) =>
               onUpdate({ dayOfMonth: Math.min(28, Math.max(1, Number(e.target.value) || 1)) })
             }
-            className="w-16 px-2 py-1.5 rounded-lg border border-black/10 bg-white"
+            className="w-16 px-2 py-1.5 rounded-lg border border-zh-line bg-zh-card"
           />
         </label>
       )}
@@ -80,7 +80,7 @@ function ScheduleControls({
         aria-label={t('page.backup.schedule.time')}
         value={schedule.time}
         onChange={(e) => onUpdate({ time: e.target.value })}
-        className="px-2 py-1.5 rounded-lg border border-black/10 bg-white"
+        className="px-2 py-1.5 rounded-lg border border-zh-line bg-zh-card"
       />
       <button
         type="button"

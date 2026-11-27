@@ -1,0 +1,92 @@
+{
+  "name": "zhshield-vscode",
+  "displayName": "智汇码盾 · Claude Code",
+  "description": "在编辑器里查看智汇码盾诊断，并让 Claude Code 通过 MCP 直接读取问题、验证修复是否真的生效。",
+  "version": "0.1.0",
+  "private": true,
+  "publisher": "zhihui-codeshield",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Other"
+  ],
+  "keywords": [
+    "claude-code",
+    "code-quality",
+    "mcp",
+    "zhshield"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "zhshield.scan",
+        "title": "智汇码盾: 扫描当前项目"
+      },
+      {
+        "command": "zhshield.showAcceptance",
+        "title": "智汇码盾: 查看修复验收结果"
+      },
+      {
+        "command": "zhshield.registerMcp",
+        "title": "智汇码盾: 为 Claude Code 注册 MCP"
+      },
+      {
+        "command": "zhshield.copyIssuesForAi",
+        "title": "智汇码盾: 复制问题给 AI"
+      }
+    ],
+    "configuration": {
+      "title": "智汇码盾",
+      "properties": {
+        "zhshield.cliPath": {
+          "type": "string",
+          "default": "zhshield",
+          "description": "zhshield 可执行文件路径。留空或保持默认则从 PATH 解析；桌面版可指向内置 CLI。"
+        },
+        "zhshield.autoScanOnSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "保存文件时自动重跑扫描。项目较大时建议关闭，改用命令手动触发。"
+        },
+        "zhshield.showDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "把智汇码盾的问题显示为编辑器诊断（波浪线 + 问题面板）。"
+        }
+      }
+    },
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "zhshield.scan"
+        },
+        {
+          "command": "zhshield.showAcceptance"
+        },
+        {
+          "command": "zhshield.registerMcp"
+        },
+        {
+          "command": "zhshield.copyIssuesForAi"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "watch": "tsc -p tsconfig.json --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.146.0",
+    "typescript": "^5.7.0"
+  }
+}

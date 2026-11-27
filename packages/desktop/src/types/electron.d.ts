@@ -1309,6 +1309,33 @@ export interface E2eObservationAPI {
   seedOrphanData: (projectPath: string) => Promise<void>;
 }
 
+/** 项目文档树的一篇文档（相对项目根的路径 + 文件系统元信息） */
+export interface DocEntryData {
+  /** 相对项目根的路径，统一 `/` 分隔 */
+  path: string;
+  /** 文件系统 mtime（毫秒）；取不到为 0 */
+  updatedAt: number;
+  /** 字节数；取不到为 0 */
+  size: number;
+}
+
+/** 单篇文档的读取结果 */
+export interface DocFileData {
+  /** 相对项目根的路径 */
+  path: string;
+  content: string;
+  updatedAt: number;
+  size: number;
+}
+
+/** 项目文档读取 API（只读：第一版不做写盘，见 electron/ipc/docs-files.ts 的说明） */
+export interface DocsAPI {
+  /** 列出项目内全部 Markdown 文档 */
+  list: (projectPath: string) => Promise<DocEntryData[]>;
+  /** 读取单篇文档内容；路径越界或文件不可读时 reject */
+  read: (projectPath: string, relPath: string) => Promise<DocFileData>;
+}
+
 /** 渲染进程可用的 window.electronAPI 全量契约（由主进程 preload 注入；带 ? 的子域仅在启用时注册） */
 export interface ElectronAPI {
   getAppInfo: () => Promise<{ name: string; version: string; platform: string; apiBase?: string }>;
@@ -1346,6 +1373,7 @@ export interface ElectronAPI {
   backup?: BackupAPI;
   feedback?: FeedbackAPI;
   scheduler?: SchedulerAPI;
+  docs?: DocsAPI;
   /** 测试专用观测（仅 e2e 门控注册，生产不暴露；供删除全链用例观测主进程内存态） */
   e2e?: E2eObservationAPI;
 }

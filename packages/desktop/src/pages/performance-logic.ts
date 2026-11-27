@@ -3,7 +3,7 @@ import { t } from '@zh/i18n';
 import { runPerformance } from '../services/engineApi';
 import type { ElectronAPI, PerformanceReportData } from '../types/electron';
 import { useToast } from '../components/ui/Toast';
-import { buildAiFixPrompt, copyTextToClipboard } from '../utils/copyToAi';
+import { buildAiFixPrompt, copyTextToClipboard, type AiFixIssue } from '../utils/copyToAi';
 import { useRunWithReport } from '../hooks/useRunWithReport';
 import { useDomainRunState, type DomainRunState } from './domain-run-state';
 
@@ -41,7 +41,7 @@ export const SEVERITY_CONFIG: Record<string, { color: string; bg: string; textKe
 };
 
 /** 将性能问题映射为 AI 修复提示项 */
-function toPerformanceAiIssue(issue: PerformanceReportData['issues'][number]) {
+export function performanceIssueToAiIssue(issue: PerformanceReportData['issues'][number]): AiFixIssue {
   return {
     source: t('page.performance.source'),
     ruleId: issue.ruleId,
@@ -80,7 +80,7 @@ function usePerformanceCopy(
 
   const copyToAi = useCallback(
     async (issue: PerformanceReportData['issues'][number]) => {
-      const text = buildAiFixPrompt(projectPath, [toPerformanceAiIssue(issue)]);
+      const text = buildAiFixPrompt(projectPath, [performanceIssueToAiIssue(issue)]);
       const copied = await copyTextToClipboard(text);
       if (!copied) {
         toast(t('toast.copyFailed'), 'error');
@@ -100,7 +100,7 @@ function usePerformanceCopy(
   /** 一键复制全部问题到 AI（并打开 Trae） */
   const copyAllToAi = useCallback(async () => {
     if (!report || report.issues.length === 0) return;
-    const text = buildAiFixPrompt(projectPath, report.issues.map(toPerformanceAiIssue));
+    const text = buildAiFixPrompt(projectPath, report.issues.map(performanceIssueToAiIssue));
     const copied = await copyTextToClipboard(text);
     if (!copied) {
       toast(t('toast.copyFailed'), 'error');

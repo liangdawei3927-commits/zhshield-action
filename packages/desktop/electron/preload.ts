@@ -3,6 +3,14 @@ import type { ExperienceRecord } from '@zh/kernel';
 import type { ExperienceEntry } from '@zh/evolve';
 import type { ScoreDimension } from '@zh/shared';
 import type { SentinelEventQuery, DomainReportSource } from '../src/types/electron';
+// 群聊 IPC 的入参类型直接用渲染层的契约：preload 与界面必须传同一份形状，
+// 各写一遍是本仓库踩过的 duplicated-code 坑（见 chat-contract.ts 头注释）
+import type {
+  GroupMember,
+  RemoveAgentPayload,
+  SendPayload,
+  UpsertAgentPayload,
+} from '../src/agent-chat/chat-contract';
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // 应用信息
@@ -58,6 +66,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   /** 打开外部链接或已注册 URL scheme（如 trae://）,返回是否成功唤起 */
   openExternal: (url: string) => ipcRenderer.invoke('app:openExternal', url),
+
+  // ─── 项目文档（Markdown）只读查看 ────────────────────────
+  docs: {
+    list: (projectPath: string) => ipcRenderer.invoke('docs:list', projectPath),
+    read: (projectPath: string, relPath: string) =>
+      ipcRenderer.invoke('docs:read', projectPath, relPath),
+  },
 
   // ─── AI 编程工具集成 ────────────────────────────────────
   ai: {
@@ -286,6 +301,57 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('backup:records-updated', handler);
       return () => ipcRenderer.removeListener('backup:records-updated', handler);
     },
+  },
+
+  // ─── 多 Agent 群聊 ─────────────────────────────────────────
+  chat: {
+    createSession: (payload?: { projectPath?: string | null; groupId?: string | null; title?: string }) =>
+      ipcRenderer.invoke('chat:createSession', payload),
+    listSessions: (projectPath?: string | null) =>
+      ipcRenderer.invoke('chat:listSessions', projectPath),
+    getSession: (sessionId: string) => ipcRenderer.invoke('chat:getSession', sessionId),
+    deleteSession: (sessionId: string) => ipcRenderer.invoke('chat:deleteSession', sessionId),
+    renameSession: (payload: { sessionId: string; title: string }) =>
+      ipcRenderer.invoke('chat:renameSession', payload),
+    upsertAgent: (payload: UpsertAgentPayload) => ipcRenderer.invoke('chat:upsertAgent', payload),
+    removeAgent: (payload: RemoveAgentPayload) => ipcRenderer.invoke('chat:removeAgent', payload),
+    send: (payload: SendPayload) => ipcRenderer.invoke('chat:send', payload),
+    stop: () => ipcRenderer.invoke('chat:stop'),
+    builtinAgents: () => ipcRenderer.invoke('chat:builtinAgents'),
+    // 探测各家 CLI 是否可用（只查可执行文件，不发真实请求）
+    probeChannels: () => ipcRenderer.invoke('chat:probeChannels'),
+    // 增量按段推送：单角色首个 token 约 20 秒才到，不推增量界面会像卡死
+    onEvent: (callback: (event: unknown) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);
+      ipcRenderer.on('chat:event', handler);
+      return () => ipcRenderer.removeListener('chat:event', handler);
+    },
+  },
+
+  // ─── 群聊组（一级侧边栏厂商 → 二级侧边栏群）───────────────
+  chatGroups: {
+    list: (projectPath?: string | null) => ipcRenderer.invoke('chatGroups:list', projectPath),
+    create: (payload?: {
+      projectPath?: string | null;
+      name?: string;
+      announcement?: string;
+      providers?: string[];
+    }) => ipcRenderer.invoke('chatGroups:create', payload),
+    // 改群名 / 群公告：两项独立可选，只传一项时另一项不动
+    update: (payload: { groupId: string; name?: string; announcement?: string }) =>
+      ipcRenderer.invoke('chatGroups:update', payload),
+    rename: (payload: { groupId: string; name: string }) =>
+      ipcRenderer.invoke('chatGroups:rename', payload),
+    // 邀请 / 移出 Agent：整组厂商列表一次提交（与弹窗勾选一致）
+    setProviders: (payload: { groupId: string; providers: string[] }) =>
+      ipcRenderer.invoke('chatGroups:setProviders', payload),
+    // 删除会连带删掉组内全部话题：界面必须先确认
+    remove: (groupId: string) => ipcRenderer.invoke('chatGroups:delete', groupId),
+    members: (groupId: string) => ipcRenderer.invoke('chatGroups:members', groupId),
+    upsertMember: (payload: GroupMember & { groupId: string }) =>
+      ipcRenderer.invoke('chatGroups:upsertMember', payload),
+    removeMember: (payload: { groupId: string; agentKey: string }) =>
+      ipcRenderer.invoke('chatGroups:removeMember', payload),
   },
 
   // ─── 演进引擎 ──────────────────────────────────────────────

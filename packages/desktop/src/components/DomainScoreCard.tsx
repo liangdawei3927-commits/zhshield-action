@@ -86,7 +86,7 @@ function FullDomainScore({
 }) {
   return (
     <div
-      className="flex items-center gap-4 mb-6 px-5 py-3.5 rounded-xl border border-zh-line bg-white"
+      className="flex items-center gap-4 mb-6 px-5 py-3.5 rounded-xl border border-zh-line bg-zh-card"
       data-testid={`domain-score-${dimension}`}
     >
       <DomainScoreBadges view={view} dimension={dimension} t={t} showSources coverage={coverage} />

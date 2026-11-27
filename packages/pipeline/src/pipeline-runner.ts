@@ -158,6 +158,11 @@ export class PipelineRunner {
     repoRoot: string,
     options?: {
       configDir?: string;
+      /**
+       * 人类日志输出流。CLI 在 `--format json|sarif` 时传 'stderr'，
+       * 避免 info 日志混入 stdout 破坏机器可读产物（见 Logger 的 LogStream 注释）。
+       */
+      logStream?: 'stdout' | 'stderr';
     },
   ) {
     // 归一化 repoRoot 为绝对路径：相对路径会原样流入 SOP tool-dispatch 的
@@ -166,7 +171,7 @@ export class PipelineRunner {
     // 容器目录下探：目标无 package.json 且存在唯一嵌套仓库根时解析为该根，
     // 使画像裁剪（toolScope）与工具适配器（depcheck 等）不被容器路径误跳过。
     this.repoRoot = resolveEffectiveProjectRoot(repoRoot);
-    this.logger = new Logger('Pipeline', 'info');
+    this.logger = new Logger('Pipeline', 'info', options?.logStream ?? 'stdout');
 
     this.eventBus = new EventBus();
     this.eventCenter = new EventCenter();

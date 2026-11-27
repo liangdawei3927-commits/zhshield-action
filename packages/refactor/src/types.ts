@@ -52,6 +52,18 @@ export interface RefactorReport {
   byCategory: Record<string, number>;
   bySeverity: Record<IssueSeverity, number>;
   files: FileSmellReport[];
+  /**
+   * 已尝试但解析失败、因而**未被实际检测**的文件（相对 projectRoot，POSIX 分隔符）。
+   *
+   * 为什么必须落进报告：`files` 只收录「有异味」的文件（engine 对零异味文件直接
+   * return），因此「某文件不在 files 里」是二义的 —— 既可能是它已经干净了（问题被
+   * 修好），也可能是它压根没被解析成功。验收/棘轮这类「以缺席反证已修复」的逻辑
+   * 若无法区分这两种情况，就会把「解析失败」判成「已修复」，属于静默误导。
+   * 有了本字段，缺席才可被证明：不在 files、也不在本列表 = 真的扫过且干净。
+   *
+   * 缺省（历史报告 / 未升级的产出方）视为「未记录」，消费方应据此降级而不是假定为空。
+   */
+  skippedFiles?: string[];
   summary: {
     criticalFiles: number;
     needsImmediateAction: number;

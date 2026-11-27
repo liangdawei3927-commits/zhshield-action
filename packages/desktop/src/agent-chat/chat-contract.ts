@@ -1,0 +1,166 @@
+/**
+ * 群聊 IPC 桥的类型契约（渲染层与 preload 共用同一份定义）。
+ *
+ * 单独成模块的原因：重构门禁实测到「preload、ipc/chat、chat-logic 三处
+ * 各写一遍」的 duplicated-code。契约写三遍不只难看 ——
+ * 改一处忘另一处就会在运行时炸在类型检查不到的地方（IPC 边界是 any）。
+ *
+ * ## 与 @zh/db 的关系：形状相同的类型一律派生，不重写
+ *
+ * 入参与行类型（`UpsertAgentPayload` / `SessionSummary` 等）与 `@zh/db` 里的
+ * 定义**必须完全一致**，否则 IPC 边界上会出现「渲染层以为能传 model，
+ * 主进程的类型里没有」这类只在运行时炸的问题。派生（`Pick` / `Omit`）
+ * 让编译器替我们守住这条一致性，而不是靠人肉同步两份接口。
+ *
+ * 用 `import type`：只是类型，不进渲染 bundle。
+ */
+import type { ChatSessionRow, UpsertChatAgentParams } from '@zh/db';
+import type { ChatPermission } from './chat-core';
+
+/** 会话摘要（列表用）：直接取 DB 行形状，避免两处字段漂移 */
+export type SessionSummary = Pick<
+  ChatSessionRow,
+  'id' | 'title' | 'total_cost_usd' | 'group_id' | 'created_at' | 'updated_at'
+>;
+
+/**
+ * 群聊组摘要（二级侧边栏用）。
+ *
+ * `sessionCount` / `lastActiveAt` 由主进程聚合算好再回传，而不是让渲染层
+ * 拿全量会话自己 groupBy：这一层要的是「这个群最近有没有动静」，
+ * 渲染层再算一遍等于把同一份聚合逻辑写两处，两处必然对不上。
+ *
+ * 注意：2026-11-25 起一个群只对应一个会话，`sessionCount` 只作为
+ * 历史数据（老库里一个群挂多条会话）的兜底信息，不再显示在侧边栏。
+ */
+/** 群行第二行的预览：谁 + 说了什么（正文已在主进程折行截断） */
+export interface GroupLastMessage {
+  /** 人类发言固定为「我」；AI 发言用它的展示名 */
+  authorName: string;
+  text: string;
+  /** SQLite 的 DATETIME 文本（UTC，无时区标记），格式化见 `group-list-format.ts` */
+  createdAt: string;
+}
+
+export interface ChatGroupSummary {
+  id: string;
+  name: string;
+  /**
+   * 群公告（空串 = 没写）。
+   *
+   * 属于团队配置：进群就在消息区顶部看到，不算消息、不占会话历史。
+   * 用空串而不是 `null` 表达「没写」—— 双空值会让渲染层的空判漏一半。
+   */
+  announcement: string;
+  project_id: string | null;
+  /** 组内会话数（历史数据可能 > 1；界面已不展示） */
+  sessionCount: number;
+  /** 组内成员的 provider 列表（去重、按 sort_order）——侧边栏据此画小徽标 */
+  providers: string[];
+  /** 组内最近一次活动时间（无会话时回落为组的 updated_at） */
+  lastActiveAt: string;
+  /**
+   * 群里最后一条发言；`null` = 一句话都还没说过。
+   *
+   * 侧边栏群行第二行显示「谁：说了什么」，这是用户识别「这个群聊到哪了」
+   * 的主要线索 —— 只看群名 + 成员色点，五个群长得几乎一样。
+   */
+  lastMessage: GroupLastMessage | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** 组成员（组内稳定配置；会话内是它的快照）——字段名对齐会话内参与者 */
+export interface GroupMember {
+  key: string;
+  name: string;
+  provider: string;
+  model: string | null;
+  duty: string;
+  systemPrompt: string;
+}
+
+/**
+ * 写入 / 更新参与者入参。
+ *
+ * 派生自 DB 层同一个入参：`agentSessionId` 由主进程自己维护（它不该由界面传），
+ * 故排除掉。
+ */
+export type UpsertAgentPayload = Omit<UpsertChatAgentParams, 'agentSessionId'>;
+
+/**
+ * 移除会话内参与者的入参。
+ *
+ * 这里只删 `chat_agent`（当前话题）；组配置 `chat_group_member` 走另一条
+ * `chatGroups:removeMember`。两处由页面层组合成一个动作，缺一处就会表现为
+ * 「删了但换话题又回来」或「群里还显示这个人」。
+ */
+export interface RemoveAgentPayload {
+  sessionId: string;
+  agentKey: string;
+}
+
+/** 发送发言的入参 */
+export interface SendPayload {
+  sessionId: string;
+  text: string;
+  mention?: string[];
+  projectPath?: string | null;
+  /** 串行模式（后者能看到前者）；默认并发 */
+  serial?: boolean;
+  /**
+   * 权限档位；主进程会再归一化一次，缺省/脏值一律按 discuss 处理。
+   * 任何写档（docs / code / all）下主进程强制串行，多家并发写同一工作区必然互相覆盖。
+   */
+  permission?: ChatPermission;
+}
+
+/** 内置参与者模板：与组成员同形状（界面上就是「拿这套配置新建一个成员」） */
+export type BuiltinAgentTemplate = GroupMember;
+
+/**
+ * 探测结论（主进程与渲染层共用的最小形状）。
+ *
+ * 放在这里而不是各写一遍：`{available, detail?, error?}` 是「这家能不能跑」
+ * 的全部内容，两边必须完全一致 —— 一边加字段另一边漏掉，
+ * 表现是「界面上永远显示未安装」而主进程其实探测成功了。
+ *
+ * 主进程的 `ChannelProbe` 就是它（electron 侧本来就在 import 本目录的
+ * `chat-core.ts`，方向一致），本文件再包一层 `provider`/`label` 给界面用。
+ */
+export interface ChannelProbeResult {
+  available: boolean;
+  /** 版本号等可读信息 */
+  detail?: string;
+  error?: string;
+}
+
+/** 通道探测结果：探测结论 + 「是哪一家」 */
+export interface ChannelProbeInfo extends ChannelProbeResult {
+  provider: string;
+  label: string;
+}
+
+/**
+ * 群聊事件：主进程 → 渲染进程的推送形状。
+ *
+ * 字段全部可选：IPC 边界是 any，渲染层只能按「可能缺」来写，
+ * 硬标成必填会给出虚假的类型安全。
+ */
+export interface ChatEventPayload {
+  type: string;
+  agentKey?: string;
+  name?: string;
+  provider?: string;
+  providerLabel?: string;
+  text?: string;
+  costUsd?: number;
+  tokens?: number;
+  failed?: boolean;
+  error?: string;
+  message?: string;
+  totalCostUsd?: number;
+  totalTokens?: number;
+  /** 写档一轮结束后的范围核对告警（主进程 → 渲染层） */
+  warning?: string;
+}

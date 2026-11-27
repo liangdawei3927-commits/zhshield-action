@@ -20,6 +20,42 @@ const desktopPkg = JSON.parse(
 ) as { version?: string };
 const APP_VERSION = desktopPkg.version ?? '0.0.0';
 
+/**
+ * 五个 Electron 入口（main / preload / 两个 worker / mcp）**共用** `dist-electron`。
+ *
+ * 共用是必须的：`electron-builder` 的 `files` 只收 `dist-electron/**`，
+ * 拆成五个子目录会让主进程里的相对路径（`path.join(__dirname, 'preload.js')`）
+ * 全部失效。代价是 vite 的「自动清空输出目录」在这里**不能用** ——
+ * 五个入口并行构建，任何一方清空都会删掉另外四方的产物。
+ *
+ * 于是改为**禁用 hash 的稳定文件名**：rollup 默认给共享 chunk 取
+ * `main--58VDb9-.js` 这种名字，每次构建 hash 都变，旧文件永远留在目录里不删。
+ * 实测累积到 **254MB / 697 个文件**（其中 347 个是 `main-*.js` 变体），
+ * 全被打进 .app，是打包从数十秒劣化到数分钟的主因之一。
+ *
+ * 去掉 hash 后同名文件直接被覆盖，目录不会再膨胀。
+ * 不能用 `emptyOutDir` + `manualChunks: undefined` 绕：Electron 主进程的 chunk
+ * 必须稳定可预测，否则 `main.js` 会去 require 一个已经变了名的文件。
+ */
+function buildEntry() {
+  return {
+    build: {
+      outDir: 'dist-electron',
+      // 五个入口共用目录 → 每个入口都不能清空它（会删掉其余入口的产物）
+      emptyOutDir: false,
+      rollupOptions: {
+        // pipeline-host / protocol 随 main 打包；@zh/* 运行时从 node_modules 加载
+        external: ['electron', /^@zh\//],
+        output: {
+          // 稳定文件名：同一次构建重复执行只覆盖、不新增
+          entryFileNames: '[name].js',
+          chunkFileNames: '[name].js',
+        },
+      },
+    },
+  };
+}
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
@@ -33,29 +69,14 @@ export default defineConfig({
           // main 变更时重启 Electron；初始构建若最后一个完成也由此拉起
           options.startup();
         },
-        vite: {
-          build: {
-            outDir: 'dist-electron',
-            rollupOptions: {
-              // pipeline-host / protocol 随 main 打包；@zh/* 运行时从 node_modules 加载
-              external: ['electron', /^@zh\//],
-            },
-          },
-        },
+        vite: buildEntry(),
       },
       {
         entry: 'electron/preload.ts',
         onstart(options) {
           options.reload();
         },
-        vite: {
-          build: {
-            outDir: 'dist-electron',
-            rollupOptions: {
-              external: ['electron', /^@zh\//],
-            },
-          },
-        },
+        vite: buildEntry(),
       },
       {
         // 体检子进程：独立入口，由 pipeline-host fork
@@ -64,14 +85,7 @@ export default defineConfig({
           // 不重启 Electron 主进程；初始构建若最后完成则由此拉起
           options.reload();
         },
-        vite: {
-          build: {
-            outDir: 'dist-electron',
-            rollupOptions: {
-              external: ['electron', /^@zh\//],
-            },
-          },
-        },
+        vite: buildEntry(),
       },
       {
         // 画像 worker 线程：独立入口，由 profile-host 以 worker_threads 启动
@@ -80,14 +94,7 @@ export default defineConfig({
           // 不重启 Electron 主进程；初始构建若最后完成则由此拉起
           options.reload();
         },
-        vite: {
-          build: {
-            outDir: 'dist-electron',
-            rollupOptions: {
-              external: ['electron', /^@zh\//],
-            },
-          },
-        },
+        vite: buildEntry(),
       },
       {
         // OpenCode MCP server：独立入口，由 OpenCode 以 node 启动（stdio）
@@ -96,14 +103,7 @@ export default defineConfig({
           // 不重启 Electron 主进程；初始构建若最后完成则由此拉起
           options.reload();
         },
-        vite: {
-          build: {
-            outDir: 'dist-electron',
-            rollupOptions: {
-              external: ['electron', /^@zh\//],
-            },
-          },
-        },
+        vite: buildEntry(),
       },
     ]),
   ],

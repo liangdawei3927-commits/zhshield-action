@@ -254,6 +254,18 @@ export function whenDbReady(): Promise<void> {
   return dbReady;
 }
 
+/**
+ * IPC 处理函数的开场：等迁移完成，拿到可用的 DB。
+ *
+ * 13 处 `await whenDbReady(); const db = getDb(); if (!db) return {...}` 逐字相同，
+ * 收成一处后各 handler 只剩业务本身。返回 null 表示「持久化不可用」，
+ * 调用方照原样回 `{ ok: false, error: '数据库不可用' }` 即可。
+ */
+export async function requireDbReady(): Promise<ReturnType<DbConnection['connect']> | null> {
+  await dbReady;
+  return db;
+}
+
 // ─── 引擎懒初始化（按需加载，不占用启动时间） ────────────
 let cachedScoring: ScoringEngine | null = null;
 export async function getScoring() {

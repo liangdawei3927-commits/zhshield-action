@@ -1,10 +1,10 @@
 import type { InspectionReportData } from '../types/electron';
 import { useT } from '../i18n';
-import { STATUS_CONFIG } from './inspect-logic';
-import { isIssueStatus } from './inspect-sop-mapper';
+import { STATUS_CONFIG, inspectCheckToAiIssue } from './inspect-logic';
+import { isIssueStatus, selectIssueChecks } from './inspect-sop-mapper';
 import { ResultCard } from '../components/ui/ResultCard';
 import { CopyToAiButton } from '../components/ui/CopyToAiButton';
-import { CopyAllToAiButton } from '../components/ui/CopyAllToAiButton';
+import { VerifyActionsRow } from '../components/ui/VerifyActionsRow';
 
 export function ProgressBar({ passCount, total }: { passCount: number; total: number }) {
   const t = useT();
@@ -130,7 +130,12 @@ export function CheckList({
           <span className="text-xs text-zh-muted">
             {t('page.inspect.copyAllPrompt', { count: failedCount })}
           </span>
-          <CopyAllToAiButton onClick={() => onCopyAll(items)} />
+          <VerifyActionsRow
+            issues={selectIssueChecks(items).map(inspectCheckToAiIssue)}
+            title={t('page.inspect.source')}
+            domainLabel={t('nav.inspect')}
+            onCopyAll={() => onCopyAll(items)}
+          />
         </div>
       )}
       {items.map((item, i) => (

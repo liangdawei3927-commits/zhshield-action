@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { relative } from 'node:path';
 import { safeJoin, safeResolve } from '@zh/shared';
 import { parseFile, type ParsedFile } from './ast-helper';
 import { ALL_DETECTORS, type DetectorSet } from './adapters/index';
@@ -104,6 +105,12 @@ export class RefactorEngine {
       await this.detectFileReports(parsedFiles);
     fileReports.sort((a, b) => b.maintainabilityScore - a.maintainabilityScore);
 
+    // 解析失败的文件必须落进报告：`files` 只收录有异味的文件，若不记录失败清单，
+    // 「不在 files 里」就无法与「真的干净」区分，验收会把解析失败误判成已修复。
+    const skippedFiles = parseErrors
+      .map((fp) => relative(projectRoot, fp).replace(/\\/g, '/'))
+      .sort();
+
     return {
       timestamp: new Date().toISOString(),
       projectRoot,
@@ -113,6 +120,7 @@ export class RefactorEngine {
       byCategory,
       bySeverity,
       files: fileReports,
+      skippedFiles,
       summary: this.buildSummary(fileReports, suggestionsByType),
     };
   }

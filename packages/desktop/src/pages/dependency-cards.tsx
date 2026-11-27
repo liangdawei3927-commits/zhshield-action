@@ -7,7 +7,9 @@ import type {
 import { useT } from '../i18n';
 import { ResultCard } from '../components/ui/ResultCard';
 import { CopyToAiButton } from '../components/ui/CopyToAiButton';
-import { CopyAllToAiButton } from '../components/ui/CopyAllToAiButton';
+import { VerifySingleIssueButton } from '../components/ui/VerifyWithAgentsButton';
+import { VerifyActionsRow } from '../components/ui/VerifyActionsRow';
+import { dependencyTyposquatToAiIssue } from './dependency-logic';
 import { SectionTitle } from '../components/ui/SectionTitle';
 import { SectionIcon } from '../components/ui/Icons';
 import { RISK_BADGE_CONFIG } from './dependency-logic';
@@ -71,7 +73,12 @@ function TyposquatFindingItem({
         >
           {t(cfg.labelKey)}
         </span>
-        <CopyToAiButton className="ml-auto" onClick={() => onCopyToAi(finding)} />
+        <VerifySingleIssueButton
+          issue={dependencyTyposquatToAiIssue(finding)}
+          domainLabel={t('nav.deps')}
+          className="ml-auto"
+        />
+        <CopyToAiButton onClick={() => onCopyToAi(finding)} />
       </div>
       {finding.signals.nameSimilarity && (
         <div className="mt-1 text-xs text-zh-muted">
@@ -136,7 +143,12 @@ export function DependencyTyposquatCard({
             <span className="text-xs text-zh-muted">
               {t('page.deps.typosquat.copyAllPrompt', { count: findings.length })}
             </span>
-            <CopyAllToAiButton onClick={() => onCopyAll(findings)} />
+            <VerifyActionsRow
+              issues={findings.map(dependencyTyposquatToAiIssue)}
+              title={t('page.deps.typosquat')}
+              domainLabel={t('nav.deps')}
+              onCopyAll={() => onCopyAll(findings)}
+            />
           </div>
           <div className="space-y-3">
             {findings.map((finding) => (

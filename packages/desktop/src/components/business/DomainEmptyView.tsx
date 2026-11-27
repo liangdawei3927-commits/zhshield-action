@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { PageShell } from './PageShell';
 import { DomainScoreRing } from './DomainScoreRing';
+import { AcceptanceCard } from './AcceptanceCard';
 import type { ActionRunningKey } from './domain-action-text';
 import {
   DOMAIN_REPORT_META,
@@ -62,7 +63,15 @@ export function DomainEmptyView(props: DomainEmptyViewProps) {
       stopping={props.stopping}
       progress={props.progress}
       progressMessage={props.statusMessage}
-      extra={props.extra}
+      extra={
+        <>
+          {/* 验收结论挂在主页而不是只放详情页：满分时 useScanResultEntry 会
+              **留在主页不进详情**，详情页里的卡片用户永远看不到（实测踩过）。
+              放在这里，扫完即可见，不必先满足「非满分」这个无关前提。 */}
+          <AcceptanceCard projectPath={props.projectPath} domain={props.domain} />
+          {props.extra}
+        </>
+      }
     />
   );
 }

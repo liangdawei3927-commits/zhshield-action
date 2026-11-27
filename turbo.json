@@ -1,6 +1,31 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "daemon": false,
+  "globalPassThroughEnv": [
+    "CURSOR_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "GOOGLE_GENAI_USE_VERTEXAI",
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "ZH_AGENT_BIN",
+    "ZH_CODEX_BIN",
+    "ZH_GEMINI_BIN",
+    "ZH_CURSOR_BIN",
+    "ZH_OPENCODE_BIN",
+    "ZH_OPENCODE_MODEL",
+    "ZH_CODEBUDDY_BIN",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "NODE_EXTRA_CA_CERTS",
+    "NODE_OPTIONS"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

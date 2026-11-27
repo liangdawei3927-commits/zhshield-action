@@ -748,6 +748,7 @@
     "brandName": "智匯碼盾",
     "cancelTask": "取消任務",
     "collapseSidebar": "收回側邊欄",
+    "collapseDocsSidebar": "收合文件側邊欄",
     "deleteProject": "刪除專案 {{name}}",
     "profile": "專案畫像",
     "engineBusy": "引擎忙碌：{{count}} 個任務進行中",
@@ -767,6 +768,7 @@
     "evolve": "規則進化",
     "evolveDesc": "規則自進化 · 誤報校準",
     "expandSidebar": "展開側邊欄",
+    "expandDocsSidebar": "展開文件側邊欄",
     "language": "語言管理",
     "languageExpand": "共 {{count}} 種語言",
     "noProject": "未新增專案",
@@ -817,7 +819,11 @@
     "brainErrorSignature": "規則簽名校驗失敗",
     "brainErrorUnknown": "同步失敗",
     "brainRetry": "立即重試",
-    "brainRetrying": "正在同步…"
+    "brainRetrying": "正在同步…",
+    "workspaceShield": "碼盾",
+    "workspaceAgent": "Agent",
+    "switchToAgent": "切換到 Agent 多模型討論",
+    "switchToShield": "返回碼盾守護"
   },
   "lifecycle": {
     "archive": "歸檔",
@@ -2324,5 +2330,46 @@
     "operations": "運維",
     "privacy": "隱私保護中",
     "wisdomBrain": "智匯大腦"
+  },
+  "agent": {
+    "noProjectTitle": "還沒有可討論的專案",
+    "noProjectHint": "多 Agent 討論要掛在某個專案上——工作階段、群與成員都是按專案儲存的。先回碼盾新增一個專案。",
+    "backToShield": "回碼盾新增專案"
+  },
+  "docs": {
+    "title": "專案文件",
+    "count": "{{count}} 篇",
+    "refresh": "重新整理文件列表",
+    "loadingList": "正在讀取文件列表…",
+    "loading": "正在讀取文件…",
+    "selectHint": "從右側目錄選擇一篇文件查看。",
+    "empty": "目前專案中沒有找到 Markdown 文件。",
+    "retry": "重新讀取",
+    "backToChat": "返回對話",
+    "opened": "已開啟的文件",
+    "closeTab": "關閉",
+    "viewDocs": "檢視文件"
+  },
+  "chat": {
+    "emptyHint": "開始第一輪討論",
+    "emptyHint2": "在下方輸入，或用 @ 指定由哪些 Agent 回答",
+    "disclaimerDocs": "已允許改文件：僅 .md 等文件檔與 docs/ 目錄；發言自動改為序列，本輪結束後核對實際變更。",
+    "disclaimerCode": "已允許改程式碼：文件、原始碼、測試與工程設定；不改相依清單、鎖檔與 CI，發言自動序列。",
+    "disclaimerAll": "已全允許：專案內任意檔案與本機命令；發言自動序列，請先提交或備份，本輪結束後核對實際變更。"
+  },
+  "agentVerify": {
+    "button": "多Agent核實",
+    "buttonTitle": "帶著「{{scope}}」去 Agent 群聊，讓多個模型交叉核實這些結論是否屬實",
+    "groupName": "{{domain}} · {{title}} 核實",
+    "announcement": "本群用於交叉核實掃描結果：{{scope}}。多家模型各自判斷這些結論是否屬實，並給出修復方案。核實階段不允許修改任何檔案。",
+    "promptIntro": "我剛跑完掃描，得到下面這一批問題（{{scope}}）。請你們交叉核實：這些結論是否屬實？",
+    "ruleSummary": "規則分佈：{{summary}}",
+    "omitted": "（另有 {{count}} 處同類問題未列出，它們與本組同源。請按「這一類問題整體」判斷，不要逐條糾結。）",
+    "issueHeader": "【問題 {{number}}】（{{source}}）",
+    "requirementsTitle": "核實要求：",
+    "requirement1": "1. 逐條判斷「是否屬實」：真的存在問題 / 誤報 / 需要更多資訊才能判斷。結論寫在最前面。",
+    "requirement2": "2. 屬實的問題給出修復方案：改哪個檔案、怎麼改、改動風險是什麼。不要只說「建議優化」。",
+    "requirement3": "3. 若你不同意前面某位的判斷，直接指出錯在哪；不要為了和氣附和。",
+    "requirement4": "4. 現在只核實，不改檔案。等我看過你們的結論再決定怎麼動手。"
   }
 }

@@ -1,0 +1,287 @@
+/**
+ * 群聊数据层的守卫（真实 SQLite）。
+ *
+ * 这一层最值得测的三处：
+ * 1. **迁移 015 能真的建出表**：迁移文件是纯 SQL，写错了类型检查发现不了
+ * 2. **续聊钥匙持久化**：agent_session_id 丢了，重启后每个 Agent 都会失忆
+ * 3. **发言顺序稳定**：同一秒内的多条消息若只按 created_at 排序会乱序，
+ *    群聊会变成「回答出现在提问之前」
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import Database from 'better-sqlite3';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import {
+  addChatSessionCost,
+  appendChatMessage,
+  createChatSession,
+  deleteChatSession,
+  getChatSession,
+  listChatAgents,
+  listChatMessages,
+  listChatSessions,
+  nextChatSeq,
+  renameChatSession,
+  setChatAgentSessionId,
+  upsertChatAgent,
+} from '../queries-chat';
+
+let dir: string;
+let db: Database.Database;
+
+const MIGRATION = join(__dirname, '../../migrations/015_chat_sessions.sql');
+const MIGRATION_016 = join(__dirname, '../../migrations/016_chat_groups.sql');
+
+beforeEach(async () => {
+  // mkdtemp 到子目录：AGENTS.md 记录过「往 tmpdir 根写夹具」导致用例恒红的坑
+  dir = mkdtempSync(join(tmpdir(), 'zh-chat-'));
+  db = new Database(join(dir, 'test.db'));
+  const { readFileSync } = await import('node:fs');
+  // 015 + 016 是当前真实库形态：createChatSession 会写 group_id 列，
+  // 只跑 015 的夹具已不合法（会 no column named group_id）
+  db.exec(readFileSync(MIGRATION, 'utf-8'));
+  db.exec(readFileSync(MIGRATION_016, 'utf-8'));
+});
+
+afterEach(() => {
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('迁移 015：表结构', () => {
+  it('三张表都建出来了', () => {
+    const tables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+      .all()
+      .map((r) => (r as { name: string }).name);
+    expect(tables).toContain('chat_session');
+    expect(tables).toContain('chat_message');
+    expect(tables).toContain('chat_agent');
+  });
+
+  it('索引就位（会话列表与消息顺序都靠它）', () => {
+    const indexes = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='index'")
+      .all()
+      .map((r) => (r as { name: string }).name);
+    expect(indexes).toContain('idx_chat_session_project');
+    expect(indexes).toContain('idx_chat_message_session');
+    expect(indexes).toContain('idx_chat_agent_key');
+  });
+});
+
+describe('会话', () => {
+  it('创建后能读回，初始花费为 0', () => {
+    const row = createChatSession(db, { id: 's1', title: '测试会话', projectId: '/p' });
+    expect(row.title).toBe('测试会话');
+    expect(row.total_cost_usd).toBe(0);
+    expect(getChatSession(db, 's1')?.id).toBe('s1');
+  });
+
+  it('按项目过滤列表', () => {
+    createChatSession(db, { id: 's1', title: 'A', projectId: '/p1' });
+    createChatSession(db, { id: 's2', title: 'B', projectId: '/p2' });
+    expect(listChatSessions(db, '/p1').map((s) => s.id)).toEqual(['s1']);
+    expect(listChatSessions(db).map((s) => s.id).sort()).toEqual(['s1', 's2']);
+  });
+
+  it('花费用 SQL 自增累加（读改写会丢更新）', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    addChatSessionCost(db, 's1', 0.05);
+    addChatSessionCost(db, 's1', 0.03);
+    expect(getChatSession(db, 's1')?.total_cost_usd).toBeCloseTo(0.08);
+  });
+
+  it('改标题', () => {
+    createChatSession(db, { id: 's1', title: '旧' });
+    renameChatSession(db, 's1', '新标题');
+    expect(getChatSession(db, 's1')?.title).toBe('新标题');
+  });
+
+  it('删除会话连带清掉消息与角色', () => {
+    // better-sqlite3 默认不开 foreign_keys pragma，故实现里显式删
+    createChatSession(db, { id: 's1', title: 'T' });
+    appendChatMessage(db, { sessionId: 's1', authorKind: 'user', content: 'hi' });
+    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: 'A', duty: '', systemPrompt: 'x' });
+    deleteChatSession(db, 's1');
+    expect(listChatMessages(db, 's1')).toEqual([]);
+    expect(listChatAgents(db, 's1')).toEqual([]);
+    expect(getChatSession(db, 's1')).toBeUndefined();
+  });
+});
+
+describe('消息', () => {
+  it('seq 自增，顺序稳定（不依赖 created_at 的秒级精度）', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    const a = appendChatMessage(db, { sessionId: 's1', authorKind: 'user', content: '第一句' });
+    const b = appendChatMessage(db, { sessionId: 's1', authorKind: 'agent', authorKey: 'x', content: '第二句' });
+    expect(b.seq).toBe(a.seq + 1);
+    expect(listChatMessages(db, 's1').map((m) => m.content)).toEqual(['第一句', '第二句']);
+  });
+
+  it('nextChatSeq 在空会话上返回 0', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    expect(nextChatSeq(db, 's1')).toBe(0);
+  });
+
+  it('失败标记落成 1，普通消息为 0', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    const ok = appendChatMessage(db, { sessionId: 's1', authorKind: 'agent', content: 'x' });
+    const bad = appendChatMessage(db, {
+      sessionId: 's1',
+      authorKind: 'agent',
+      content: '超时',
+      failed: true,
+    });
+    expect(ok.failed).toBe(0);
+    expect(bad.failed).toBe(1);
+  });
+
+  it('保留 agent 会话 id 与花费（续聊与计费依据）', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    const row = appendChatMessage(db, {
+      sessionId: 's1',
+      authorKind: 'agent',
+      authorKey: 'architect',
+      agentSessionId: 'claude-uuid-1',
+      content: '回答',
+      costUsd: 0.0412,
+    });
+    expect(row.agent_session_id).toBe('claude-uuid-1');
+    expect(row.cost_usd).toBeCloseTo(0.0412);
+  });
+
+  it('用户消息的 author_key 为空', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    const row = appendChatMessage(db, { sessionId: 's1', authorKind: 'user', content: 'hi' });
+    expect(row.author_key).toBeNull();
+  });
+});
+
+describe('角色', () => {
+  it('写入后按 sort_order 返回', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    upsertChatAgent(db, { sessionId: 's1', agentKey: 'b', provider: 'codex', name: 'B', duty: '', systemPrompt: 'p', sortOrder: 1 });
+    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: 'A', duty: '', systemPrompt: 'p', sortOrder: 0 });
+    expect(listChatAgents(db, 's1').map((x) => x.agent_key)).toEqual(['a', 'b']);
+  });
+
+  it('同 key 重复写入是原地更新，不会变成两个角色', () => {
+    // 插成两条会让群里出现两个同名 Agent 各自持有半份上下文
+    createChatSession(db, { id: 's1', title: 'T' });
+    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: '旧名', duty: '', systemPrompt: 'p1' });
+    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: '新名', duty: 'd2', systemPrompt: 'p2' });
+    const rows = listChatAgents(db, 's1');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.name).toBe('新名');
+    expect(rows[0]?.system_prompt).toBe('p2');
+  });
+
+  it('更新角色不会覆盖已有的会话 id（续聊钥匙不能被改名冲掉）', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: 'A', duty: '', systemPrompt: 'p' });
+    setChatAgentSessionId(db, 's1', 'a', 'claude-uuid-9');
+    // 用户此时改了角色名
+    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: 'A2', duty: '', systemPrompt: 'p' });
+    const row = listChatAgents(db, 's1')[0];
+    expect(row?.name).toBe('A2');
+    expect(row?.agent_session_id).toBe('claude-uuid-9');
+  });
+
+  it('setChatAgentSessionId 落库后能读回（重启不失忆）', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: 'A', duty: '', systemPrompt: 'p' });
+    setChatAgentSessionId(db, 's1', 'a', 'uuid-persist');
+    expect(listChatAgents(db, 's1')[0]?.agent_session_id).toBe('uuid-persist');
+  });
+
+  it('不同会话的同名角色互不影响', () => {
+    createChatSession(db, { id: 's1', title: 'T1' });
+    createChatSession(db, { id: 's2', title: 'T2' });
+    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: '会话1的A', duty: '', systemPrompt: 'p' });
+    upsertChatAgent(db, { sessionId: 's2', agentKey: 'a', provider: 'codex', name: '会话2的A', duty: '', systemPrompt: 'p' });
+    expect(listChatAgents(db, 's1')[0]?.name).toBe('会话1的A');
+    expect(listChatAgents(db, 's2')[0]?.name).toBe('会话2的A');
+  });
+});
+
+describe('参与者：跨厂商字段', () => {
+  it('provider 与 model 落库后能读回（跨厂商群聊的核心）', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'codex',
+      provider: 'codex',
+      model: 'gpt-6.1-sol',
+      name: 'Codex',
+      duty: '偏工程实现',
+      systemPrompt: 'p',
+    });
+    const row = listChatAgents(db, 's1')[0];
+    expect(row?.provider).toBe('codex');
+    expect(row?.model).toBe('gpt-6.1-sol');
+  });
+
+  it('model 省略时存 NULL（交给 CLI 决定，不写死模型名）', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'claude',
+      provider: 'claude',
+      name: 'Claude',
+      duty: '',
+      systemPrompt: 'p',
+    });
+    expect(listChatAgents(db, 's1')[0]?.model).toBeNull();
+  });
+
+  it('同一会话里可以并存多家的参与者', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    const providers = ['claude', 'codex', 'gemini'] as const;
+    providers.forEach((p, i) => {
+      upsertChatAgent(db, {
+        sessionId: 's1',
+        agentKey: p,
+        provider: p,
+        name: p,
+        duty: '',
+        systemPrompt: '',
+        sortOrder: i,
+      });
+    });
+    expect(listChatAgents(db, 's1').map((a) => a.provider)).toEqual([
+      'claude',
+      'codex',
+      'gemini',
+    ]);
+  });
+
+  it('更新已有参与者时不改动 provider（换了会让续聊钥匙指向别家）', () => {
+    // 各家的 session id 不通用：把 claude 的 uuid 拿去 --resume 给 codex 必然失败
+    createChatSession(db, { id: 's1', title: 'T' });
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'x',
+      provider: 'claude',
+      name: '原名',
+      duty: '',
+      systemPrompt: 'p1',
+    });
+    setChatAgentSessionId(db, 's1', 'x', 'claude-uuid-1');
+    // 用户改名时传了不同的 provider
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'x',
+      provider: 'codex',
+      name: '新名',
+      duty: '',
+      systemPrompt: 'p2',
+    });
+    const row = listChatAgents(db, 's1')[0];
+    expect(row?.name).toBe('新名');
+    // provider 保持原值：ON CONFLICT 只更新 name/duty/prompt/sort
+    expect(row?.provider).toBe('claude');
+    expect(row?.agent_session_id).toBe('claude-uuid-1');
+  });
+});

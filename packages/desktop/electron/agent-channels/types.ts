@@ -1,0 +1,539 @@
+/**
+ * 跨厂商 Agent 通道的公共契约（主进程侧）。
+ *
+ * ## 为什么需要这一层
+ *
+ * 群聊要让 Claude / Codex / Gemini / OpenCode / Cursor 同时在场，但各家的 CLI
+ * 在四个方面完全不同：
+ *
+ * | | Claude | Codex | Gemini | OpenCode | Cursor |
+ * |---|---|---|---|---|---|
+ * | 新会话 | `--session-id <uuid>` | 自动生成 | `--session-id <uuid>` | 自动生成 | 自动生成 |
+ * | 续聊 | `--resume <uuid>` flag | `exec resume <uuid>` 子命令 | `--resume <uuid>` flag | `-s <id>` flag | `--resume <id>` flag |
+ * | 会话 id 来源 | JSON `session_id` | JSONL `thread_id` | JSON `session_id` | 任意事件 `sessionID` | `system/init` 或 `result` |
+ * | 输出 | `stream-json` | JSONL 事件 | `stream-json` | `--format json`（分段） | `stream-json`（分段） |
+ *
+ * 若不抽象，调度层会退化成 `if (provider === 'codex') ... else if ...` 的丛林，
+ * 且每加一家就要改调度逻辑。把差异全部收进各自通道，上层只认 `run()`。
+ *
+ * ## 权限纪律（各家都要落实）
+ *
+ * 四档由 `ChatPermission` 一路传进 `buildArgs`，缺省/脏值一律按 `discuss` 处理。
+ * **CLI 这一层只有两级**：五家都没有「只改文档」这种按文件类型限权的参数，
+ * 所以 `docs` / `code` / `all` 共用同一套「解除只读」参数，档位差异由提示词
+ * 授权段与主进程的事后范围核对落实（见 `src/agent-chat/chat-permission.ts`）。
+ *
+ * | | discuss（默认，只读） | docs / code / all（用户显式授权） |
+ * |---|---|---|
+ * | Claude | 不传权限参数（默认无写权限） | `--permission-mode acceptEdits` |
+ * | Codex | `--sandbox read-only` / `-c sandbox_mode="read-only"` | `workspace-write` |
+ * | Gemini | `--approval-mode plan` | `--approval-mode auto_edit` |
+ * | OpenCode | `--agent plan` | `--agent build` |
+ * | Cursor | `--mode plan` | 去掉 plan（print 模式默认即可写） |
+ *
+ * 上述放开档的参数值均在本机 `<cli> --help` 里核过（2026-11-25），
+ * **没有**采用 `bypassPermissions` / `yolo` / `danger-full-access` /
+ * `--dangerously-bypass-approvals-and-sandbox` 这类全放开开关 ——
+ * 连「全允许」档也不放开，它放开的是文件类型与本地命令范围，不是审批绕过。
+ * 写档仍由主进程强制串行：多家并发写同一工作区必然互相覆盖。
+ */
+import { runChild } from '../agent-spawn';
+import type { ChannelProbeResult } from '../../src/agent-chat/chat-contract';
+import { normalizeChatPermission, type ChatPermission } from '../../src/agent-chat/chat-permission';
+
+/** 通道层统一从这里取档位类型与判据，避免五家各写一遍长相对路径 */
+export { canWriteFiles, type ChatPermission } from '../../src/agent-chat/chat-permission';
+
+/** 可接入的厂商 */
+export type AgentProvider = 'claude' | 'codex' | 'gemini' | 'opencode' | 'cursor' | 'workbuddy';
+
+/** 一次发言的入参 */
+export interface ChannelRunOpts {
+  prompt: string;
+  /** 厂商内的具体模型；留空则交给该 CLI 自己决定（避免把模型名写死） */
+  model?: string;
+  /** 该参与者已有的会话 id；null 表示首次发言 */
+  sessionId: string | null;
+  cwd?: string;
+  signal?: AbortSignal;
+  /** 权限档位；缺省按 discuss（只读）处理 */
+  permission?: ChatPermission;
+  /** 每收到一段新文本回调一次，参数是**累计**全文 */
+  onStream?: (accumulated: string) => void;
+}
+
+/** 一次发言的结果 */
+export interface ChannelRunResult {
+  ok: boolean;
+  text: string;
+  /** 续聊钥匙；首次发言后拿到，丢了该参与者就失忆 */
+  sessionId: string | null;
+  /** 花费（美元）；只有 Claude 提供，其余为 0 */
+  costUsd: number;
+  /** token 数；Codex 只给这个 */
+  tokens?: number;
+  error?: string;
+}
+
+/**
+ * 通道可用性探测结果。
+ *
+ * 直接复用渲染层的 `ChannelProbeResult`：这两个字段是「这家能不能跑」的
+ * 全部内容，主进程与界面必须完全一致 —— 各写一份的话，
+ * 一边加字段另一边漏掉会表现为「界面上永远显示未安装」，
+ * 而主进程其实探测成功了。
+ *
+ * 方向是 主进程 → 渲染层（type-only，编译后消失），
+ * 与 `ipc/chat.ts` import `chat-core.ts` 同向，不构成循环。
+ */
+export type ChannelProbe = ChannelProbeResult;
+
+/** 一个厂商通道 */
+export interface AgentChannel {
+  readonly provider: AgentProvider;
+  /** 界面展示名 */
+  readonly label: string;
+  /** 发一次言 */
+  run(opts: ChannelRunOpts): Promise<ChannelRunResult>;
+  /** 能否跑（只检查可执行文件，不发真实请求） */
+  probe(): Promise<ChannelProbe>;
+}
+
+/**
+ * 按行切分流式输出。
+ *
+ * `data` 事件可能把一行 JSON 劈成两半，必须缓冲到换行才解析，
+ * 否则会频繁出现「JSON 解析失败」而被当成「AI 没说话」。
+ */
+export function createLineSplitter(onLine: (line: string) => void): (chunk: string) => void {
+  let buffer = '';
+  return (chunk: string) => {
+    buffer += chunk;
+    let idx = buffer.indexOf('\n');
+    while (idx !== -1) {
+      const line = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 1);
+      onLine(line);
+      idx = buffer.indexOf('\n');
+    }
+  };
+}
+
+/** 尝试把一行解析成 JSON 对象；失败返回 null（噪声行不该中断解析） */
+export function tryParseJsonObject(line: string): Record<string, unknown> | null {
+  const trimmed = line.trim();
+  if (trimmed === '' || !trimmed.startsWith('{')) return null;
+  try {
+    const obj = JSON.parse(trimmed) as unknown;
+    if (typeof obj !== 'object' || obj === null) return null;
+    return obj as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/** 群聊单次发言的超时上限；三家共用，避免各自硬编码漂移 */
+export const CALL_TIMEOUT_MS = 180_000;
+
+/** 各家探测版本的超时（`--version` 应当秒回，15s 已是极宽松） */
+export const PROBE_TIMEOUT_MS = 15_000;
+
+/**
+ * 起子进程的公共参数：可执行文件、参数、工作目录、取消信号。
+ *
+ * 流式通道（`runChannelLines`）与一次性子进程（`agent-spawn.ts` 的
+ * `RunChildOptions`）都要这几项，各写一份会被重复代码巡检判成重复区，
+ * 且改字段时要记得改两处。这里作为单一事实源。
+ */
+export interface SpawnBase {
+  /** 可执行文件名或绝对路径 */
+  bin: string;
+  /** 已构造好的 CLI 参数 */
+  args: string[];
+  /** 工作目录，默认继承主进程 */
+  cwd?: string;
+  /** 取消信号：中止时杀掉子进程 */
+  signal?: AbortSignal;
+}
+
+/**
+ * 构造各家 CLI 参数的公共入参。
+ *
+ * 五个通道（codex / cursor / gemini / opencode / workbuddy 的非基座部分）
+ * 的 `build*Args` 签名逐字相同 —— 曾经各写一份，加一个参数（如 `effort`）
+ * 就要改五处且容易漏。这里作为单一事实源，各家只实现参数拼装本身。
+ */
+export interface ChannelArgsOpts {
+  /** 用户这一轮的提示词 */
+  prompt: string;
+  /** 指定模型；空则跟随 CLI 默认 */
+  model?: string;
+  /** 续聊用的会话 id；null 表示新会话 */
+  sessionId: string | null;
+  /** 写权限档位（决定是否放开写入） */
+  permission?: ChatPermission;
+}
+
+/**
+ * 把子进程层的失败翻译成统一的错误文案。
+ *
+ * 三家共用的部分：spawn 失败（没装 / 没权限）、超时。
+ * 返回 null 表示「进程层没出错」，由各通道自己判断业务成败 ——
+ * 因为「退出码 0 但正文为空」的判断口径各家不同（Codex 要求 agent_message、
+ * Claude 要求 result 行）。
+ */
+export function describeProcessFailure(
+  raw: { spawnError?: Error; timedOut: boolean },
+  opts: { bin: string; label: string; envVar: string },
+): string | null {
+  if (raw.spawnError) {
+    return (
+      `找不到 ${opts.bin}（${raw.spawnError.message}）。` + `装好后可用 ${opts.envVar} 指定绝对路径`
+    );
+  }
+  if (raw.timedOut) {
+    return `${opts.label} 响应超时（${CALL_TIMEOUT_MS / 1000}s）`;
+  }
+  return null;
+}
+
+/**
+ * 构造一个失败结果，减少各通道里反复出现的同形状字面量。
+ *
+ * 看起来只是省几行，实际是在保证三家的失败结果**字段一致**：
+ * 曾经 Codex 漏传 tokens、Gemini 漏传 text，界面上表现为「有的家失败后花费栏消失」。
+ */
+export function failedResult(opts: {
+  text?: string;
+  sessionId: string | null;
+  error: string;
+  costUsd?: number;
+  tokens?: number;
+}): ChannelRunResult {
+  return {
+    ok: false,
+    text: opts.text ?? '',
+    sessionId: opts.sessionId,
+    costUsd: opts.costUsd ?? 0,
+    tokens: opts.tokens,
+    error: opts.error,
+  };
+}
+
+/**
+ * 「Claude 风格」参数构造的入参（Claude / Gemini 共用，也用于各自的导出签名）。
+ *
+ * 提取成类型而不是各写一遍结构化签名：门禁实测到同一段字面量出现四次，
+ * 更要紧的是给某个通道加参数时（如 model 改成必填）会漏改其中一处。
+ */
+export interface PromptStyleArgsOpts {
+  prompt: string;
+  model?: string;
+  sessionId: string | null;
+  newSessionId: string;
+  /** 权限档位；缺省 discuss，保证旧调用方逐字不变 */
+  permission?: ChatPermission;
+}
+
+/**
+ * 构造「Claude 风格」CLI 的参数。
+ *
+ * Claude 与 Gemini 的接口几乎同构（实测 2026-11-24）：
+ * 都用 `-p <prompt>`、`--session-id` / `--resume`、`--output-format stream-json`、`--model`。
+ * 差异只有权限模式与额外的 flag，故共用这段，各自再追加。
+ *
+ * 单独提取的理由不只是去重：两家的**参数顺序若不一致**，
+ * 排查问题时很容易以为是某家 CLI 的怪癖，实际是我们自己写歪了。
+ */
+export function buildPromptStyleArgs(opts: PromptStyleArgsOpts): string[] {
+  const args = ['-p', opts.prompt];
+
+  if (opts.sessionId) args.push('--resume', opts.sessionId);
+  else args.push('--session-id', opts.newSessionId);
+
+  args.push('--output-format', 'stream-json');
+  if (opts.model?.trim()) args.push('--model', opts.model.trim());
+  return args;
+}
+
+/**
+ * 通用的通道探测：跑 `<bin> --version` 判断装了没。
+ *
+ * 三家一致，故提取。**注意**：`--version` 不需要认证，
+ * 所以「available: true」只说明装了，不说明登录了 ——
+ * 登录状态只有真实调用时才暴露（Gemini 会打印明确的认证提示）。
+ */
+export async function probeByVersion(bin: string, label: string): Promise<ChannelProbe> {
+  const raw = await runChild({ bin, args: ['--version'], timeoutMs: PROBE_TIMEOUT_MS });
+  if (raw.spawnError) {
+    return { available: false, error: `找不到 ${bin}：${raw.spawnError.message}` };
+  }
+  if (raw.timedOut) return { available: false, error: `${label} 探测超时` };
+  return {
+    available: raw.code === 0,
+    detail: raw.stdout.trim().split('\n')[0],
+  };
+}
+
+/**
+ * 「跑一次 CLI 并把流式输出喂给解析器」的样板（五家共用）。
+ *
+ * ## 为什么必须提取
+ *
+ * 五家通道的 `run` 里，除了「构造参数」与「读 state」之外完全相同：
+ * 建行分割器 → 只在正文有变化时推流 → runChild → 补一个换行收尾 → finishChannelRun。
+ * 这段样板各写一遍的代价不只是 20 行重复 —— 实测中它导致过两处不一致：
+ * 有的通道忘了 `push('\n')`（最后一行没有换行符时被丢掉），
+ * 有的通道在空增量时也调 onStream（渲染层每帧重算）。
+ *
+ * ## 参数
+ *
+ * - `args`：已构造好的 CLI 参数（各家的差异全在这里）
+ * - `readText`：从 state 读出「当前可见正文」，用于判断要不要推流
+ * - 其余同 {@link finishChannelRun}
+ */
+export async function runChannelLines<S>(opts: SpawnBase & {
+  /** 追加给子进程的环境变量（如 Gemini 的 GEMINI_CLI_TRUST_WORKSPACE） */
+  env?: Record<string, string>;
+  state: S;
+  /** 处理一行输出，就地改 state */
+  consumeLine: (line: string, state: S) => void;
+  /** 从 state 读当前正文（判断是否有增量） */
+  readText: (state: S) => string;
+  /** 有增量时回调累计全文 */
+  onStream?: (accumulated: string) => void;
+  label: string;
+  envVar: string;
+  read: (state: S) => {
+    text: string;
+    sessionId: string | null;
+    costUsd?: number;
+    tokens?: number;
+    error?: string | null;
+  };
+  authHint?: (haystack: string, bin: string) => string | null | Promise<string | null>;
+  forceFail?: (state: S) => string | null;
+}): Promise<ChannelRunResult> {
+  const push = createLineSplitter((line) => {
+    const before = opts.readText(opts.state);
+    opts.consumeLine(line, opts.state);
+    const after = opts.readText(opts.state);
+    // 只在正文真的变了才推流：空增量会让渲染层每帧重算整个消息列表
+    if (after !== before) opts.onStream?.(after);
+  });
+
+  const raw = await runChild({
+    bin: opts.bin,
+    args: opts.args,
+    cwd: opts.cwd,
+    signal: opts.signal,
+    env: opts.env,
+    timeoutMs: CALL_TIMEOUT_MS,
+    onStdout: push,
+  });
+  // 最后一行可能没有换行符：不补这一下会丢掉模型说的最后一句话
+  push('\n');
+
+  return finishChannelRun({
+    raw,
+    state: opts.state,
+    read: opts.read,
+    bin: opts.bin,
+    label: opts.label,
+    envVar: opts.envVar,
+    authHint: opts.authHint,
+    forceFail: opts.forceFail,
+  });
+}
+/**
+ * 「流式解析 + 进程结果 → 统一结果」的收尾逻辑（五家共用）。
+ *
+ * ## 为什么必须提取
+ *
+ * 五家的差异全在**怎么解析一行**（`parse` 回调）与**怎么取正文/花费**
+ * （`read` 回调）。而「进程层失败怎么说」「正文为空算不算失败」
+ * 「退出码非零但已有正文怎么办」这三件事，五家应当完全一致。
+ *
+ * 各写一遍的实际后果（改之前就是这样）：Claude 在进程失败时带上了已收到的
+ * 正文，OpenCode 却没带 —— 用户在 Claude 那边能看到半截回答 + 失败原因，
+ * 在 OpenCode 那边只看到「未给出回应」，明明已经说了半句话。
+ *
+ * ## 参数
+ *
+ * - `state`：各通道自己的解析状态（本函数不关心它长什么样）
+ * - `read`：从 state 读出「正文 / 会话 id / 花费 / token / 内部错误」
+ * - `label`/`bin`/`envVar`：失败文案用
+ * - `authHint`：能识别认证错误时返回给用户的可操作文案；返回 null 表示不是认证问题
+ */
+export async function finishChannelRun<S>(opts: {
+  raw: {
+    code: number | null;
+    stdout: string;
+    stderr: string;
+    timedOut: boolean;
+    spawnError?: Error;
+  };
+  state: S;
+  read: (state: S) => {
+    text: string;
+    sessionId: string | null;
+    costUsd?: number;
+    tokens?: number;
+    /** 解析过程中记下的错误（如 Codex 的配置告警、Cursor 的 is_error） */
+    error?: string | null;
+  };
+  bin: string;
+  label: string;
+  envVar: string;
+  /**
+   * 认证错误的可操作提示；不是认证问题返回 null。
+   *
+   * 允许返回 Promise 且传入 `bin`：WorkBuddy 要据此区分「App 包内那份
+   * 无法执行 /login 的 headless 产物」与「独立安装版」，两者该说的话不同。
+   * 其余四家的提示是常量字符串，同步返回即可，不因此多写闭包。
+   */
+  authHint?: (haystack: string, bin: string) => string | null | Promise<string | null>;
+  /**
+   * 「有正文也要判失败」的情形（Claude 的 `is_error` 结果行）。
+   *
+   * 与 authHint 分开：认证是「你还没配好」，这是「模型明确报了错」，
+   * 两种文案与用户该做的事完全不同，混成一个回调会逼着实现里写分支。
+   */
+  forceFail?: (state: S) => string | null;
+}): Promise<ChannelRunResult> {
+  const { raw, state, read, bin, label, envVar } = opts;
+  const m = read(state);
+  const text = m.text.trim();
+  const base = {
+    sessionId: m.sessionId,
+    costUsd: m.costUsd ?? 0,
+    tokens: m.tokens,
+  };
+
+  const procErr = describeProcessFailure(raw, { bin, label, envVar });
+  if (procErr) return failedResult({ ...base, text, error: procErr });
+
+  // 认证问题优先于「正文为空」：未登录时正文必然为空，
+  // 此时说「无输出」会让用户去查安装，而真正该做的是去登录
+  if (opts.authHint) {
+    const hint = await opts.authHint(`${m.text}\n${raw.stderr}`, bin);
+    if (hint) return failedResult({ ...base, text, error: hint });
+  }
+
+  if (opts.forceFail) {
+    const forced = opts.forceFail(state);
+    if (forced) return failedResult({ ...base, text, error: forced });
+  }
+
+  if (text !== '') return { ok: true, text, ...base };
+
+  const stderr = raw.stderr.trim();
+  const reason = m.error ?? (stderr !== '' ? stderr : `${label} 退出码 ${raw.code}`);
+  return failedResult({ ...base, error: reason });
+}
+
+/**
+ * 定义一个通道（五家共用的工厂）。
+ *
+ * ## 为什么需要工厂
+ *
+ * 五个通道文件里，`run` 的骨架完全一样：
+ *
+ * ```ts
+ * const bin = process.env.ZH_X_BIN?.trim() || 'x';
+ * const state = initState(opts.sessionId);
+ * return runChannelLines({ bin, args: buildXArgs(...), cwd, signal, state, ... });
+ * ```
+ *
+ * 各写一遍时，门禁实测到 codex/cursor/opencode 之间 3 处 duplicated-code。
+ * 更实际的问题是：这段骨架里有两处「每家都必须记得做」的事 ——
+ * 环境变量名要在三处一致（探测 / run / 报错文案），
+ * 以及 `sessionId` 必须从 `opts` 初始化进 state（忘了就每轮失忆）。
+ * 工厂把这两件事收进一处，通道文件只剩「怎么构造参数、怎么解析一行」。
+ */
+export function defineAgentChannel<S>(spec: {
+  provider: AgentProvider;
+  label: string;
+  /** 覆盖可执行文件名的环境变量；未设置时用 fallbackBin */
+  envVar: string;
+  fallbackBin: string;
+  /** 部分通道（Cursor）要先在多个候选名里挑，故允许整体覆盖；可以异步（挑名字要试跑） */
+  resolveBin?: () => string | Promise<string>;
+  /** 追加给子进程的环境变量（如 Gemini 的 GEMINI_CLI_TRUST_WORKSPACE） */
+  env?: Record<string, string>;
+  buildArgs: (opts: {
+    prompt: string;
+    model?: string;
+    sessionId: string | null;
+    permission: ChatPermission;
+  }) => string[];
+  initState: (sessionId: string | null) => S;
+  consumeLine: (line: string, state: S) => void;
+  readText: (state: S) => string;
+  read: (state: S) => {
+    text: string;
+    sessionId: string | null;
+    costUsd?: number;
+    tokens?: number;
+    error?: string | null;
+  };
+  authHint?: (haystack: string, bin: string) => string | null | Promise<string | null>;
+  forceFail?: (state: S) => string | null;
+  /** 自定义探测（默认跑 `--version`） */
+  probe?: () => Promise<ChannelProbe>;
+}): AgentChannel {
+  const binOf = async (): Promise<string> =>
+    spec.resolveBin
+      ? await spec.resolveBin()
+      : process.env[spec.envVar]?.trim() || spec.fallbackBin;
+
+  return {
+    provider: spec.provider,
+    label: spec.label,
+
+    async run(opts: ChannelRunOpts): Promise<ChannelRunResult> {
+      return runChannelLines({
+        bin: await binOf(),
+        args: spec.buildArgs({
+          prompt: opts.prompt,
+          model: opts.model,
+          sessionId: opts.sessionId,
+          permission: normalizeChatPermission(opts.permission),
+        }),
+        cwd: opts.cwd,
+        signal: opts.signal,
+        env: spec.env,
+        state: spec.initState(opts.sessionId),
+        consumeLine: spec.consumeLine,
+        readText: spec.readText,
+        onStream: opts.onStream,
+        label: spec.label,
+        envVar: spec.envVar,
+        read: spec.read,
+        authHint: spec.authHint,
+        forceFail: spec.forceFail,
+      });
+    },
+
+    async probe(): Promise<ChannelProbe> {
+      if (spec.probe) return spec.probe();
+      return probeByVersion(await binOf(), spec.label);
+    },
+  };
+}
+
+/**
+ * 参数尾部：`--model`（可选）+ 提示词。
+ *
+ * 五家的参数都以这两段收尾，且顺序固定（提示词必须在最后，CLI 按位置参数收）。
+ * 各写一遍时门禁实测到 codex/cursor 之间一处重复；更要紧的是
+ * 「提示词放最后」这条约束靠人记忆，写错时 CLI 不报错、只是把模型名当提示词。
+ */
+export function pushModelAndPrompt(
+  args: string[],
+  opts: { prompt: string; model?: string },
+): string[] {
+  if (opts.model?.trim()) args.push('--model', opts.model.trim());
+  args.push(opts.prompt);
+  return args;
+}

@@ -7,8 +7,11 @@ import { DomainReportShell } from '../components/business/domain-report-shell';
 import { type ReportStatCard } from '../components/business/ReportShell';
 import { ScanEmptyStateBranch } from '../components/business/ScanEmptyState';
 import { NavGlyph } from '../components/business/page-glyph';
-import { CopyAllToAiButton } from '../components/ui/CopyAllToAiButton';
-import { useGarbagePage } from './garbage-logic';
+import { VerifyActionsRow } from '../components/ui/VerifyActionsRow';
+import {
+  garbageItemToAiIssue,
+  useGarbagePage,
+} from './garbage-logic';
 import { GarbageEmptyState } from './garbage-empty-state';
 import {
   garbageCheckCoverage,
@@ -113,10 +116,11 @@ function buildGarbageTypeCards({
             : {}),
           render: (sub: unknown[]) => (
             <div className="space-y-3">
-              <CopyAllToAiButton
-                className="ml-auto"
-                label={t('page.garbage.copyAllToAi')}
-                onClick={() => copyAllToAi(sub as GarbageScanReportData['items'])}
+              <VerifyActionsRow
+                issues={(sub as GarbageScanReportData['items']).map(garbageItemToAiIssue)}
+                title={t(GARBAGE_TYPE_LABEL[type] ?? type)}
+                domainLabel={t('nav.garbage')}
+                onCopyAll={() => copyAllToAi(sub as GarbageScanReportData['items'])}
               />
               <GarbageList
                 items={sub as GarbageScanReportData['items']}

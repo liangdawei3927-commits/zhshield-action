@@ -206,14 +206,32 @@ export function hasNavIcon(id: string): boolean {
 
 /** 功能卡图标外壳：18×18、currentColor、1.8 描边；仅收敛外壳，图形路径由 children 传入 */
 export function FeatureIcon({ children }: { children: ReactNode }) {
+  return <FrameSvg size={18} strokeWidth={1.8}>{children}</FrameSvg>;
+}
+
+/**
+ * 手绘图标的通用外壳（`viewBox 24`、currentColor、圆角线帽）。
+ *
+ * 项目里 13px / 18px 两档图标原本各写一份 `<svg>` 属性块 —— 属性逐字相同，
+ * 只是尺寸与描边宽度不同。收成一处后，改圆角或线帽不会再漏改其中一档。
+ */
+export function FrameSvg({
+  size,
+  strokeWidth,
+  children,
+}: {
+  size: number;
+  strokeWidth: number;
+  children: ReactNode;
+}) {
   return (
     <svg
-      width="18"
-      height="18"
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.8"
+      strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
     >

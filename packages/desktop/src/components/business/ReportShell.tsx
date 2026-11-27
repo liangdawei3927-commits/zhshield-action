@@ -3,6 +3,7 @@ import { useT } from '../../i18n';
 import type { ScoreDimension } from '@zh/shared';
 import { DomainScoreCard, type ScoreCardCoverage } from '../DomainScoreCard';
 import { DomainHistoryPanel } from './DomainHistoryPanel';
+import { AcceptanceCard } from './AcceptanceCard';
 import { ResultCard } from '../../components/ui/ResultCard';
 
 /** 统计卡：点击后展开 detail 明细（无 detail 的卡不响应点击） */
@@ -70,7 +71,7 @@ function ReportBackHomeButton({ onBackHome, label }: { onBackHome: () => void; l
       title={label}
       aria-label={label}
       data-testid="report-back-home"
-      className="absolute top-2 left-2 z-10 w-9 h-9 rounded-full flex items-center justify-center border border-zh-line bg-white text-zh-muted hover:text-brand-600 hover:border-brand-600 transition-colors"
+      className="absolute top-2 left-2 z-10 w-9 h-9 rounded-full flex items-center justify-center border border-zh-line bg-zh-card text-zh-muted hover:text-brand-600 hover:border-brand-600 transition-colors"
     >
       <svg
         width="16"
@@ -300,6 +301,7 @@ export function ReportShell({
           onToggle={(next) => setExpandedStat(next)}
         />
         <ReportStatDetail stat={visibleStat} />
+        <AcceptanceCard projectPath={projectPath} domain={historyDomain} />
         {children}
         <DomainHistoryPanel projectPath={projectPath} domain={historyDomain} />
       </div>

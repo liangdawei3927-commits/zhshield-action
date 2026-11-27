@@ -21,9 +21,10 @@ import {
   useRemoveProject,
   useSelectedProject,
 } from './app-logic-projects';
+import { useWorkspaceMode } from './app-logic-workspace';
 import type { Page, ProjectInfo } from './app-logic-types';
 
-export type { Page, ProjectInfo } from './app-logic-types';
+export type { Page, ProjectInfo, WorkspaceMode } from './app-logic-types';
 export { STORAGE_KEY, ONBOARDED_KEY, DEFAULT_AI_TOOL } from './app-logic-types';
 
 export function useAppState() {
@@ -31,6 +32,7 @@ export function useAppState() {
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const { workspace, setWorkspace, toggleWorkspace } = useWorkspaceMode();
   const { toast } = useToast();
   const { aiTool, setAiTool, aiApplying, toggleAiTool } = useAiToolConfig(projects, toast);
   const { gateEnabled, setGateEnabled, gateLoading } = useGateSwitch(toast);
@@ -62,6 +64,9 @@ export function useAppState() {
     sidebarOpen,
     setSidebarOpen,
     loaded,
+    workspace,
+    setWorkspace,
+    toggleWorkspace,
     aiTool,
     aiApplying,
     openFolderAndAddProject,

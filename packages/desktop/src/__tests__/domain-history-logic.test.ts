@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildHistoryRows, deltaDirection } from '../pages/domain-history-logic';
+import { buildHistoryRows, deltaDirection, fingerprintGroupKey } from '../pages/domain-history-logic';
 import type { DomainScanRecordData } from '../types/electron';
 
 /**
@@ -81,5 +81,74 @@ describe('deltaDirection', () => {
     expect(deltaDirection(-0.1)).toBe('down');
     expect(deltaDirection(0)).toBe('flat');
     expect(deltaDirection(null)).toBe('flat');
+  });
+});
+
+/**
+ * 真实指纹回归：上面的用例用的是 'a'/'b' 这类无行号的假指纹，
+ * 而线上指纹是 `duplicated-code:/abs/src/a.ts:2`（含行号）。
+ * 假输入让「按集合 diff」看起来是对的 —— 以下用例改用真实格式钉住口径。
+ */
+describe('buildHistoryRows — 真实指纹（含行号）', () => {
+  it('行号位移但缺陷未修 → added/removed 均为 0，persisting 保留', () => {
+    const rows = buildHistoryRows([
+      record('2026-11-23T10:00:00.000Z', ['duplicated-code:src/a.ts:4'], 60),
+      record('2026-11-23T09:00:00.000Z', ['duplicated-code:src/a.ts:2'], 60),
+    ]);
+    // 旧实现会给出 added=1 / removed=1 / persisting=0（三项全错）
+    expect(rows[0].added).toBe(0);
+    expect(rows[0].removed).toBe(0);
+    expect(rows[0].persisting).toBe(1);
+  });
+
+  it('真修（该组清零）→ removed=1，added=0', () => {
+    const rows = buildHistoryRows([
+      record('2026-11-23T10:00:00.000Z', [], 100),
+      record('2026-11-23T09:00:00.000Z', ['duplicated-code:src/a.ts:2'], 60),
+    ]);
+    expect(rows[0].removed).toBe(1);
+    expect(rows[0].added).toBe(0);
+    expect(rows[0].persisting).toBe(0);
+  });
+
+  it('同 (文件,规则) 两条降到一条 → removed=1，不是「全修了」', () => {
+    const rows = buildHistoryRows([
+      record('2026-11-23T10:00:00.000Z', ['duplicated-code:src/a.ts:48'], 70),
+      record('2026-11-23T09:00:00.000Z', [
+        'duplicated-code:src/a.ts:48',
+        'duplicated-code:src/a.ts:48', // 指纹重复（实测 430 条 issue 仅 395 个唯一指纹）
+      ], 60),
+    ]);
+    expect(rows[0].removed).toBe(1);
+    expect(rows[0].persisting).toBe(1);
+    expect(rows[0].added).toBe(0);
+  });
+
+  it('不同文件/规则仍分别计数', () => {
+    const rows = buildHistoryRows([
+      record('2026-11-23T10:00:00.000Z', [
+        'duplicated-code:src/a.ts:9',
+        'long-method:src/b.ts:120',
+      ], 70),
+      record('2026-11-23T09:00:00.000Z', ['long-method:src/b.ts:118'], 70),
+    ]);
+    expect(rows[0].added).toBe(1);
+    expect(rows[0].persisting).toBe(1);
+    expect(rows[0].removed).toBe(0);
+  });
+});
+
+describe('fingerprintGroupKey', () => {
+  it('剥掉尾部行号', () => {
+    expect(fingerprintGroupKey('duplicated-code:src/a.ts:2')).toBe('duplicated-code:src/a.ts');
+  });
+
+  it('无行号的指纹原样返回（避免把不同问题并成一条）', () => {
+    expect(fingerprintGroupKey('jscpd:0:a.ts:10-20')).toBe('jscpd:0:a.ts:10-20');
+    expect(fingerprintGroupKey('depcheck:unused:lodash')).toBe('depcheck:unused:lodash');
+  });
+
+  it('空串安全', () => {
+    expect(fingerprintGroupKey('')).toBe('');
   });
 });

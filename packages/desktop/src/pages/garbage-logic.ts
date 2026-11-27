@@ -258,6 +258,27 @@ function useGarbageActions(params: {
   };
 }
 
+/**
+ * 垃圾条目 → AI 修复/核实问题条目。
+ *
+ * 导出而非内联在 `useGarbageCopyToAi` 里：核实用的是同一份内容。
+ * severity 字段在这里表达的是「可自动清理 / 需手动处理」——这正是
+ * Agent 决定「能不能直接删」的关键依据，不能丢。
+ */
+export function garbageItemToAiIssue(g: GarbageScanReportData['items'][number]): AiFixIssue {
+  return {
+    source: t('page.garbage.source'),
+    ruleId: g.type,
+    file: g.path,
+    severity: isCleanableItem(g)
+      ? t('page.garbage.cleanableLabel')
+      : t('page.garbage.manualLabel'),
+    message: g.reason || g.path,
+    suggestion: t('page.garbage.safetySuggestion'),
+    domain: 'garbage',
+  };
+}
+
 /** 全量复制垃圾清单到 AI 检查：删除前审阅，避免误删 */
 function useGarbageCopyToAi(projectPath: string): {
   copyAllToAi: (items: GarbageScanReportData['items']) => void;
@@ -278,19 +299,7 @@ function useGarbageCopyToAi(projectPath: string): {
   const copyAllToAi = useCallback(
     (items: GarbageScanReportData['items']) => {
       if (items.length === 0) return;
-      runCopy(
-        items.map((g) => ({
-          source: t('page.garbage.source'),
-          ruleId: g.type,
-          file: g.path,
-          severity: isCleanableItem(g)
-            ? t('page.garbage.cleanableLabel')
-            : t('page.garbage.manualLabel'),
-          message: g.reason || g.path,
-          suggestion: t('page.garbage.safetySuggestion'),
-          domain: 'garbage',
-        })),
-      );
+      runCopy(items.map(garbageItemToAiIssue));
     },
     [runCopy],
   );

@@ -748,6 +748,7 @@
     "brandName": "ZhiHui CodeShield",
     "cancelTask": "Cancel task",
     "collapseSidebar": "Collapse sidebar",
+    "collapseDocsSidebar": "Collapse docs sidebar",
     "deleteProject": "Delete project {{name}}",
     "profile": "Project Profile",
     "engineBusy": "Engine busy: {{count}} tasks in progress",
@@ -767,6 +768,7 @@
     "evolve": "Evolve",
     "evolveDesc": "Rule self-evolution · false-positive calibration",
     "expandSidebar": "Expand sidebar",
+    "expandDocsSidebar": "Expand docs sidebar",
     "language": "Language settings",
     "languageExpand": "{{count}} languages",
     "noProject": "No project added",
@@ -817,7 +819,11 @@
     "brainErrorSignature": "Rule signature verification failed",
     "brainErrorUnknown": "Sync failed",
     "brainRetry": "Retry now",
-    "brainRetrying": "Syncing…"
+    "brainRetrying": "Syncing…",
+    "workspaceShield": "Shield",
+    "workspaceAgent": "Agent",
+    "switchToAgent": "Switch to Agent multi-model discussion",
+    "switchToShield": "Back to CodeShield"
   },
   "lifecycle": {
     "archive": "Archive",
@@ -1164,6 +1170,7 @@
         "title": "Clear out project junk"
       },
       "emptyList": "The project is clean; nothing to clean up",
+      "emptyListPartial": "No cleanable garbage found by the checks that ran ({{count}} check(s) were skipped)",
       "feature": {
         "deadCode": {
           "desc": "Detects unreachable code branches"
@@ -1207,7 +1214,13 @@
         "unusedDependency": "Unused dependency",
         "unusedFile": "Unused file"
       },
-      "selectAllDisabledHint": "No selectable items (unused dependencies must be removed via package manager — use \"Copy to AI review\")"
+      "selectAllDisabledHint": "No selectable items (unused dependencies must be removed via package manager — use \"Copy to AI review\")",
+      "nestedProject": {
+        "active": "Scanning {{name}} (a sub-project), not the project shown at the top",
+        "back": "Back to current project",
+        "hint": "The current project has no inspectable code (no package.json / not a TypeScript project). A sub-project {{name}} was detected — scan that instead?",
+        "switch": "Scan that sub-project"
+      }
     },
     "guard": {
       "banner": {
@@ -2317,5 +2330,46 @@
     "operations": "Operations",
     "privacy": "Privacy protected",
     "wisdomBrain": "Wisdom Brain"
+  },
+  "agent": {
+    "noProjectTitle": "No project to discuss yet",
+    "noProjectHint": "Multi-agent discussion is tied to a project — sessions, groups and members are all stored per project. Add a project in Shield first.",
+    "backToShield": "Back to Shield to add a project"
+  },
+  "docs": {
+    "title": "Project docs",
+    "count": "{{count}} docs",
+    "refresh": "Refresh document list",
+    "loadingList": "Loading documents…",
+    "loading": "Loading document…",
+    "selectHint": "Select a document from the list on the right.",
+    "empty": "No Markdown documents found in this project.",
+    "retry": "Reload",
+    "backToChat": "Back to chat",
+    "opened": "Open documents",
+    "closeTab": "Close",
+    "viewDocs": "View docs"
+  },
+  "chat": {
+    "emptyHint": "Start the first round",
+    "emptyHint2": "Type below, or use @ to pick which Agents should answer",
+    "disclaimerDocs": "Docs only: Agents may edit .md files and docs/ folders. Answers run serially; actual changes are checked after the round.",
+    "disclaimerCode": "Code enabled: docs, source, tests and project config may change. Dependency manifests, lockfiles and CI stay untouched; answers run serially.",
+    "disclaimerAll": "Full access: any file in this project and local commands. Answers run serially — commit or back up first. Changes are checked after the round."
+  },
+  "agentVerify": {
+    "button": "Cross-check with agents",
+    "buttonTitle": "Take \"{{scope}}\" to the agent group chat and let several models cross-check whether these findings hold",
+    "groupName": "{{domain}} · {{title}} cross-check",
+    "announcement": "This group cross-checks scan results: {{scope}}. Each model independently judges whether the findings are real and proposes a fix. No file may be modified during the cross-check.",
+    "promptIntro": "I just finished a scan and got the findings below ({{scope}}). Please cross-check them: are these conclusions accurate?",
+    "ruleSummary": "Rule distribution: {{summary}}",
+    "omitted": "({{count}} more findings of the same kind are not listed; they come from the same group. Judge the class as a whole rather than each item.)",
+    "issueHeader": "Finding {{number}} ({{source}})",
+    "requirementsTitle": "Cross-check requirements:",
+    "requirement1": "1. Go through them one by one and state \"real / false positive / needs more information\" first, before any explanation.",
+    "requirement2": "2. For real findings, give a fix: which file, what to change, and what the change risks are. \"Consider optimizing\" is not an answer.",
+    "requirement3": "3. If you disagree with someone above, say exactly where they are wrong; do not agree just to be agreeable.",
+    "requirement4": "4. This is a read-only cross-check. Do not modify files until I have read your conclusions."
   }
 }

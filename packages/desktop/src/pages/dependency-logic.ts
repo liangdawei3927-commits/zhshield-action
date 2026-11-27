@@ -177,7 +177,7 @@ function useDependencyRun(projectPath: string): DomainRunState & {
   };
 }
 
-function toAiIssue(finding: TyposquatFindingData): AiFixIssue {
+export function dependencyTyposquatToAiIssue(finding: TyposquatFindingData): AiFixIssue {
   const cfg = RISK_BADGE_CONFIG[finding.risk] ?? RISK_BADGE_CONFIG.low;
   return {
     source: t('page.deps.source'),
@@ -193,7 +193,7 @@ function useDependencyCopyToAi(projectPath: string): {
   copyToAi: (finding: TyposquatFindingData) => void;
   copyAllToAi: (findings: TyposquatFindingData[]) => void;
 } {
-  return useCopyIssuesToAi(projectPath, toAiIssue);
+  return useCopyIssuesToAi(projectPath, dependencyTyposquatToAiIssue);
 }
 
 export function useDependencyPage(projectPath: string) {

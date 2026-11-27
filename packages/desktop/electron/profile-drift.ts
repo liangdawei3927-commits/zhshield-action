@@ -19,27 +19,33 @@ import { getCachedProfile } from './ipc-context';
 import { cacheProfileFromFingerprintResult } from './ipc/engines';
 import { syncToolRulesForProfile } from './ipc/sync';
 import { reconcileRulesWithCloud } from './ipc/resolve-reconcile';
+import { JS_LOCKFILES } from '../src/agent-chat/dependency-manifests';
 
-/** 触发画像重探的依赖清单文件名（仅监听项目根目录，规避 node_modules 噪音） */
-const WATCHED_MANIFESTS = new Set([
-  'package.json',
-  'package-lock.json',
-  'pnpm-lock.yaml',
-  'yarn.lock',
-  'bun.lockb',
+/** 其它生态的清单（画像重探要看的语言/包管理声明） */
+const OTHER_MANIFESTS = [
   'pyproject.toml',
   'requirements.txt',
   'Pipfile',
   'poetry.lock',
+  'Cargo.toml',
   'go.mod',
   'go.sum',
-  'Cargo.toml',
   'pom.xml',
   'build.gradle',
   'build.gradle.kts',
   'composer.json',
   'Gemfile',
-]);
+] as const;
+
+/**
+ * 触发画像重探的依赖清单文件名（仅监听项目根目录，规避 node_modules 噪音）。
+ *
+ * 与 `chat-permission.ts` 的 `PROTECTED_NAMES` 是**两个不同的集合**：
+ * 那边是「不许 Agent 改」，这里是「改了要重探画像」——前者含凭据与 CI 配置，
+ * 后者含非 JS 生态清单。只有 JS 那几个文件名重合，故共用 `JS_LOCKFILES`，
+ * 集合本身各自维护。
+ */
+const WATCHED_MANIFESTS = new Set<string>([...JS_LOCKFILES, ...OTHER_MANIFESTS]);
 
 /** 防抖窗口：编辑器保存 / 包管理器批量写入会触发多次事件 */
 const DEBOUNCE_MS = 15_000;

@@ -268,8 +268,13 @@ export function useGuardHooks(projectPath: string): GuardHooksState {
   return { hasGitDir, installed, loading, busy, toggle };
 }
 
-/** 门禁检查项 → AI 修复问题条目 */
-function guardCheckToAiIssue(check: GuardReportData['checks'][number]): AiFixIssue {
+/**
+ * 门禁检查项 → AI 修复问题条目。
+ *
+ * 导出而非内联：复制与核实必须看到同一份字段。两份实现会漂移，
+ * 届时「复制给 AI 修」和「交给 Agent 核实」对同一条检查项给出不同说法。
+ */
+export function guardCheckToAiIssue(check: GuardReportData['checks'][number]): AiFixIssue {
   return {
     source: t('page.guard.source'),
     ruleId: check.id,

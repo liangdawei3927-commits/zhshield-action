@@ -1,0 +1,286 @@
+/**
+ * ChatPage 的页面级副作用与成员动作（从组件体拆出）。
+ *
+ * ## 为什么拆
+ *
+ * ChatPage 曾同时承担三件事：画布局、管页面生命周期、管「加厂商」这个跨层动作。
+ * 门禁实测它到过 247 行 / 复杂度 18（阈值 80 行 / 15），而这三件事的变更动机
+ * 完全不同 —— 改布局不该碰到滚到底的逻辑，改加厂商的方式也不该动布局。
+ *
+ * ## 拆出的边界
+ *
+ * - `useChatPageEffects`：滚到底、首次建群、**把「当前会话」对齐到「当前群」**。
+ *   不产出 JSX，只是一串状态迁移。
+ * - `useGroupMemberActions`：「把某家厂商加进群」这个跨层动作（组配置 + 当前会话）。
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { useChat } from './chat-logic';
+import type { useChatGroups } from './chat-groups-logic';
+import {
+  buildMember,
+  memberToAgent,
+  missingFromTopic,
+  unusedBuiltinProviders,
+} from './group-member-logic';
+import { parseMentions } from './chat-core';
+import { resolveGroupSession } from './chat-session-sync';
+
+/**
+ * 默认的「没有核实任务」标记。抽成模块级常量而不是每次渲染 `useRef(false)`：
+ * 后者会产出一个新对象，写进依赖数组就让 effect 每次渲染都重跑一遍。
+ */
+const NEVER_PENDING: React.RefObject<boolean> = { current: false };
+
+/**
+ * 「当前会话」对齐「当前群」。
+ *
+ * ## 为什么不再由点击驱动
+ *
+ * 2026-11-25 起一个群就是一个会话（用户：每个群组点进去就是一个聊天会话），
+ * 「哪个群 + 哪个会话」不再是两个可独立选择的状态，而是一个状态的两个投影。
+ * 于是它被写成幂等的对齐：只要当前会话不属于当前群，就切到该群的会话；
+ * 该群还没有会话，就建一个；**群没了就把会话撤掉**。
+ *
+ * 写成 effect 而不是「点群名的回调」之后，几条以前要各自补的分支自动收敛：
+ * 首次建群、删掉当前群后落回列表头、删光所有群后清场、以及页面上任何一处
+ * 改了 activeGroupId。
+ *
+ * ## 两个 ref 各自防什么
+ *
+ * - `bootedRef`（在调用方）：建群请求只发一次（loading 会来回翻，effect 会反复跑）。
+ * - `attemptedRef`：每个群只自动补建一次会话。它同时挡两件事 ——
+ *   建会话期间 `loading` 会翻两次（不挡就会建出两个会话），
+ *   以及「建完仍拿不到属于该群的会话」时 effect 反复重试（会没完没了地建）。
+ *   用户点「重试」才清空，失败就该停下来说清楚，不该自己空转。
+ */
+export function useSessionSync(opts: {
+  activeGroupId: string | null;
+  chat: ReturnType<typeof useChat>;
+}): { retry: () => void } {
+  const { activeGroupId, chat } = opts;
+  const { sessions, activeId, loading, openSession, createSession, clearSession } = chat;
+  const [retryTick, setRetryTick] = useState(0);
+  const attemptedRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    // 列表还在拉的时候判定没有意义（首帧 `activeGroupId` 必然是 null）
+    if (loading) return;
+    // 判定规则见 `chat-session-sync.ts`：属于本群就不动；没有群则要求清场
+    const action = resolveGroupSession({ sessions, activeId, groupId: activeGroupId });
+    if (action.kind === 'clear') {
+      // 群被删光：数据库删群时已连带删掉组内会话，界面上那份必须跟着撤，
+      // 否则会出现「群聊（0）」旁边挂着一屏旧聊天记录（2026-11-26 用户截图）
+      clearSession();
+      return;
+    }
+    if (action.kind === 'open') {
+      void openSession(action.sessionId);
+      return;
+    }
+    // 走到这里说明这个群还没有会话（刚建的群 / 会话被删了）：补建一个
+    const gid = activeGroupId;
+    if (action.kind === 'create' && gid && !attemptedRef.current.has(gid)) {
+      attemptedRef.current.add(gid);
+      void createSession(gid);
+    }
+  }, [
+    activeGroupId,
+    activeId,
+    loading,
+    sessions,
+    openSession,
+    createSession,
+    clearSession,
+    retryTick,
+  ]);
+
+  /** 会话没落成时给用户一条出路（不重建不会自己好，而这里又不该有「新话题」入口） */
+  const retry = useCallback(() => {
+    attemptedRef.current.clear();
+    setRetryTick((n) => n + 1);
+  }, []);
+
+  return { retry };
+}
+
+/**
+ * 群行第二行要显示「最后一条发言」，消息一变就得重算一次群摘要。
+ *
+ * 只在**条数**变化时拉：流式增量的每个字都拉会把 IPC 打满，而预览本来
+ * 也只需要「说完的那一句」。首帧跳过，避免一进页面就多打一次查询。
+ */
+function useGroupPreviewSync(opts: { reload: () => Promise<void>; messageCount: number }): void {
+  const { reload, messageCount } = opts;
+  const syncedRef = useRef(false);
+  useEffect(() => {
+    if (!syncedRef.current) {
+      syncedRef.current = true;
+      return;
+    }
+    void reload();
+  }, [messageCount, reload]);
+}
+
+/** 页面级副作用与选中逻辑（滚到底 / 首次建群 / 成员刷新 + 会话对齐） */
+export function useChatPageEffects(opts: {
+  groups: ReturnType<typeof useChatGroups>;
+  chat: ReturnType<typeof useChat>;
+  /**
+   * 「这次挂载是带着多Agent核实任务来的」。
+   *
+   * 只用来抑制「一个群都没有时自动建默认群联」那一条：核实流程自己会建群，
+   * 两条都跑用户就会看到一个点击冒出两个群。
+   */
+  verifyPending?: React.RefObject<boolean>;
+}) {
+  const { groups, chat } = opts;
+  const verifyPending = opts.verifyPending ?? NEVER_PENDING;
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  // 新消息与流式增量都滚到底：用户要在内容增长时看到最新的字
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [chat.messages, chat.streaming, chat.thinking]);
+
+  // 进页面时先让「当前群」有意义：
+  // 一个群都没有 → 建一个（空白页面对用户没有信息量）；
+  // 已有群但还没选中 → 直接进最近活跃的那个（主进程已按最近活动排序）。
+  // 这两条合起来才让「每个群组点进去就是一个聊天会话」在冷启动时也成立 ——
+  // 否则用户看到的是一个没有会话的空壳，还得先猜「要点一下左边」。
+  //
+  // `bootedRef` 一旦置位就不再自动建群：第一次读到非空列表也算「过了首次进入」，
+  // 这样用户把群删光之后不会凭空冒出一个「默认群聊」，而是看到建群 CTA 自己决定。
+  //
+  // 例外：这次挂载是带着「多Agent核实」任务来的（`verify.pending`）时，不建默认群。
+  // 否则用户会先看到「默认群聊」被建出来，紧接着又冒出核实群 —— 一个点击多出两个群。
+  // 读的是 ref 的 `.current` 而非布尔值：消费种子的 effect 与本 effect 在同一次
+  // commit 内先后执行，渲染期算出的值此刻还是挂载前的旧值。
+  const bootedRef = useRef(false);
+  const activeGroupId = groups.activeGroupId;
+  useEffect(() => {
+    if (groups.loading || chat.loading) return;
+    if (groups.groups.length === 0) {
+      if (bootedRef.current || verifyPending.current) return;
+      bootedRef.current = true;
+      void groups.createGroup({ name: '默认群聊' });
+      return;
+    }
+    bootedRef.current = true;
+    if (activeGroupId === null) {
+      const first = groups.groups[0];
+      if (first) groups.selectGroup(first.id);
+    }
+  }, [groups, chat.loading, activeGroupId]);
+
+  // 选中群变化时把成员拉下来（徽标与「已加入」状态都依赖它）。
+  // 依赖的是 loadMembers 这个函数本身（useCallback，身份稳定）而不是 groups 对象：
+  // useChatGroups 每次渲染都返回新对象，写进依赖数组会让这个 effect 每渲染跑一次，
+  // 每次 setMembers 又是新数组 → 再渲染 → 再请求，成了不显眼的死循环。
+  useEffect(() => {
+    if (activeGroupId) void groups.loadMembers(activeGroupId);
+  }, [activeGroupId, groups.loadMembers]);
+
+  const { retry } = useSessionSync({ activeGroupId, chat });
+  useGroupPreviewSync({ reload: groups.reload, messageCount: chat.messages.length });
+
+  return { bottomRef, retry };
+}
+
+/**
+ * 页面的派生数据与回调（从 ChatPage 组件体拆出）。
+ *
+ * ChatPage 曾到 121 行（阈值 80），其中一半是「从几个 hook 里算出
+ * 界面要用的几个值」—— 这些没有 JSX、也不产生副作用，留在组件体里
+ * 会把「这个页面长什么样」淹掉。
+ */
+export function useChatPageDerived(opts: {
+  groups: ReturnType<typeof useChatGroups>;
+  chat: ReturnType<typeof useChat>;
+  draft: string;
+  mention: string[];
+  setDraft: (v: string) => void;
+  setMention: (v: string[]) => void;
+}) {
+  const { groups, chat, draft, mention, setDraft, setMention } = opts;
+
+  const activeGroup = useMemo(
+    () => groups.groups.find((g) => g.id === groups.activeGroupId) ?? null,
+    [groups.groups, groups.activeGroupId],
+  );
+
+  // 群里加了但本会话里没有的厂商：会话是建它那一刻的快照，必须提示
+  const missing = useMemo(
+    () => missingFromTopic(groups.members, chat.agents),
+    [groups.members, chat.agents],
+  );
+
+  const send = useCallback(() => {
+    const text = draft.trim();
+    if (text === '' || chat.running) return;
+    // @ 既可能来自成员条多选，也可能来自正文里的 @名字，两者合并
+    const all = [...new Set([...mention, ...parseMentions(text, chat.agents)])];
+    void chat.send(text, all);
+    setDraft('');
+    setMention([]);
+  }, [draft, chat, mention, setDraft, setMention]);
+
+  return { activeGroup, missing, send };
+}
+
+/**
+ * 「把某家厂商加进群」这个动作的两面。
+ *
+ * ## 为什么必须写两处
+ *
+ * 1. 组配置（`chat_group_member`）—— 这个群今后的会话都带上它
+ * 2. 当前会话（`chat_agent`）—— 用户点了就期待立刻能 @ 到它
+ *
+ * 只写一处的话，表现为「加完这家立刻能用，但它不在群里」，
+ * 而用户完全看不出这两件事是关联的。所以这里把它做成一个不可分的动作。
+ */
+export function useGroupMemberActions(opts: {
+  chat: ReturnType<typeof useChat>;
+  groups: ReturnType<typeof useChatGroups>;
+  groupMembers: readonly { key: string; provider: string }[];
+}) {
+  const { chat, groups, groupMembers } = opts;
+
+  const addProvider = useCallback(
+    async (provider: string) => {
+      const groupId = chat.activeGroupId;
+      if (!groupId) return;
+
+      const member = buildMember(provider, groupMembers);
+      const ok = await groups.saveMember(groupId, member);
+      if (!ok) return;
+      // 组配置写完，同一位成员也要进当前话题（会话内是另一张表）
+      if (chat.activeId) await chat.saveAgent(memberToAgent(member));
+    },
+    [chat, groups, groupMembers],
+  );
+
+  /**
+   * 移除参与者：组配置与当前会话**两张表都要删**。
+   *
+   * 只删会话表，用户下次进这个群时会被组配置重新种回来（「删了又冒出来」）；
+   * 只删组配置，当前会话里这位还在，@ 依旧能选中它。所以这是一个动作的两面。
+   * `chat.removeAgent` 内部只删会话表，这里补上组配置那一半。
+   * 顺序：先删会话（当前立刻生效），再删组配置；会话删除失败就停，避免
+   * 「组里没了但当前还在」这种更难解释的状态。
+   */
+  const removeAgent = useCallback(
+    async (agentKey: string): Promise<boolean> => {
+      const sessionOk = await chat.removeAgent(agentKey);
+      if (!sessionOk) return false;
+      const groupId = chat.activeGroupId;
+      if (!groupId) return true;
+      return groups.removeMember(groupId, agentKey);
+    },
+    [chat, groups],
+  );
+
+  /** 还没加入群的内置厂商：面板「一键补齐」区的数据源 */
+  const unusedProviders = unusedBuiltinProviders(groupMembers);
+
+  return { addProvider, removeAgent, unusedProviders };
+}

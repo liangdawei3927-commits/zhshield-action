@@ -98,6 +98,26 @@ export const SEVERITY_LABELS: Record<string, string> = {
   info: 'severity.info',
 };
 
+/**
+ * 重构异味 → AI 修复/核实问题条目。
+ *
+ * 导出（而非只作 `useCopyToAi` 内部闭包）：结果页的「多Agent核实」必须看到
+ * 与「复制到AI」逐字相同的内容 —— 两份映射会漂移，届时用户面对同一个异味
+ * 会看到两种不同的说法，不知道该信哪一个。
+ */
+export function refactorSmellToAiIssue(filePath: string, smell: Smell): AiFixIssue {
+  return {
+    source: t('page.refactor.source'),
+    ruleId: smell.ruleId,
+    severity: SEVERITY_LABELS[smell.severity] ? t(SEVERITY_LABELS[smell.severity]) : smell.severity,
+    file: filePath,
+    line: smell.location?.line,
+    message: smell.message,
+    suggestion: smell.suggestion.description,
+    domain: 'refactor',
+  };
+}
+
 /** 复制重构问题到 AI：构建提示词并写入剪贴板 */
 export function useCopyToAi(projectPath: string) {
   const { toast } = useToast();
@@ -105,29 +125,15 @@ export function useCopyToAi(projectPath: string) {
     (issues: AiFixIssue[]) => copyIssuesToAi(projectPath, toast, issues),
     [projectPath, toast],
   );
-  const toAiIssue = useCallback(
-    (filePath: string, smell: Smell): AiFixIssue => ({
-      source: t('page.refactor.source'),
-      ruleId: smell.ruleId,
-      severity: SEVERITY_LABELS[smell.severity]
-        ? t(SEVERITY_LABELS[smell.severity])
-        : smell.severity,
-      file: filePath,
-      line: smell.location?.line,
-      message: smell.message,
-      suggestion: smell.suggestion.description,
-      domain: 'refactor',
-    }),
-    [t],
-  );
+  const toAiIssue = refactorSmellToAiIssue;
   const copyToAi = useCallback(
     (filePath: string, smell: Smell) => copyIssues([toAiIssue(filePath, smell)]),
-    [copyIssues, toAiIssue],
+    [copyIssues],
   );
   const copyGroupToAi = useCallback(
     (group: SmellGroup) =>
       copyIssues(group.items.map((smell) => toAiIssue(smell.location.filePath, smell))),
-    [copyIssues, toAiIssue],
+    [copyIssues],
   );
   // 文件清单整表复制（「需重构文件 / 高优先级」明细的「全部复制到AI」）：
   // 一个文件条目代表「这个文件要重构」，复制内容是该文件下的全部异味
@@ -137,7 +143,7 @@ export function useCopyToAi(projectPath: string) {
       copyIssues(
         files.flatMap((file) => file.smells.map((smell) => toAiIssue(file.filePath, smell))),
       ),
-    [copyIssues, toAiIssue],
+    [copyIssues],
   );
   return { copyToAi, copyGroupToAi, copyFilesToAi };
 }

@@ -5,7 +5,8 @@ import { SEVERITY_LABELS, SEVERITY_COLORS, STATUS_LABELS } from './guard-logic';
 import { Bounce } from '../components/ui/Bounce';
 import { ResultCard } from '../components/ui/ResultCard';
 import { CopyToAiButton } from '../components/ui/CopyToAiButton';
-import { CopyAllToAiButton } from '../components/ui/CopyAllToAiButton';
+import { VerifyActionsRow } from '../components/ui/VerifyActionsRow';
+import { guardCheckToAiIssue } from './guard-logic';
 
 /**
  * 该行是否「可待处理」：只有真问题才给「复制到 AI 修复 / 标记误报」。
@@ -100,7 +101,12 @@ export function GuardTable({
           <span className="text-xs text-zh-muted">
             {t('page.guard.copyAllPrompt', { count: failedChecks.length })}
           </span>
-          <CopyAllToAiButton onClick={() => onCopyAll(failedChecks)} />
+          <VerifyActionsRow
+            issues={failedChecks.map(guardCheckToAiIssue)}
+            title={t('page.guard.source')}
+            domainLabel={t('nav.guard')}
+            onCopyAll={() => onCopyAll(failedChecks)}
+          />
         </div>
       )}
       <table className="w-full text-sm">

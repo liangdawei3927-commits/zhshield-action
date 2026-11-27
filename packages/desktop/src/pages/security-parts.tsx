@@ -7,8 +7,10 @@ import {
 } from './security-logic';
 import { ResultCard } from '../components/ui/ResultCard';
 import { CopyToAiButton } from '../components/ui/CopyToAiButton';
-import { CopyAllToAiButton } from '../components/ui/CopyAllToAiButton';
 import { SeverityBadge } from '../components/ui/SeverityBadge';
+import { VerifySingleIssueButton } from '../components/ui/VerifyWithAgentsButton';
+import { VerifyActionsRow } from '../components/ui/VerifyActionsRow';
+import { securityFindingToAiIssue, securityMalwareToAiIssue } from './security-logic';
 
 function FindingCard({
   finding,
@@ -19,12 +21,18 @@ function FindingCard({
 }) {
   const t = useT();
   const cfg = SEVERITY_CONFIG[finding.severity] ?? SEVERITY_CONFIG.low;
+  const mapped = securityFindingToAiIssue(finding);
   return (
     <ResultCard>
       <div className="flex items-center gap-3">
         <SeverityBadge bg={cfg.bg} color={cfg.color} label={t(cfg.labelKey)} />
         <span className="text-sm font-medium text-zh-ink-2">{finding.title}</span>
-        <CopyToAiButton className="ml-auto" onClick={() => onCopyToAi(finding)} />
+        <VerifySingleIssueButton
+          issue={mapped}
+          domainLabel={t('nav.security')}
+          className="ml-auto"
+        />
+        <CopyToAiButton onClick={() => onCopyToAi(finding)} />
       </div>
       <div className="mt-2 text-xs text-zh-muted">
         {finding.file}
@@ -57,7 +65,12 @@ function MalwareCard({
           {t(MALWARE_TYPE_LABEL[item.type] ?? item.type)}
         </span>
         <span className="text-sm font-medium text-zh-ink-2">{item.title}</span>
-        <CopyToAiButton className="ml-auto" onClick={() => onCopyToAi(item)} />
+        <VerifySingleIssueButton
+          issue={securityMalwareToAiIssue(item)}
+          domainLabel={t('nav.security')}
+          className="ml-auto"
+        />
+        <CopyToAiButton onClick={() => onCopyToAi(item)} />
       </div>
       <div className="mt-2 text-xs text-zh-muted">
         {item.file}:{item.line}
@@ -89,7 +102,12 @@ export function FindingsPanel({
           <span className="text-xs text-zh-muted">
             {t('page.security.copyAllPrompt', { count: findings.length })}
           </span>
-          <CopyAllToAiButton onClick={() => onCopyAll(findings)} />
+          <VerifyActionsRow
+            issues={findings.map(securityFindingToAiIssue)}
+            title={t('page.security.source')}
+            domainLabel={t('nav.security')}
+            onCopyAll={() => onCopyAll(findings)}
+          />
         </div>
       )}
       <div className="space-y-3">
@@ -126,7 +144,12 @@ export function MalwarePanel({
           <span className="text-xs text-zh-muted">
             {t('page.security.copyAllPrompt', { count: items.length })}
           </span>
-          <CopyAllToAiButton onClick={() => onCopyAll(items)} />
+          <VerifyActionsRow
+            issues={items.map(securityMalwareToAiIssue)}
+            title={t('page.security.malwareCount', { count: items.length })}
+            domainLabel={t('nav.security')}
+            onCopyAll={() => onCopyAll(items)}
+          />
         </div>
       )}
       <div className="space-y-3">

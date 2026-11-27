@@ -1,0 +1,333 @@
+/**
+ * 跨厂商多模型群聊 IPC（ipc/chat.ts）
+ *
+ * ## 三层结构（016 起）
+ *
+ *   群聊组 chat_group        稳定的团队：拉哪几家、各自的职责与人格
+ *     └ 话题 chat_session    一次性的任务：在同一个群里为不同的事各开一次
+ *         └ 参与者 chat_agent 会话内快照：各自持有独立的 CLI 会话钥匙
+ *
+ * 拆三层的理由是用法本身如此：成员一般只配一次，话题却要开很多次。
+ * 压成两层的话，每开一个新话题都得重新拉一遍成员。
+ *
+ * ## 一次「发送」发生了什么
+ *
+ * 用户发言 → 落库 → 各家通道并发调用（默认）→ 每个增量实时推回 → 全部结束后记账。
+ *
+ * ## 为什么默认并发
+ *
+ * 跨厂商群聊的价值是「同时看多家观点」，一轮耗时 = 最慢那家。
+ * 串行模式（后者看到前者再反驳）保留为可选项：更接近真人会议，但 N 家 = N 倍延迟。
+ *
+ * ## 为什么每家独立会话
+ *
+ * 共享会话会让各家上下文趋同，聊几轮就开始互相附和。
+ * `chat_agent.agent_session_id` 就是各家的续聊钥匙
+ * （Claude/Gemini/Cursor 是 uuid，Codex 是 thread_id，OpenCode 是 ses_ 前缀 id）。
+ *
+ * 一轮讨论的执行细节在 `chat-round.ts`，组 CRUD 在 `chat-groups.ts`，
+ * 参与者种子逻辑在 `chat-agents.ts`，本文件只管会话与发送的 IPC 注册与入参校验。
+ */
+import { ipcMain, BrowserWindow } from 'electron';
+import {
+  appendChatMessage,
+  createChatSession,
+  deleteChatAgent,
+  deleteChatSession,
+  getChatSession,
+  listChatMessages,
+  listChatSessions,
+  renameChatSession,
+  touchChatGroup,
+  upsertChatAgent,
+} from '@zh/db';
+import {
+  BUILTIN_AGENTS,
+  canWriteFiles,
+  deriveTitle,
+  normalizeChatPermission,
+  parseMentions,
+  pickSpeakers,
+  type ChatMessage,
+  type ChatPermission,
+} from '../../src/agent-chat/chat-core';
+import type {
+  RemoveAgentPayload,
+  SendPayload,
+  UpsertAgentPayload,
+} from '../../src/agent-chat/chat-contract';
+import { probeAll } from '../agent-channels/registry';
+import { runRound } from './chat-round';
+import { ensureAgents, toChatAgent, toChatMessage } from './chat-agents';
+import { registerChatGroupIpc } from './chat-groups';
+import type { ChatEvent } from './chat-events-type';
+import { RunningRegistry, registerStopHandler } from './running-registry';
+import { getDb, requireDbReady, whenDbReady } from '../ipc-context';
+
+const EVENT_CHANNEL = 'chat:event';
+
+/** 进行中的群聊：按窗口 id 记录，用于中断与防并发 */
+const running = new RunningRegistry();
+
+function emit(win: BrowserWindow, event: ChatEvent): void {
+  if (win.isDestroyed()) return;
+  win.webContents.send(EVENT_CHANNEL, event);
+}
+
+/** 生成会话 id（前缀便于在库里一眼区分对象类型） */
+function newSessionId(): string {
+  return `chat_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * 新建话题。
+ *
+ * `groupId` 有值时先复制该组成员作为会话快照；无值时退回内置三家。
+ * 两种情况都会顺手 touch 组，让「最近用过的群」浮到二级侧边栏上方。
+ */
+function registerCreateSession(): void {
+  ipcMain.handle(
+    'chat:createSession',
+    async (
+      _e,
+      payload: { projectPath?: string | null; groupId?: string | null; title?: string } | undefined,
+    ) => {
+      const db = await requireDbReady();
+      if (!db) return { ok: false, error: '数据库不可用' };
+
+      const groupId = payload?.groupId ?? null;
+      const id = newSessionId();
+      const row = createChatSession(db, {
+        id,
+        projectId: payload?.projectPath ?? null,
+        groupId,
+        title: payload?.title?.trim() || '新话题',
+      });
+      const agents = await ensureAgents(db, id, groupId);
+      if (groupId) touchChatGroup(db, groupId);
+      return { ok: true, session: row, agents };
+    },
+  );
+}
+
+/** 会话的读取与删除（不含发送） */
+function registerSessionRead(): void {
+  ipcMain.handle('chat:listSessions', async (_e, projectPath?: string | null) => {
+    await whenDbReady();
+    const db = getDb();
+    if (!db) return { ok: false, sessions: [], error: '数据库不可用' };
+    return { ok: true, sessions: listChatSessions(db, projectPath ?? undefined) };
+  });
+
+  ipcMain.handle('chat:getSession', async (_e, sessionId: string) => {
+    await whenDbReady();
+    const db = getDb();
+    if (!db) return { ok: false, error: '数据库不可用' };
+    const session = getChatSession(db, sessionId);
+    const agents = await ensureAgents(db, sessionId, session?.group_id ?? null);
+    const messages = listChatMessages(db, sessionId).map(toChatMessage);
+    return { ok: true, session, agents, messages };
+  });
+
+  ipcMain.handle('chat:deleteSession', async (_e, sessionId: string) => {
+    await whenDbReady();
+    const db = getDb();
+    if (!db) return { ok: false, error: '数据库不可用' };
+    deleteChatSession(db, sessionId);
+    return { ok: true };
+  });
+
+  ipcMain.handle(
+    'chat:renameSession',
+    async (_e, payload: { sessionId: string; title: string }) => {
+      await whenDbReady();
+      const db = getDb();
+      if (!db) return { ok: false, error: '数据库不可用' };
+      const title = payload.title.trim();
+      if (title === '') return { ok: false, error: '标题不能为空' };
+      renameChatSession(db, payload.sessionId, title);
+      return { ok: true };
+    },
+  );
+}
+
+/** 参与者与通道探测 */
+function registerAgentIpc(): void {
+  ipcMain.handle('chat:upsertAgent', async (_e, payload: UpsertAgentPayload) => {
+    await whenDbReady();
+    const db = getDb();
+    if (!db) return { ok: false, error: '数据库不可用' };
+    if (!payload.name.trim()) return { ok: false, error: '参与者名不能为空' };
+    if (!payload.provider.trim()) return { ok: false, error: '必须指定厂商通道' };
+
+    const row = upsertChatAgent(db, {
+      sessionId: payload.sessionId,
+      agentKey: payload.agentKey,
+      provider: payload.provider,
+      model: payload.model ?? null,
+      name: payload.name.trim(),
+      duty: payload.duty.trim(),
+      // 人格提示词可以为空：留给该厂商的默认风格
+      systemPrompt: payload.systemPrompt,
+      sortOrder: payload.sortOrder ?? 0,
+    });
+    return { ok: true, agent: toChatAgent(row) };
+  });
+
+  /**
+   * 移除当前话题里的参与者。
+   *
+   * 只删 `chat_agent` 这一行：历史消息按 `author_key` 存着，删成员不会连带删
+   * 聊天记录（渲染层找不到名字时回落展示）。组配置那张表由页面层另走
+   * `chatGroups:removeMember`，两者必须一起做，否则换话题时人又被种回来。
+   */
+  ipcMain.handle('chat:removeAgent', async (_e, payload: RemoveAgentPayload) => {
+    await whenDbReady();
+    const db = getDb();
+    if (!db) return { ok: false, error: '数据库不可用' };
+    const sessionId = payload?.sessionId?.trim() ?? '';
+    const agentKey = payload?.agentKey?.trim() ?? '';
+    if (!sessionId || !agentKey) return { ok: false, error: '缺少会话或参与者标识' };
+    deleteChatAgent(db, sessionId, agentKey);
+    return { ok: true };
+  });
+
+  /** 内置参与者模板：界面「添加参与者」时预填 */
+  ipcMain.handle('chat:builtinAgents', () =>
+    BUILTIN_AGENTS.map((a) => ({
+      key: a.key,
+      name: a.name,
+      provider: a.provider,
+      model: a.model,
+      duty: a.duty,
+      systemPrompt: a.systemPrompt,
+    })),
+  );
+
+  /**
+   * 探测各家通道可用性。
+   *
+   * 只检查可执行文件能否启动，**不发真实请求**：五家一次真实调用合计要
+   * 一分钟以上，探测不该这么贵。登录状态留给首次调用时报错
+   * （Gemini / Cursor / OpenCode 的报错信息都很明确，能直接告诉用户去登录）。
+   */
+  ipcMain.handle('chat:probeChannels', async () => ({ ok: true, channels: await probeAll() }));
+}
+
+/**
+ * 发送一条用户发言并触发一轮讨论。
+ *
+ * 不 await 整轮：并发一轮也要 20 秒以上，await 会让 IPC 挂起、界面像卡死。
+ * 立即返回后所有进展走 `chat:event` 推送。
+ */
+/**
+ * `chat:send` 的业务主体：落库用户发言、挑出发言者、起一轮讨论。
+ *
+ * 与 handler 分开是为了让 handler 只做「IPC 边界校验 + 异常翻译」，
+ * 主体本身也能被单测直接驱动（不必构造 BrowserWindow 与 IPC 事件）。
+ */
+/** `handleSend` 的入参：收成对象是为了不超过参数个数门禁，也让调用处意图更清楚 */
+interface SendContext {
+  db: NonNullable<Awaited<ReturnType<typeof requireDbReady>>>;
+  win: BrowserWindow;
+  payload: SendPayload;
+  text: string;
+  permission: ChatPermission;
+  controller: AbortController;
+}
+
+async function handleSend(
+  ctx: SendContext,
+): Promise<{ ok: true; userMessage: ChatMessage } | { ok: false; error: string }> {
+  const { db, win, payload, text, permission, controller } = ctx;
+  const session = getChatSession(db, payload.sessionId);
+  const agents = await ensureAgents(db, payload.sessionId, session?.group_id ?? null);
+  if (agents.length === 0) return { ok: false, error: '群里没有参与者' };
+
+  // 用户发言先落库：即使后面全部失败，说过的话也不该丢
+  const userRow = appendChatMessage(db, {
+    sessionId: payload.sessionId,
+    authorKind: 'user',
+    content: text,
+  });
+  const userMessage = toChatMessage(userRow);
+
+  // 首条发言顺手定标题：列表里要能认出是哪次讨论
+  const all = listChatMessages(db, payload.sessionId);
+  if (all.filter((m) => m.author_kind === 'user').length === 1) {
+    renameChatSession(db, payload.sessionId, deriveTitle(text));
+  }
+  if (session?.group_id) touchChatGroup(db, session.group_id);
+
+  const history = all.map(toChatMessage);
+  // @ 提及既可能来自输入框的显式选择，也可能来自正文里的 @名字
+  const mention = [...new Set([...(payload.mention ?? []), ...parseMentions(text, agents)])];
+  const speakers = pickSpeakers(agents, mention);
+  if (speakers.length === 0) return { ok: false, error: '没有可发言的参与者' };
+
+  void runRound({
+    win,
+    db,
+    sessionId: payload.sessionId,
+    projectPath: payload.projectPath ?? null,
+    speakers,
+    // 历史里已包含用户刚说的这句，而 buildChatPrompt 会单独带上 userInput，
+    // 故这里排除它，避免同一句话出现两次让模型以为是重复提问
+    history: history.filter((m) => m.id !== userMessage.id),
+    userInput: text,
+    signal: controller.signal,
+    serial: payload.serial,
+    permission,
+    emit,
+  })
+    .catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      emit(win, { type: 'error', message: `群聊异常终止：${msg}` });
+    })
+    .finally(() => {
+      running.done(win.id);
+    });
+
+  return { ok: true, userMessage };
+}
+
+function registerSendIpc(): void {
+  ipcMain.handle('chat:send', async (event, payload: SendPayload) => {
+    const db = await requireDbReady();
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!db || !win) return { ok: false, error: '数据库或窗口不可用' };
+
+    const text = (payload.text ?? '').trim();
+    if (text === '') return { ok: false, error: '发言不能为空' };
+
+    // IPC 边界不信任渲染层：脏值 / 缺省一律归一化回只读档。
+    // 写档却没有绑定项目目录时必须拒绝 —— 否则 CLI 会落在 Electron 自己的
+    // cwd 上执行写操作，且事后范围核对无从谈起。这是硬约束，不是 UI 提示。
+    const permission = normalizeChatPermission(payload.permission);
+    if (canWriteFiles(permission) && !payload.projectPath?.trim()) {
+      return { ok: false, error: '允许修改文件前，请先在项目中绑定要操作的项目目录。' };
+    }
+
+    const controller = running.start(win.id);
+    if (!controller) return { ok: false, error: '上一轮还在进行，请稍候或先停止' };
+
+    try {
+      return await handleSend({ db, win, payload, text, permission, controller });
+    } catch (err) {
+      // 落库或校验阶段抛错时必须释放登记，否则该窗口再也发不了言
+      running.done(win.id);
+      const msg = err instanceof Error ? err.message : String(err);
+      return { ok: false, error: `发送失败：${msg}` };
+    }
+  });
+
+  registerStopHandler('chat:stop', running, '当前没有进行中的讨论');
+}
+
+export function registerChatIpc(): void {
+  registerChatGroupIpc();
+  registerCreateSession();
+  registerSessionRead();
+  registerAgentIpc();
+  registerSendIpc();
+}

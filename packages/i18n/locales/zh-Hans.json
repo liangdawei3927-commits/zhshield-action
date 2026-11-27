@@ -748,6 +748,7 @@
     "brandName": "智汇码盾",
     "cancelTask": "取消任务",
     "collapseSidebar": "收回侧边栏",
+    "collapseDocsSidebar": "收起文档侧边栏",
     "deleteProject": "删除项目 {{name}}",
     "profile": "项目画像",
     "engineBusy": "引擎忙碌：{{count}} 个任务进行中",
@@ -767,6 +768,7 @@
     "evolve": "规则进化",
     "evolveDesc": "规则自进化 · 误报校准",
     "expandSidebar": "展开侧边栏",
+    "expandDocsSidebar": "展开文档侧边栏",
     "language": "语言管理",
     "languageExpand": "共 {{count}} 种语言",
     "noProject": "未添加项目",
@@ -817,7 +819,11 @@
     "brainErrorSignature": "规则签名校验失败",
     "brainErrorUnknown": "同步失败",
     "brainRetry": "立即重试",
-    "brainRetrying": "正在同步…"
+    "brainRetrying": "正在同步…",
+    "workspaceShield": "码盾",
+    "workspaceAgent": "Agent",
+    "switchToAgent": "切换到 Agent 多模型讨论",
+    "switchToShield": "返回码盾守护"
   },
   "lifecycle": {
     "archive": "归档",
@@ -2324,5 +2330,46 @@
     "operations": "运维",
     "privacy": "隐私保护中",
     "wisdomBrain": "智汇大脑"
+  },
+  "agent": {
+    "noProjectTitle": "还没有可讨论的项目",
+    "noProjectHint": "多 Agent 讨论要挂在某个项目上——会话、群和成员都是按项目存的。先回码盾添加一个项目。",
+    "backToShield": "回码盾添加项目"
+  },
+  "docs": {
+    "title": "项目文档",
+    "count": "{{count}} 篇",
+    "refresh": "刷新文档列表",
+    "loadingList": "正在读取文档列表…",
+    "loading": "正在读取文档…",
+    "selectHint": "从右侧目录选择一篇文档查看。",
+    "empty": "当前项目里没有找到 Markdown 文档。",
+    "retry": "重新读取",
+    "backToChat": "返回对话",
+    "opened": "已打开的文档",
+    "closeTab": "关闭",
+    "viewDocs": "查看文档"
+  },
+  "chat": {
+    "emptyHint": "开始第一轮讨论",
+    "emptyHint2": "在下方输入，或用 @ 指定由哪些 Agent 回答",
+    "disclaimerDocs": "已允许改文档：仅 .md 等文档文件与 docs/ 目录；发言自动串行，本轮结束后核对实际改动。",
+    "disclaimerCode": "已允许改代码：文档、源码、测试与工程配置；不改依赖清单、锁文件与 CI，发言自动串行。",
+    "disclaimerAll": "已全允许：项目内任意文件与本地命令；发言自动串行，请先提交或备份，本轮结束后核对实际改动。"
+  },
+  "agentVerify": {
+    "button": "多Agent核实",
+    "buttonTitle": "带着「{{scope}}」去 Agent 群聊，让多个模型交叉核实这些结论是否属实",
+    "groupName": "{{domain}} · {{title}} 核实",
+    "announcement": "本群用于交叉核实扫描结果：{{scope}}。多家模型各自判断这些结论是否属实，并给出修复方案。核实阶段不允许修改任何文件。",
+    "promptIntro": "我刚跑完扫描，得到下面这一批问题（{{scope}}）。请你们交叉核实：这些结论是否属实？",
+    "ruleSummary": "规则分布：{{summary}}",
+    "omitted": "（另有 {{count}} 处同类问题未列出，它们与本组同源。请按「这一类问题整体」判断，不要逐条纠结。）",
+    "issueHeader": "【问题 {{number}}】（{{source}}）",
+    "requirementsTitle": "核实要求：",
+    "requirement1": "1. 逐条判断「是否属实」：真的存在问题 / 误报 / 需要更多信息才能判断。结论写在最前面。",
+    "requirement2": "2. 属实的问题给出修复方案：改哪个文件、怎么改、改动风险是什么。不要只说「建议优化」。",
+    "requirement3": "3. 若你不同意前面某位的判断，直接指出错在哪；不要为了和气附和。",
+    "requirement4": "4. 现在只核实，不改文件。等我看过你们的结论再决定怎么动手。"
   }
 }

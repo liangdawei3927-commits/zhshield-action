@@ -748,6 +748,7 @@
     "brandName": "CodeShield",
     "cancelTask": "タスクをキャンセル",
     "collapseSidebar": "サイドバーを閉じる",
+    "collapseDocsSidebar": "ドキュメントサイドバーを閉じる",
     "deleteProject": "プロジェクト {{name}} を削除",
     "profile": "プロジェクトプロファイル",
     "engineBusy": "エンジンがビジーです: {{count}} 件のタスク実行中",
@@ -767,6 +768,7 @@
     "evolve": "ルール進化",
     "evolveDesc": "ルール自己進化 · 誤報キャリブレーション",
     "expandSidebar": "サイドバーを展開",
+    "expandDocsSidebar": "ドキュメントサイドバーを展開",
     "language": "言語管理",
     "languageExpand": "全{{count}}言語",
     "noProject": "プロジェクトが追加されていません",
@@ -817,7 +819,11 @@
     "brainErrorSignature": "ルール署名検証に失敗",
     "brainErrorUnknown": "同期に失敗",
     "brainRetry": "今すぐ再試行",
-    "brainRetrying": "同期中…"
+    "brainRetrying": "同期中…",
+    "workspaceShield": "シールド",
+    "workspaceAgent": "Agent",
+    "switchToAgent": "Agent マルチモデル討論に切り替え",
+    "switchToShield": "CodeShield の保護画面に戻る"
   },
   "lifecycle": {
     "archive": "アーカイブ",
@@ -1164,6 +1170,7 @@
         "title": "不要なファイルを整理"
       },
       "emptyList": "プロジェクトはきれいで、クリーンアップ対象のゴミはありません",
+      "emptyListPartial": "実行済みの検出では削除可能なゴミは見つかりませんでした（{{count}} 件の検出は未実行）",
       "feature": {
         "deadCode": {
           "desc": "到達不能なコード分岐を検出"
@@ -1207,7 +1214,13 @@
         "unusedDependency": "未使用の依存関係",
         "unusedFile": "不要なファイル"
       },
-      "selectAllDisabledHint": "選択可能な項目がありません（未使用の依存関係はパッケージマネージャーで削除してください — 「AI検査にコピー」を使用）"
+      "selectAllDisabledHint": "選択可能な項目がありません（未使用の依存関係はパッケージマネージャーで削除してください — 「AI検査にコピー」を使用）",
+      "nestedProject": {
+        "active": "今回のスキャン対象：{{name}}（サブプロジェクト）。上部に表示されているプロジェクトではありません",
+        "back": "現在のプロジェクトに戻す",
+        "hint": "現在のプロジェクトには検査可能なコードがありません（package.json なし / TypeScript プロジェクトではない）。サブプロジェクト {{name}} を検出しました。そちらをスキャンしますか？",
+        "switch": "そのサブプロジェクトをスキャン"
+      }
     },
     "guard": {
       "banner": {
@@ -2317,5 +2330,46 @@
     "operations": "運用",
     "privacy": "プライバシー保護中",
     "wisdomBrain": "ウィズダムブレイン"
+  },
+  "agent": {
+    "noProjectTitle": "討論できるプロジェクトがまだありません",
+    "noProjectHint": "マルチエージェント討論はプロジェクトに紐づきます — セッション、グループ、メンバーはすべてプロジェクト単位で保存されます。まずシールドでプロジェクトを追加してください。",
+    "backToShield": "シールドに戻ってプロジェクトを追加"
+  },
+  "docs": {
+    "title": "プロジェクトドキュメント",
+    "count": "{{count}} 件",
+    "refresh": "ドキュメント一覧を更新",
+    "loadingList": "ドキュメント一覧を読み込み中…",
+    "loading": "ドキュメントを読み込み中…",
+    "selectHint": "右側の一覧からドキュメントを選択してください。",
+    "empty": "このプロジェクトに Markdown ドキュメントは見つかりません。",
+    "retry": "再読み込み",
+    "backToChat": "会話に戻る",
+    "opened": "開いているドキュメント",
+    "closeTab": "閉じる",
+    "viewDocs": "ドキュメントを表示"
+  },
+  "chat": {
+    "emptyHint": "最初のラウンドを始めましょう",
+    "emptyHint2": "下に入力するか、@ で回答する Agent を指定してください",
+    "disclaimerDocs": "文書のみ：.md などの文書ファイルと docs/ だけ変更できます。発言は順番に行われ、終了後に実際の変更を確認します。",
+    "disclaimerCode": "コード変更が有効：文書・ソース・テスト・設定を変更できます。依存マニフェスト、ロックファイル、CI は対象外です。発言は順番に行われます。",
+    "disclaimerAll": "全許可：プロジェクト内の任意のファイルとローカルコマンドを使用できます。発言は順番に行われます。先にコミットまたはバックアップを。終了後に変更を確認します。"
+  },
+  "agentVerify": {
+    "button": "マルチ Agent 検証",
+    "buttonTitle": "「{{scope}}」を Agent グループチャットに持ち込み、複数モデルでこれらの指摘が事実か相互検証します",
+    "groupName": "{{domain}} · {{title}} 検証",
+    "announcement": "このグループはスキャン結果を相互検証します：{{scope}}。各モデルが指摘の真偽を独立に判断し、修正案を提示します。検証中はファイルを変更しません。",
+    "promptIntro": "スキャンが終わり、以下の指摘が出ました（{{scope}}）。相互検証してください：これらの結論は事実ですか？",
+    "ruleSummary": "ルール内訳：{{summary}}",
+    "omitted": "（同種の指摘が他に {{count}} 件あり、一覧には載せていません。同じ由来なので、個別ではなく「この種類全体」として判断してください。）",
+    "issueHeader": "【指摘 {{number}}】（{{source}}）",
+    "requirementsTitle": "検証の要件：",
+    "requirement1": "1. 一件ずつ「事実 / 誤検知 / 判断には情報不足」を最初に明示してください。",
+    "requirement2": "2. 事実である指摘には修正案を示してください：どのファイルを、どう変えるか、変更リスクは何か。「最適化を検討」だけでは不十分です。",
+    "requirement3": "3. 他の意見に同意できない場合は、どこが誤りか具体的に指摘してください。和を保つための同調は不要です。",
+    "requirement4": "4. ここでは検証のみで、ファイルは変更しません。結論を読んでから実行を判断します。"
   }
 }

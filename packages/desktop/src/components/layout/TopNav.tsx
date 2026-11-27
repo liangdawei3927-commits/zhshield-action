@@ -2,6 +2,7 @@ import { NavIcon } from '../ui/Icons';
 import { TitleBar } from './title-bar';
 import { Bounce } from '../ui/Bounce';
 import { useT } from '../../i18n';
+import type { WorkspaceMode } from '../../app-logic-types';
 import { navItems, type NavItem } from './nav-items';
 
 interface TopNavProps {
@@ -10,6 +11,8 @@ interface TopNavProps {
   onOpenSettings: () => void;
   projectName?: string;
   sidebarOpen?: boolean;
+  workspace?: WorkspaceMode;
+  onToggleWorkspace?: () => void;
 }
 
 interface CategoryNavItemProps {
@@ -82,6 +85,8 @@ export function TopNav({
   onOpenSettings,
   projectName,
   sidebarOpen,
+  workspace,
+  onToggleWorkspace,
 }: TopNavProps) {
   return (
     <header className="shrink-0 select-none">
@@ -90,6 +95,8 @@ export function TopNav({
         onOpenSettings={onOpenSettings}
         projectName={projectName}
         sidebarOpen={sidebarOpen}
+        workspace={workspace}
+        onToggleWorkspace={onToggleWorkspace}
       />
       {/* 第二行：大图标分类导航 */}
       <CategoryNav currentPage={currentPage} onNavigate={onNavigate} />

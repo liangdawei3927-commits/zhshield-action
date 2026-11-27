@@ -1,0 +1,161 @@
+/**
+ * ChatPage 的页面状态与行为（从组件体整体搬出）。
+ *
+ * ## 为什么再拆一次
+ *
+ * `ChatPage` 只剩布局之后仍然是 131 行（阈值 80）：六个 useState、三组 hook
+ * 调用、两个回调，加上把十几个字段分发给四个子块。这些代码的变更动机跟
+ * 「页面长什么样」无关 —— 新建群多一个字段、删群前多确认一次，都不该改布局。
+ *
+ * 搬出来之后组件体只剩四行装配（左两栏 / 中区 / 右栏目录 / 弹窗），
+ * 读的人一眼能看出这个页面的骨架。
+ *
+ * ## 两层：状态 vs 行为
+ *
+ * - `usePageState`：**只有**变量（三组数据 hook + 六个 useState）。
+ * - `useChatPageCore`：在状态之上挂副作用与动作（滚到底、会话对齐、建群/删群）。
+ *
+ * 分开的理由是门禁的行数（合成一个 100 行）也是真理由：状态那层全是
+ * 「声明一个变量」，行为那层才有判断；混在一起读不出哪些字段是被谁改的。
+ *
+ * ## 返回的是「一个 vm」
+ *
+ * 子块（`chat-page-center.tsx` 与 `ChatPage.tsx` 里的 LeftPanes）都收同一个对象，
+ * 而不是十几个 props：字段一多，props 列表就退化成「把父组件的局部变量抄一遍」，
+ * 加一个字段要改三处签名。
+ */
+
+import { useCallback, useState } from 'react';
+import { useT } from '../i18n';
+import { useChat } from './chat-logic';
+import { useChatGroups } from './chat-groups-logic';
+import { useChatPageDerived, useChatPageEffects, useGroupMemberActions } from './chat-page-hooks';
+import { useVerifyLaunch } from '../agent-verify/use-verify-launch';
+import type { GroupSavePlan } from './group-editor-logic';
+import type { ChatGroupSummary } from './chat-contract';
+import { useDocs } from '../docs/docs-logic';
+
+/** 页面上的变量：三组数据 + 六个界面状态，没有任何判断 */
+function usePageState(projectPath: string) {
+  const t = useT();
+  const groups = useChatGroups(projectPath);
+  const chat = useChat(projectPath);
+  const docs = useDocs(projectPath);
+  const [draft, setDraft] = useState('');
+  const [mention, setMention] = useState<string[]>([]);
+  const [showAgents, setShowAgents] = useState(false);
+  const [pendingRemoveGroup, setPendingRemoveGroup] = useState<ChatGroupSummary | null>(null);
+  /**
+   * 群设置弹窗：只做**新建**（栏头那颗「+」）。
+   *
+   * 2026-11-26 用户要求去掉群行行尾的铅笔（编辑入口），于是这里不再有
+   * 「编辑某个已存在的群」这条路径 —— 弹窗组件本身仍收 `group` 参数、
+   * 支持回填已有值，接新入口时不用重写，只是当前恒传 `null`。
+   * 弹窗不许用 `window.prompt`（Electron 未实现）。
+   */
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [savingGroup, setSavingGroup] = useState(false);
+  /** 中间显示正文还是对话流：点目录里的文件才打开，关掉即回到对话 */
+  const [docOpen, setDocOpen] = useState(false);
+
+  return {
+    t,
+    groups,
+    chat,
+    docs,
+    draft,
+    setDraft,
+    mention,
+    setMention,
+    showAgents,
+    setShowAgents,
+    pendingRemoveGroup,
+    setPendingRemoveGroup,
+    editorOpen,
+    openEditor: () => setEditorOpen(true),
+    closeEditor: () => setEditorOpen(false),
+    savingGroup,
+    setSavingGroup,
+    docOpen,
+    setDocOpen,
+  };
+}
+
+export function useChatPageCore(projectPath: string) {
+  const state = usePageState(projectPath);
+  const { groups, chat, docs, draft, mention, setDraft, setMention } = state;
+  const { setSavingGroup, closeEditor } = state;
+
+  /**
+   * 「多Agent核实」的落地：取种子 → 建群 → 拉人 → 发提示词。
+   *
+   * 必须在 `useChatPageEffects` **之前**调用：那个 hook 会读它发出的
+   * `pending` ref 来决定要不要自动建「默认群聊」，顺序反了标记还没来得及置位，
+   * 默认群就已经建出来了。
+   */
+  const verify = useVerifyLaunch({ chat, groups, projectPath });
+
+  const { bottomRef, retry } = useChatPageEffects({ groups, chat, verifyPending: verify.pending });
+
+  const { addProvider, removeAgent, unusedProviders } = useGroupMemberActions({
+    chat,
+    groups,
+    groupMembers: groups.members,
+  });
+
+  const { activeGroup, missing, send } = useChatPageDerived({
+    groups,
+    chat,
+    draft,
+    mention,
+    setDraft,
+    setMention,
+  });
+
+  /** 点文件 = 选中 + 在中间打开（两件事必须一起做，只有一份状态） */
+  const openDoc = (path: string): void => {
+    docs.selectFile(path);
+    state.setDocOpen(true);
+  };
+
+  /**
+   * 保存新群。
+   *
+   * 失败**不关弹窗**：关掉等于把用户刚写的公告/成员名单扔掉，
+   * 而他只会看到消息区顶上多了一行错误提示，不知道该重填哪些。
+   */
+  const createGroup = useCallback(
+    async (plan: GroupSavePlan): Promise<void> => {
+      setSavingGroup(true);
+      try {
+        const created = await groups.createGroup({
+          name: plan.patch.name,
+          announcement: plan.patch.announcement,
+          providers: plan.providers ?? undefined,
+        });
+        if (created) closeEditor();
+      } finally {
+        setSavingGroup(false);
+      }
+    },
+    [groups, setSavingGroup, closeEditor],
+  );
+
+  return {
+    ...state,
+    verify,
+    bottomRef,
+    retry,
+    addProvider,
+    removeAgent,
+    unusedProviders,
+    activeGroup,
+    missing,
+    send,
+    openDoc,
+    createGroup,
+  };
+}
+
+/** 页面上下文的值类型：四个子块都收它，不再各自抄一遍 props */
+export type ChatPageVm = ReturnType<typeof useChatPageCore>;

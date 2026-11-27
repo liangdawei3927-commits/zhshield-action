@@ -18,6 +18,7 @@ import type { AiToolConfigData } from './types/electron';
 import { installGuardHooks, startSentinelMonitoring } from './services/engineApi';
 import type { ToastVariant } from './components/ui/toast-logic';
 import { ONBOARDED_KEY, STORAGE_KEY, type Page, type ProjectInfo } from './app-logic-types';
+import { getLocalStorage } from './app-storage';
 import {
   readSelectedProjectPath,
   resolveCanonicalPath,
@@ -93,15 +94,6 @@ export function useAddProject(deps: AddProjectDeps): {
   }, [toast, setProjects, setOnboardingProject, selectProjectByPath]);
 
   return { openFolderAndAddProject };
-}
-
-/** 取 localStorage（node 环境 / 隐私模式下为 null，调用方需容错） */
-function getLocalStorage(): Storage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
 }
 
 /**

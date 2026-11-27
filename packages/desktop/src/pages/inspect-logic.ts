@@ -6,7 +6,7 @@ import { selectIssueChecks, toInspectOutcome } from './inspect-sop-mapper';
 import { toInspectionReportDataFromSnapshot } from './inspect-snapshot-mapper';
 import type { InspectFailure } from './inspect-sop-mapper';
 import { useToast } from '../components/ui/Toast';
-import { copyIssuesToAi } from '../utils/copyToAi';
+import { copyIssuesToAi, type AiFixIssue } from '../utils/copyToAi';
 import { useDailyAutoCheck } from '../hooks/useDailyAutoCheck';
 import { useDomainRunState, type DomainRunState } from './domain-run-state';
 import { isCancelledError } from '../services/cancel-error';
@@ -153,6 +153,28 @@ function useInspectRun(projectPath: string): DomainRunState & {
   return { ...runState, report, persisted, failure, startInspect };
 }
 
+/**
+ * 巡检检查项 → AI 修复/核实问题条目。
+ *
+ * 导出而非内联：复制与核实必须看到同一份描述与建议。两份实现会漂移，
+ * 届时「复制给 AI 修」和「交给 Agent 核实」对同一条检查项给出不同说法。
+ */
+export function inspectCheckToAiIssue(
+  item: InspectionReportData['checks'][number],
+): AiFixIssue {
+  // 项目级指标没有文件位置，就不带 location，
+  // 改用 suggestion 告诉 AI「先定位热点再结构性重构」，不再另造一套模板。
+  return {
+    source: t('page.inspect.source'),
+    ruleId: item.id,
+    message: `${item.name} — ${item.detail}`,
+    ...(item.projectMetric === true
+      ? { suggestion: t('page.inspect.projectMetricCopyNote') }
+      : {}),
+    domain: 'inspect',
+  };
+}
+
 function useInspectCopyToAi(projectPath: string): {
   copyToAi: (item: InspectionReportData['checks'][number]) => void;
   copyAllToAi: (items: InspectionReportData['checks']) => void;
@@ -161,19 +183,7 @@ function useInspectCopyToAi(projectPath: string): {
 
   const copyToAi = useCallback(
     (item: InspectionReportData['checks'][number]) => {
-      // 统一走原有提示词模板：项目级指标没有文件位置，就不带 location，
-      // 改用 suggestion 告诉 AI「先定位热点再结构性重构」，不再另造一套模板。
-      copyIssuesToAi(projectPath, toast, [
-        {
-          source: t('page.inspect.source'),
-          ruleId: item.id,
-          message: `${item.name} — ${item.detail}`,
-          ...(item.projectMetric === true
-            ? { suggestion: t('page.inspect.projectMetricCopyNote') }
-            : {}),
-          domain: 'inspect',
-        },
-      ]);
+      copyIssuesToAi(projectPath, toast, [inspectCheckToAiIssue(item)]);
     },
     [projectPath, toast],
   );
@@ -183,19 +193,7 @@ function useInspectCopyToAi(projectPath: string): {
       // 批量复制走原有模板：项目级指标也纳入，用 suggestion 代替文件位置。
       const failed = selectIssueChecks(items);
       if (failed.length === 0) return;
-      copyIssuesToAi(
-        projectPath,
-        toast,
-        failed.map((item) => ({
-          source: t('page.inspect.source'),
-          ruleId: item.id,
-          message: `${item.name} — ${item.detail}`,
-          ...(item.projectMetric === true
-            ? { suggestion: t('page.inspect.projectMetricCopyNote') }
-            : {}),
-          domain: 'inspect',
-        })),
-      );
+      copyIssuesToAi(projectPath, toast, failed.map(inspectCheckToAiIssue));
     },
     [projectPath, toast],
   );

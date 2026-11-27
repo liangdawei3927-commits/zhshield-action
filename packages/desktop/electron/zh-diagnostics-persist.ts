@@ -1,6 +1,8 @@
 import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { WhitelistManager } from '@zh/guard';
+// 深路径直取（理由同 zhshield-mcp.ts 顶部注释）：桶文件会连带加载 eslint /
+// typescript-eslint / sonarjs 整套门禁引擎，实测 require 9s，拖垮 MCP stdio 握手。
+import { WhitelistManager } from '@zh/guard/whitelist-manager.js';
 import { filterWhitelisted } from './whitelist-suppression';
 import { buildHealthDimensions, SCORE_VERSION } from '@zh/scoring';
 import type { PipelineReport } from '@zh/pipeline';
@@ -8,7 +10,7 @@ import {
   domainSnapshotPath,
   readDomainSnapshot,
   readDiagnosticsFile,
-} from '@zh/pipeline';
+} from '@zh/pipeline/domain-snapshot.js';
 import type {
   DiagnosticEntry,
   DiagnosticSource,

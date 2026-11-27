@@ -62,7 +62,7 @@ function useSecurityRun(projectPath: string): DomainRunState & {
 }
 
 /** 漏洞发现 → vuln 域（修复动作：修补缺陷本身） */
-function toAiIssue(issue: SecurityIssue): AiFixIssue {
+export function securityFindingToAiIssue(issue: SecurityIssue): AiFixIssue {
   return {
     source: t('page.security.source'),
     ruleId: issue.id,
@@ -76,7 +76,9 @@ function toAiIssue(issue: SecurityIssue): AiFixIssue {
 }
 
 /** 恶意代码条目 → malware 域（修复动作：移除/隔离载荷，非修补） */
-function toMalwareAiIssue(item: SecurityScanReportData['malware'][number]): AiFixIssue {
+export function securityMalwareToAiIssue(
+  item: SecurityScanReportData['malware'][number],
+): AiFixIssue {
   return {
     source: t('page.security.source'),
     ruleId: item.id,
@@ -95,10 +97,10 @@ function useSecurityCopyToAi(projectPath: string): {
   copyMalwareToAi: (item: SecurityScanReportData['malware'][number]) => void;
   copyMalwareAllToAi: (items: SecurityScanReportData['malware']) => void;
 } {
-  const { copyToAi, copyAllToAi } = useCopyIssuesToAi(projectPath, toAiIssue);
+  const { copyToAi, copyAllToAi } = useCopyIssuesToAi(projectPath, securityFindingToAiIssue);
   const { copyToAi: copyMalwareToAi, copyAllToAi: copyMalwareAllToAi } = useCopyIssuesToAi(
     projectPath,
-    toMalwareAiIssue,
+    securityMalwareToAiIssue,
   );
 
   return { copyToAi, copyAllToAi, copyMalwareToAi, copyMalwareAllToAi };

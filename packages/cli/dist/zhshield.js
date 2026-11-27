@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// @zh-src-hash: 88492e0b68264f4e
-// @zh-src-files: 435
+// @zh-src-hash: 42a453a644659f85
+// @zh-src-files: 441
 // 校验：pnpm --filter zhshield-cli verify:dist-fresh（改了 src 必须重建并提交本文件）
 "use strict";
 var __create = Object.create;
@@ -546,8 +546,8 @@ var init_tool_process_registry = __esm({
 function execFileAsync(file, args, options2) {
   let resolveFn = () => void 0;
   let rejectFn = () => void 0;
-  const promise = new Promise((resolve37, reject) => {
-    resolveFn = resolve37;
+  const promise = new Promise((resolve38, reject) => {
+    resolveFn = resolve38;
     rejectFn = reject;
   });
   const child = (0, import_node_child_process.execFile)(
@@ -2371,8 +2371,8 @@ var init_i18next = __esm({
     defer = () => {
       let res;
       let rej;
-      const promise = new Promise((resolve37, reject) => {
-        res = resolve37;
+      const promise = new Promise((resolve38, reject) => {
+        res = resolve38;
         rej = reject;
       });
       promise.resolve = res;
@@ -5341,6 +5341,7 @@ var init_zh_Hans = __esm({
         brandName: "\u667A\u6C47\u7801\u76FE",
         cancelTask: "\u53D6\u6D88\u4EFB\u52A1",
         collapseSidebar: "\u6536\u56DE\u4FA7\u8FB9\u680F",
+        collapseDocsSidebar: "\u6536\u8D77\u6587\u6863\u4FA7\u8FB9\u680F",
         deleteProject: "\u5220\u9664\u9879\u76EE {{name}}",
         profile: "\u9879\u76EE\u753B\u50CF",
         engineBusy: "\u5F15\u64CE\u5FD9\u788C\uFF1A{{count}} \u4E2A\u4EFB\u52A1\u8FDB\u884C\u4E2D",
@@ -5360,6 +5361,7 @@ var init_zh_Hans = __esm({
         evolve: "\u89C4\u5219\u8FDB\u5316",
         evolveDesc: "\u89C4\u5219\u81EA\u8FDB\u5316 \xB7 \u8BEF\u62A5\u6821\u51C6",
         expandSidebar: "\u5C55\u5F00\u4FA7\u8FB9\u680F",
+        expandDocsSidebar: "\u5C55\u5F00\u6587\u6863\u4FA7\u8FB9\u680F",
         language: "\u8BED\u8A00\u7BA1\u7406",
         languageExpand: "\u5171 {{count}} \u79CD\u8BED\u8A00",
         noProject: "\u672A\u6DFB\u52A0\u9879\u76EE",
@@ -5410,7 +5412,11 @@ var init_zh_Hans = __esm({
         brainErrorSignature: "\u89C4\u5219\u7B7E\u540D\u6821\u9A8C\u5931\u8D25",
         brainErrorUnknown: "\u540C\u6B65\u5931\u8D25",
         brainRetry: "\u7ACB\u5373\u91CD\u8BD5",
-        brainRetrying: "\u6B63\u5728\u540C\u6B65\u2026"
+        brainRetrying: "\u6B63\u5728\u540C\u6B65\u2026",
+        workspaceShield: "\u7801\u76FE",
+        workspaceAgent: "Agent",
+        switchToAgent: "\u5207\u6362\u5230 Agent \u591A\u6A21\u578B\u8BA8\u8BBA",
+        switchToShield: "\u8FD4\u56DE\u7801\u76FE\u5B88\u62A4"
       },
       lifecycle: {
         archive: "\u5F52\u6863",
@@ -6917,6 +6923,47 @@ var init_zh_Hans = __esm({
         operations: "\u8FD0\u7EF4",
         privacy: "\u9690\u79C1\u4FDD\u62A4\u4E2D",
         wisdomBrain: "\u667A\u6C47\u5927\u8111"
+      },
+      agent: {
+        noProjectTitle: "\u8FD8\u6CA1\u6709\u53EF\u8BA8\u8BBA\u7684\u9879\u76EE",
+        noProjectHint: "\u591A Agent \u8BA8\u8BBA\u8981\u6302\u5728\u67D0\u4E2A\u9879\u76EE\u4E0A\u2014\u2014\u4F1A\u8BDD\u3001\u7FA4\u548C\u6210\u5458\u90FD\u662F\u6309\u9879\u76EE\u5B58\u7684\u3002\u5148\u56DE\u7801\u76FE\u6DFB\u52A0\u4E00\u4E2A\u9879\u76EE\u3002",
+        backToShield: "\u56DE\u7801\u76FE\u6DFB\u52A0\u9879\u76EE"
+      },
+      docs: {
+        title: "\u9879\u76EE\u6587\u6863",
+        count: "{{count}} \u7BC7",
+        refresh: "\u5237\u65B0\u6587\u6863\u5217\u8868",
+        loadingList: "\u6B63\u5728\u8BFB\u53D6\u6587\u6863\u5217\u8868\u2026",
+        loading: "\u6B63\u5728\u8BFB\u53D6\u6587\u6863\u2026",
+        selectHint: "\u4ECE\u53F3\u4FA7\u76EE\u5F55\u9009\u62E9\u4E00\u7BC7\u6587\u6863\u67E5\u770B\u3002",
+        empty: "\u5F53\u524D\u9879\u76EE\u91CC\u6CA1\u6709\u627E\u5230 Markdown \u6587\u6863\u3002",
+        retry: "\u91CD\u65B0\u8BFB\u53D6",
+        backToChat: "\u8FD4\u56DE\u5BF9\u8BDD",
+        opened: "\u5DF2\u6253\u5F00\u7684\u6587\u6863",
+        closeTab: "\u5173\u95ED",
+        viewDocs: "\u67E5\u770B\u6587\u6863"
+      },
+      chat: {
+        emptyHint: "\u5F00\u59CB\u7B2C\u4E00\u8F6E\u8BA8\u8BBA",
+        emptyHint2: "\u5728\u4E0B\u65B9\u8F93\u5165\uFF0C\u6216\u7528 @ \u6307\u5B9A\u7531\u54EA\u4E9B Agent \u56DE\u7B54",
+        disclaimerDocs: "\u5DF2\u5141\u8BB8\u6539\u6587\u6863\uFF1A\u4EC5 .md \u7B49\u6587\u6863\u6587\u4EF6\u4E0E docs/ \u76EE\u5F55\uFF1B\u53D1\u8A00\u81EA\u52A8\u4E32\u884C\uFF0C\u672C\u8F6E\u7ED3\u675F\u540E\u6838\u5BF9\u5B9E\u9645\u6539\u52A8\u3002",
+        disclaimerCode: "\u5DF2\u5141\u8BB8\u6539\u4EE3\u7801\uFF1A\u6587\u6863\u3001\u6E90\u7801\u3001\u6D4B\u8BD5\u4E0E\u5DE5\u7A0B\u914D\u7F6E\uFF1B\u4E0D\u6539\u4F9D\u8D56\u6E05\u5355\u3001\u9501\u6587\u4EF6\u4E0E CI\uFF0C\u53D1\u8A00\u81EA\u52A8\u4E32\u884C\u3002",
+        disclaimerAll: "\u5DF2\u5168\u5141\u8BB8\uFF1A\u9879\u76EE\u5185\u4EFB\u610F\u6587\u4EF6\u4E0E\u672C\u5730\u547D\u4EE4\uFF1B\u53D1\u8A00\u81EA\u52A8\u4E32\u884C\uFF0C\u8BF7\u5148\u63D0\u4EA4\u6216\u5907\u4EFD\uFF0C\u672C\u8F6E\u7ED3\u675F\u540E\u6838\u5BF9\u5B9E\u9645\u6539\u52A8\u3002"
+      },
+      agentVerify: {
+        button: "\u591AAgent\u6838\u5B9E",
+        buttonTitle: "\u5E26\u7740\u300C{{scope}}\u300D\u53BB Agent \u7FA4\u804A\uFF0C\u8BA9\u591A\u4E2A\u6A21\u578B\u4EA4\u53C9\u6838\u5B9E\u8FD9\u4E9B\u7ED3\u8BBA\u662F\u5426\u5C5E\u5B9E",
+        groupName: "{{domain}} \xB7 {{title}} \u6838\u5B9E",
+        announcement: "\u672C\u7FA4\u7528\u4E8E\u4EA4\u53C9\u6838\u5B9E\u626B\u63CF\u7ED3\u679C\uFF1A{{scope}}\u3002\u591A\u5BB6\u6A21\u578B\u5404\u81EA\u5224\u65AD\u8FD9\u4E9B\u7ED3\u8BBA\u662F\u5426\u5C5E\u5B9E\uFF0C\u5E76\u7ED9\u51FA\u4FEE\u590D\u65B9\u6848\u3002\u6838\u5B9E\u9636\u6BB5\u4E0D\u5141\u8BB8\u4FEE\u6539\u4EFB\u4F55\u6587\u4EF6\u3002",
+        promptIntro: "\u6211\u521A\u8DD1\u5B8C\u626B\u63CF\uFF0C\u5F97\u5230\u4E0B\u9762\u8FD9\u4E00\u6279\u95EE\u9898\uFF08{{scope}}\uFF09\u3002\u8BF7\u4F60\u4EEC\u4EA4\u53C9\u6838\u5B9E\uFF1A\u8FD9\u4E9B\u7ED3\u8BBA\u662F\u5426\u5C5E\u5B9E\uFF1F",
+        ruleSummary: "\u89C4\u5219\u5206\u5E03\uFF1A{{summary}}",
+        omitted: "\uFF08\u53E6\u6709 {{count}} \u5904\u540C\u7C7B\u95EE\u9898\u672A\u5217\u51FA\uFF0C\u5B83\u4EEC\u4E0E\u672C\u7EC4\u540C\u6E90\u3002\u8BF7\u6309\u300C\u8FD9\u4E00\u7C7B\u95EE\u9898\u6574\u4F53\u300D\u5224\u65AD\uFF0C\u4E0D\u8981\u9010\u6761\u7EA0\u7ED3\u3002\uFF09",
+        issueHeader: "\u3010\u95EE\u9898 {{number}}\u3011\uFF08{{source}}\uFF09",
+        requirementsTitle: "\u6838\u5B9E\u8981\u6C42\uFF1A",
+        requirement1: "1. \u9010\u6761\u5224\u65AD\u300C\u662F\u5426\u5C5E\u5B9E\u300D\uFF1A\u771F\u7684\u5B58\u5728\u95EE\u9898 / \u8BEF\u62A5 / \u9700\u8981\u66F4\u591A\u4FE1\u606F\u624D\u80FD\u5224\u65AD\u3002\u7ED3\u8BBA\u5199\u5728\u6700\u524D\u9762\u3002",
+        requirement2: "2. \u5C5E\u5B9E\u7684\u95EE\u9898\u7ED9\u51FA\u4FEE\u590D\u65B9\u6848\uFF1A\u6539\u54EA\u4E2A\u6587\u4EF6\u3001\u600E\u4E48\u6539\u3001\u6539\u52A8\u98CE\u9669\u662F\u4EC0\u4E48\u3002\u4E0D\u8981\u53EA\u8BF4\u300C\u5EFA\u8BAE\u4F18\u5316\u300D\u3002",
+        requirement3: "3. \u82E5\u4F60\u4E0D\u540C\u610F\u524D\u9762\u67D0\u4F4D\u7684\u5224\u65AD\uFF0C\u76F4\u63A5\u6307\u51FA\u9519\u5728\u54EA\uFF1B\u4E0D\u8981\u4E3A\u4E86\u548C\u6C14\u9644\u548C\u3002",
+        requirement4: "4. \u73B0\u5728\u53EA\u6838\u5B9E\uFF0C\u4E0D\u6539\u6587\u4EF6\u3002\u7B49\u6211\u770B\u8FC7\u4F60\u4EEC\u7684\u7ED3\u8BBA\u518D\u51B3\u5B9A\u600E\u4E48\u52A8\u624B\u3002"
       }
     };
   }
@@ -7676,6 +7723,7 @@ var init_zh_Hant = __esm({
         brandName: "\u667A\u532F\u78BC\u76FE",
         cancelTask: "\u53D6\u6D88\u4EFB\u52D9",
         collapseSidebar: "\u6536\u56DE\u5074\u908A\u6B04",
+        collapseDocsSidebar: "\u6536\u5408\u6587\u4EF6\u5074\u908A\u6B04",
         deleteProject: "\u522A\u9664\u5C08\u6848 {{name}}",
         profile: "\u5C08\u6848\u756B\u50CF",
         engineBusy: "\u5F15\u64CE\u5FD9\u788C\uFF1A{{count}} \u500B\u4EFB\u52D9\u9032\u884C\u4E2D",
@@ -7695,6 +7743,7 @@ var init_zh_Hant = __esm({
         evolve: "\u898F\u5247\u9032\u5316",
         evolveDesc: "\u898F\u5247\u81EA\u9032\u5316 \xB7 \u8AA4\u5831\u6821\u6E96",
         expandSidebar: "\u5C55\u958B\u5074\u908A\u6B04",
+        expandDocsSidebar: "\u5C55\u958B\u6587\u4EF6\u5074\u908A\u6B04",
         language: "\u8A9E\u8A00\u7BA1\u7406",
         languageExpand: "\u5171 {{count}} \u7A2E\u8A9E\u8A00",
         noProject: "\u672A\u65B0\u589E\u5C08\u6848",
@@ -7745,7 +7794,11 @@ var init_zh_Hant = __esm({
         brainErrorSignature: "\u898F\u5247\u7C3D\u540D\u6821\u9A57\u5931\u6557",
         brainErrorUnknown: "\u540C\u6B65\u5931\u6557",
         brainRetry: "\u7ACB\u5373\u91CD\u8A66",
-        brainRetrying: "\u6B63\u5728\u540C\u6B65\u2026"
+        brainRetrying: "\u6B63\u5728\u540C\u6B65\u2026",
+        workspaceShield: "\u78BC\u76FE",
+        workspaceAgent: "Agent",
+        switchToAgent: "\u5207\u63DB\u5230 Agent \u591A\u6A21\u578B\u8A0E\u8AD6",
+        switchToShield: "\u8FD4\u56DE\u78BC\u76FE\u5B88\u8B77"
       },
       lifecycle: {
         archive: "\u6B78\u6A94",
@@ -9252,6 +9305,47 @@ var init_zh_Hant = __esm({
         operations: "\u904B\u7DAD",
         privacy: "\u96B1\u79C1\u4FDD\u8B77\u4E2D",
         wisdomBrain: "\u667A\u532F\u5927\u8166"
+      },
+      agent: {
+        noProjectTitle: "\u9084\u6C92\u6709\u53EF\u8A0E\u8AD6\u7684\u5C08\u6848",
+        noProjectHint: "\u591A Agent \u8A0E\u8AD6\u8981\u639B\u5728\u67D0\u500B\u5C08\u6848\u4E0A\u2014\u2014\u5DE5\u4F5C\u968E\u6BB5\u3001\u7FA4\u8207\u6210\u54E1\u90FD\u662F\u6309\u5C08\u6848\u5132\u5B58\u7684\u3002\u5148\u56DE\u78BC\u76FE\u65B0\u589E\u4E00\u500B\u5C08\u6848\u3002",
+        backToShield: "\u56DE\u78BC\u76FE\u65B0\u589E\u5C08\u6848"
+      },
+      docs: {
+        title: "\u5C08\u6848\u6587\u4EF6",
+        count: "{{count}} \u7BC7",
+        refresh: "\u91CD\u65B0\u6574\u7406\u6587\u4EF6\u5217\u8868",
+        loadingList: "\u6B63\u5728\u8B80\u53D6\u6587\u4EF6\u5217\u8868\u2026",
+        loading: "\u6B63\u5728\u8B80\u53D6\u6587\u4EF6\u2026",
+        selectHint: "\u5F9E\u53F3\u5074\u76EE\u9304\u9078\u64C7\u4E00\u7BC7\u6587\u4EF6\u67E5\u770B\u3002",
+        empty: "\u76EE\u524D\u5C08\u6848\u4E2D\u6C92\u6709\u627E\u5230 Markdown \u6587\u4EF6\u3002",
+        retry: "\u91CD\u65B0\u8B80\u53D6",
+        backToChat: "\u8FD4\u56DE\u5C0D\u8A71",
+        opened: "\u5DF2\u958B\u555F\u7684\u6587\u4EF6",
+        closeTab: "\u95DC\u9589",
+        viewDocs: "\u6AA2\u8996\u6587\u4EF6"
+      },
+      chat: {
+        emptyHint: "\u958B\u59CB\u7B2C\u4E00\u8F2A\u8A0E\u8AD6",
+        emptyHint2: "\u5728\u4E0B\u65B9\u8F38\u5165\uFF0C\u6216\u7528 @ \u6307\u5B9A\u7531\u54EA\u4E9B Agent \u56DE\u7B54",
+        disclaimerDocs: "\u5DF2\u5141\u8A31\u6539\u6587\u4EF6\uFF1A\u50C5 .md \u7B49\u6587\u4EF6\u6A94\u8207 docs/ \u76EE\u9304\uFF1B\u767C\u8A00\u81EA\u52D5\u6539\u70BA\u5E8F\u5217\uFF0C\u672C\u8F2A\u7D50\u675F\u5F8C\u6838\u5C0D\u5BE6\u969B\u8B8A\u66F4\u3002",
+        disclaimerCode: "\u5DF2\u5141\u8A31\u6539\u7A0B\u5F0F\u78BC\uFF1A\u6587\u4EF6\u3001\u539F\u59CB\u78BC\u3001\u6E2C\u8A66\u8207\u5DE5\u7A0B\u8A2D\u5B9A\uFF1B\u4E0D\u6539\u76F8\u4F9D\u6E05\u55AE\u3001\u9396\u6A94\u8207 CI\uFF0C\u767C\u8A00\u81EA\u52D5\u5E8F\u5217\u3002",
+        disclaimerAll: "\u5DF2\u5168\u5141\u8A31\uFF1A\u5C08\u6848\u5167\u4EFB\u610F\u6A94\u6848\u8207\u672C\u6A5F\u547D\u4EE4\uFF1B\u767C\u8A00\u81EA\u52D5\u5E8F\u5217\uFF0C\u8ACB\u5148\u63D0\u4EA4\u6216\u5099\u4EFD\uFF0C\u672C\u8F2A\u7D50\u675F\u5F8C\u6838\u5C0D\u5BE6\u969B\u8B8A\u66F4\u3002"
+      },
+      agentVerify: {
+        button: "\u591AAgent\u6838\u5BE6",
+        buttonTitle: "\u5E36\u8457\u300C{{scope}}\u300D\u53BB Agent \u7FA4\u804A\uFF0C\u8B93\u591A\u500B\u6A21\u578B\u4EA4\u53C9\u6838\u5BE6\u9019\u4E9B\u7D50\u8AD6\u662F\u5426\u5C6C\u5BE6",
+        groupName: "{{domain}} \xB7 {{title}} \u6838\u5BE6",
+        announcement: "\u672C\u7FA4\u7528\u65BC\u4EA4\u53C9\u6838\u5BE6\u6383\u63CF\u7D50\u679C\uFF1A{{scope}}\u3002\u591A\u5BB6\u6A21\u578B\u5404\u81EA\u5224\u65B7\u9019\u4E9B\u7D50\u8AD6\u662F\u5426\u5C6C\u5BE6\uFF0C\u4E26\u7D66\u51FA\u4FEE\u5FA9\u65B9\u6848\u3002\u6838\u5BE6\u968E\u6BB5\u4E0D\u5141\u8A31\u4FEE\u6539\u4EFB\u4F55\u6A94\u6848\u3002",
+        promptIntro: "\u6211\u525B\u8DD1\u5B8C\u6383\u63CF\uFF0C\u5F97\u5230\u4E0B\u9762\u9019\u4E00\u6279\u554F\u984C\uFF08{{scope}}\uFF09\u3002\u8ACB\u4F60\u5011\u4EA4\u53C9\u6838\u5BE6\uFF1A\u9019\u4E9B\u7D50\u8AD6\u662F\u5426\u5C6C\u5BE6\uFF1F",
+        ruleSummary: "\u898F\u5247\u5206\u4F48\uFF1A{{summary}}",
+        omitted: "\uFF08\u53E6\u6709 {{count}} \u8655\u540C\u985E\u554F\u984C\u672A\u5217\u51FA\uFF0C\u5B83\u5011\u8207\u672C\u7D44\u540C\u6E90\u3002\u8ACB\u6309\u300C\u9019\u4E00\u985E\u554F\u984C\u6574\u9AD4\u300D\u5224\u65B7\uFF0C\u4E0D\u8981\u9010\u689D\u7CFE\u7D50\u3002\uFF09",
+        issueHeader: "\u3010\u554F\u984C {{number}}\u3011\uFF08{{source}}\uFF09",
+        requirementsTitle: "\u6838\u5BE6\u8981\u6C42\uFF1A",
+        requirement1: "1. \u9010\u689D\u5224\u65B7\u300C\u662F\u5426\u5C6C\u5BE6\u300D\uFF1A\u771F\u7684\u5B58\u5728\u554F\u984C / \u8AA4\u5831 / \u9700\u8981\u66F4\u591A\u8CC7\u8A0A\u624D\u80FD\u5224\u65B7\u3002\u7D50\u8AD6\u5BEB\u5728\u6700\u524D\u9762\u3002",
+        requirement2: "2. \u5C6C\u5BE6\u7684\u554F\u984C\u7D66\u51FA\u4FEE\u5FA9\u65B9\u6848\uFF1A\u6539\u54EA\u500B\u6A94\u6848\u3001\u600E\u9EBC\u6539\u3001\u6539\u52D5\u98A8\u96AA\u662F\u4EC0\u9EBC\u3002\u4E0D\u8981\u53EA\u8AAA\u300C\u5EFA\u8B70\u512A\u5316\u300D\u3002",
+        requirement3: "3. \u82E5\u4F60\u4E0D\u540C\u610F\u524D\u9762\u67D0\u4F4D\u7684\u5224\u65B7\uFF0C\u76F4\u63A5\u6307\u51FA\u932F\u5728\u54EA\uFF1B\u4E0D\u8981\u70BA\u4E86\u548C\u6C23\u9644\u548C\u3002",
+        requirement4: "4. \u73FE\u5728\u53EA\u6838\u5BE6\uFF0C\u4E0D\u6539\u6A94\u6848\u3002\u7B49\u6211\u770B\u904E\u4F60\u5011\u7684\u7D50\u8AD6\u518D\u6C7A\u5B9A\u600E\u9EBC\u52D5\u624B\u3002"
       }
     };
   }
@@ -10011,6 +10105,7 @@ var init_en = __esm({
         brandName: "ZhiHui CodeShield",
         cancelTask: "Cancel task",
         collapseSidebar: "Collapse sidebar",
+        collapseDocsSidebar: "Collapse docs sidebar",
         deleteProject: "Delete project {{name}}",
         profile: "Project Profile",
         engineBusy: "Engine busy: {{count}} tasks in progress",
@@ -10030,6 +10125,7 @@ var init_en = __esm({
         evolve: "Evolve",
         evolveDesc: "Rule self-evolution \xB7 false-positive calibration",
         expandSidebar: "Expand sidebar",
+        expandDocsSidebar: "Expand docs sidebar",
         language: "Language settings",
         languageExpand: "{{count}} languages",
         noProject: "No project added",
@@ -10080,7 +10176,11 @@ var init_en = __esm({
         brainErrorSignature: "Rule signature verification failed",
         brainErrorUnknown: "Sync failed",
         brainRetry: "Retry now",
-        brainRetrying: "Syncing\u2026"
+        brainRetrying: "Syncing\u2026",
+        workspaceShield: "Shield",
+        workspaceAgent: "Agent",
+        switchToAgent: "Switch to Agent multi-model discussion",
+        switchToShield: "Back to CodeShield"
       },
       lifecycle: {
         archive: "Archive",
@@ -10427,6 +10527,7 @@ var init_en = __esm({
             title: "Clear out project junk"
           },
           emptyList: "The project is clean; nothing to clean up",
+          emptyListPartial: "No cleanable garbage found by the checks that ran ({{count}} check(s) were skipped)",
           feature: {
             deadCode: {
               desc: "Detects unreachable code branches"
@@ -10470,7 +10571,13 @@ var init_en = __esm({
             unusedDependency: "Unused dependency",
             unusedFile: "Unused file"
           },
-          selectAllDisabledHint: 'No selectable items (unused dependencies must be removed via package manager \u2014 use "Copy to AI review")'
+          selectAllDisabledHint: 'No selectable items (unused dependencies must be removed via package manager \u2014 use "Copy to AI review")',
+          nestedProject: {
+            active: "Scanning {{name}} (a sub-project), not the project shown at the top",
+            back: "Back to current project",
+            hint: "The current project has no inspectable code (no package.json / not a TypeScript project). A sub-project {{name}} was detected \u2014 scan that instead?",
+            switch: "Scan that sub-project"
+          }
         },
         guard: {
           banner: {
@@ -11580,6 +11687,47 @@ var init_en = __esm({
         operations: "Operations",
         privacy: "Privacy protected",
         wisdomBrain: "Wisdom Brain"
+      },
+      agent: {
+        noProjectTitle: "No project to discuss yet",
+        noProjectHint: "Multi-agent discussion is tied to a project \u2014 sessions, groups and members are all stored per project. Add a project in Shield first.",
+        backToShield: "Back to Shield to add a project"
+      },
+      docs: {
+        title: "Project docs",
+        count: "{{count}} docs",
+        refresh: "Refresh document list",
+        loadingList: "Loading documents\u2026",
+        loading: "Loading document\u2026",
+        selectHint: "Select a document from the list on the right.",
+        empty: "No Markdown documents found in this project.",
+        retry: "Reload",
+        backToChat: "Back to chat",
+        opened: "Open documents",
+        closeTab: "Close",
+        viewDocs: "View docs"
+      },
+      chat: {
+        emptyHint: "Start the first round",
+        emptyHint2: "Type below, or use @ to pick which Agents should answer",
+        disclaimerDocs: "Docs only: Agents may edit .md files and docs/ folders. Answers run serially; actual changes are checked after the round.",
+        disclaimerCode: "Code enabled: docs, source, tests and project config may change. Dependency manifests, lockfiles and CI stay untouched; answers run serially.",
+        disclaimerAll: "Full access: any file in this project and local commands. Answers run serially \u2014 commit or back up first. Changes are checked after the round."
+      },
+      agentVerify: {
+        button: "Cross-check with agents",
+        buttonTitle: 'Take "{{scope}}" to the agent group chat and let several models cross-check whether these findings hold',
+        groupName: "{{domain}} \xB7 {{title}} cross-check",
+        announcement: "This group cross-checks scan results: {{scope}}. Each model independently judges whether the findings are real and proposes a fix. No file may be modified during the cross-check.",
+        promptIntro: "I just finished a scan and got the findings below ({{scope}}). Please cross-check them: are these conclusions accurate?",
+        ruleSummary: "Rule distribution: {{summary}}",
+        omitted: "({{count}} more findings of the same kind are not listed; they come from the same group. Judge the class as a whole rather than each item.)",
+        issueHeader: "Finding {{number}} ({{source}})",
+        requirementsTitle: "Cross-check requirements:",
+        requirement1: '1. Go through them one by one and state "real / false positive / needs more information" first, before any explanation.',
+        requirement2: '2. For real findings, give a fix: which file, what to change, and what the change risks are. "Consider optimizing" is not an answer.',
+        requirement3: "3. If you disagree with someone above, say exactly where they are wrong; do not agree just to be agreeable.",
+        requirement4: "4. This is a read-only cross-check. Do not modify files until I have read your conclusions."
       }
     };
   }
@@ -12339,6 +12487,7 @@ var init_ko = __esm({
         brandName: "ZhiYun Shield",
         cancelTask: "\uC791\uC5C5 \uCDE8\uC18C",
         collapseSidebar: "\uC0AC\uC774\uB4DC\uBC14 \uC811\uAE30",
+        collapseDocsSidebar: "\uBB38\uC11C \uC0AC\uC774\uB4DC\uBC14 \uC811\uAE30",
         deleteProject: "\uD504\uB85C\uC81D\uD2B8 {{name}} \uC0AD\uC81C",
         profile: "\uD504\uB85C\uC81D\uD2B8 \uD504\uB85C\uD544",
         engineBusy: "\uC5D4\uC9C4 \uC0AC\uC6A9 \uC911: \uC791\uC5C5 {{count}}\uAC1C \uC2E4\uD589 \uC911",
@@ -12358,6 +12507,7 @@ var init_ko = __esm({
         evolve: "\uADDC\uCE59 \uC9C4\uD654",
         evolveDesc: "\uADDC\uCE59 \uC790\uAC00 \uC9C4\uD654 \xB7 \uC624\uD0D0 \uAD50\uC815",
         expandSidebar: "\uC0AC\uC774\uB4DC\uBC14 \uD3BC\uCE58\uAE30",
+        expandDocsSidebar: "\uBB38\uC11C \uC0AC\uC774\uB4DC\uBC14 \uD3BC\uCE58\uAE30",
         language: "\uC5B8\uC5B4 \uAD00\uB9AC",
         languageExpand: "\uC5B8\uC5B4 {{count}}\uAC1C",
         noProject: "\uCD94\uAC00\uB41C \uD504\uB85C\uC81D\uD2B8\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4",
@@ -12408,7 +12558,11 @@ var init_ko = __esm({
         brainErrorSignature: "\uADDC\uCE59 \uC11C\uBA85 \uAC80\uC99D \uC2E4\uD328",
         brainErrorUnknown: "\uB3D9\uAE30\uD654 \uC2E4\uD328",
         brainRetry: "\uC9C0\uAE08 \uC7AC\uC2DC\uB3C4",
-        brainRetrying: "\uB3D9\uAE30\uD654 \uC911\u2026"
+        brainRetrying: "\uB3D9\uAE30\uD654 \uC911\u2026",
+        workspaceShield: "\uC2E4\uB4DC",
+        workspaceAgent: "Agent",
+        switchToAgent: "Agent \uBA40\uD2F0 \uBAA8\uB378 \uD1A0\uB860\uC73C\uB85C \uC804\uD658",
+        switchToShield: "CodeShield \uBCF4\uD638 \uD654\uBA74\uC73C\uB85C \uB3CC\uC544\uAC00\uAE30"
       },
       lifecycle: {
         archive: "\uBCF4\uAD00",
@@ -12755,6 +12909,7 @@ var init_ko = __esm({
             title: "\uD504\uB85C\uC81D\uD2B8 \uCC0C\uAEBC\uAE30 \uC815\uB9AC"
           },
           emptyList: "\uD504\uB85C\uC81D\uD2B8\uAC00 \uAE68\uB057\uD569\uB2C8\uB2E4. \uC815\uB9AC\uD560 \uC4F0\uB808\uAE30\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4",
+          emptyListPartial: "\uC2E4\uD589\uB41C \uAC80\uC0AC\uC5D0\uC11C\uB294 \uC815\uB9AC \uAC00\uB2A5\uD55C \uC4F0\uB808\uAE30\uAC00 \uBC1C\uACAC\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 (\uAC80\uC0AC {{count}}\uAC74 \uBBF8\uC2E4\uD589)",
           feature: {
             deadCode: {
               desc: "\uB3C4\uB2EC\uD560 \uC218 \uC5C6\uB294 \uCF54\uB4DC \uBD84\uAE30 \uAC10\uC9C0"
@@ -12798,7 +12953,13 @@ var init_ko = __esm({
             unusedDependency: "\uBBF8\uC0AC\uC6A9 \uC758\uC874\uC131",
             unusedFile: "\uC4F8\uBAA8\uC5C6\uB294 \uD30C\uC77C"
           },
-          selectAllDisabledHint: "\uC120\uD0DD \uAC00\uB2A5\uD55C \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4(\uBBF8\uC0AC\uC6A9 \uC758\uC874\uC131\uC740 \uD328\uD0A4\uC9C0 \uB9E4\uB2C8\uC800\uB85C \uC81C\uAC70\uD558\uC138\uC694 \u2014 \u300CAI \uAC80\uD1A0\uC5D0 \uBCF5\uC0AC\u300D \uC0AC\uC6A9)"
+          selectAllDisabledHint: "\uC120\uD0DD \uAC00\uB2A5\uD55C \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4(\uBBF8\uC0AC\uC6A9 \uC758\uC874\uC131\uC740 \uD328\uD0A4\uC9C0 \uB9E4\uB2C8\uC800\uB85C \uC81C\uAC70\uD558\uC138\uC694 \u2014 \u300CAI \uAC80\uD1A0\uC5D0 \uBCF5\uC0AC\u300D \uC0AC\uC6A9)",
+          nestedProject: {
+            active: "\uC774\uBC88 \uC2A4\uCE94 \uB300\uC0C1: {{name}}(\uD558\uC704 \uD504\uB85C\uC81D\uD2B8). \uC0C1\uB2E8\uC5D0 \uD45C\uC2DC\uB41C \uD504\uB85C\uC81D\uD2B8\uAC00 \uC544\uB2D9\uB2C8\uB2E4",
+            back: "\uD604\uC7AC \uD504\uB85C\uC81D\uD2B8\uB85C \uB418\uB3CC\uB9AC\uAE30",
+            hint: "\uD604\uC7AC \uD504\uB85C\uC81D\uD2B8\uC5D0\uB294 \uAC80\uC0AC\uD560 \uCF54\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4(package.json \uC5C6\uC74C / TypeScript \uD504\uB85C\uC81D\uD2B8 \uC544\uB2D8). \uD558\uC704 \uD504\uB85C\uC81D\uD2B8 {{name}}\uC744(\uB97C) \uBC1C\uACAC\uD588\uC2B5\uB2C8\uB2E4. \uC774\uCABD\uC744 \uC2A4\uCE94\uD560\uAE4C\uC694?",
+            switch: "\uD574\uB2F9 \uD558\uC704 \uD504\uB85C\uC81D\uD2B8 \uC2A4\uCE94"
+          }
         },
         guard: {
           banner: {
@@ -13908,6 +14069,47 @@ var init_ko = __esm({
         operations: "\uC6B4\uC601",
         privacy: "\uD504\uB77C\uC774\uBC84\uC2DC \uBCF4\uD638 \uC911",
         wisdomBrain: "\uC704\uC988\uB364 \uBE0C\uB808\uC778"
+      },
+      agent: {
+        noProjectTitle: "\uC544\uC9C1 \uD1A0\uB860\uD560 \uD504\uB85C\uC81D\uD2B8\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4",
+        noProjectHint: "\uBA40\uD2F0 \uC5D0\uC774\uC804\uD2B8 \uD1A0\uB860\uC740 \uD504\uB85C\uC81D\uD2B8\uC5D0 \uC5F0\uACB0\uB429\uB2C8\uB2E4 \u2014 \uC138\uC158, \uADF8\uB8F9, \uBA64\uBC84\uAC00 \uBAA8\uB450 \uD504\uB85C\uC81D\uD2B8 \uB2E8\uC704\uB85C \uC800\uC7A5\uB429\uB2C8\uB2E4. \uBA3C\uC800 \uC2E4\uB4DC\uC5D0\uC11C \uD504\uB85C\uC81D\uD2B8\uB97C \uCD94\uAC00\uD558\uC138\uC694.",
+        backToShield: "\uC2E4\uB4DC\uB85C \uB3CC\uC544\uAC00 \uD504\uB85C\uC81D\uD2B8 \uCD94\uAC00"
+      },
+      docs: {
+        title: "\uD504\uB85C\uC81D\uD2B8 \uBB38\uC11C",
+        count: "{{count}}\uAC1C",
+        refresh: "\uBB38\uC11C \uBAA9\uB85D \uC0C8\uB85C\uACE0\uCE68",
+        loadingList: "\uBB38\uC11C \uBAA9\uB85D\uC744 \uC77D\uB294 \uC911\u2026",
+        loading: "\uBB38\uC11C\uB97C \uC77D\uB294 \uC911\u2026",
+        selectHint: "\uC624\uB978\uCABD \uBAA9\uB85D\uC5D0\uC11C \uBB38\uC11C\uB97C \uC120\uD0DD\uD558\uC138\uC694.",
+        empty: "\uC774 \uD504\uB85C\uC81D\uD2B8\uC5D0\uC11C Markdown \uBB38\uC11C\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.",
+        retry: "\uB2E4\uC2DC \uC77D\uAE30",
+        backToChat: "\uB300\uD654\uB85C \uB3CC\uC544\uAC00\uAE30",
+        opened: "\uC5F4\uB9B0 \uBB38\uC11C",
+        closeTab: "\uB2EB\uAE30",
+        viewDocs: "\uBB38\uC11C \uBCF4\uAE30"
+      },
+      chat: {
+        emptyHint: "\uCCAB \uBC88\uC9F8 \uB17C\uC758\uB97C \uC2DC\uC791\uD558\uC138\uC694",
+        emptyHint2: "\uC544\uB798\uC5D0 \uC785\uB825\uD558\uAC70\uB098 @\uB85C \uB2F5\uBCC0\uD560 Agent\uB97C \uC9C0\uC815\uD558\uC138\uC694",
+        disclaimerDocs: "\uBB38\uC11C\uB9CC: .md \uB4F1 \uBB38\uC11C \uD30C\uC77C\uACFC docs/ \uB9CC \uC218\uC815\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uB2F5\uBCC0\uC740 \uC21C\uCC28\uC801\uC73C\uB85C \uC9C4\uD589\uB418\uACE0 \uB77C\uC6B4\uB4DC \uC885\uB8CC \uD6C4 \uC2E4\uC81C \uBCC0\uACBD\uC744 \uD655\uC778\uD569\uB2C8\uB2E4.",
+        disclaimerCode: "\uCF54\uB4DC \uBCC0\uACBD \uD5C8\uC6A9: \uBB38\uC11C\xB7\uC18C\uC2A4\xB7\uD14C\uC2A4\uD2B8\xB7\uC124\uC815 \uD30C\uC77C\uC744 \uC218\uC815\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uC758\uC874\uC131 \uB9E4\uB2C8\uD398\uC2A4\uD2B8\xB7\uB77D\uD30C\uC77C\xB7CI\uB294 \uC81C\uC678\uC774\uBA70 \uB2F5\uBCC0\uC740 \uC21C\uCC28\uC801\uC73C\uB85C \uC9C4\uD589\uB429\uB2C8\uB2E4.",
+        disclaimerAll: "\uC804\uCCB4 \uD5C8\uC6A9: \uD504\uB85C\uC81D\uD2B8 \uB0B4 \uBAA8\uB4E0 \uD30C\uC77C\uACFC \uB85C\uCEEC \uBA85\uB839\uC744 \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uB2F5\uBCC0\uC740 \uC21C\uCC28\uC801\uC73C\uB85C \uC9C4\uD589\uB418\uB2C8 \uBA3C\uC800 \uCEE4\uBC0B\uD558\uAC70\uB098 \uBC31\uC5C5\uD558\uC138\uC694. \uB77C\uC6B4\uB4DC \uC885\uB8CC \uD6C4 \uBCC0\uACBD\uC744 \uD655\uC778\uD569\uB2C8\uB2E4."
+      },
+      agentVerify: {
+        button: "\uBA40\uD2F0 Agent \uAC80\uC99D",
+        buttonTitle: "\u300C{{scope}}\u300D\uB97C Agent \uADF8\uB8F9 \uCC44\uD305\uC73C\uB85C \uAC00\uC838\uAC00 \uC5EC\uB7EC \uBAA8\uB378\uC774 \uC774 \uC9C0\uC801\uC774 \uC0AC\uC2E4\uC778\uC9C0 \uAD50\uCC28 \uAC80\uC99D\uD569\uB2C8\uB2E4",
+        groupName: "{{domain}} \xB7 {{title}} \uAC80\uC99D",
+        announcement: "\uC774 \uADF8\uB8F9\uC740 \uC2A4\uCE94 \uACB0\uACFC\uB97C \uAD50\uCC28 \uAC80\uC99D\uD569\uB2C8\uB2E4: {{scope}}. \uAC01 \uBAA8\uB378\uC774 \uC9C0\uC801\uC758 \uC0AC\uC2E4 \uC5EC\uBD80\uB97C \uB3C5\uB9BD\uC801\uC73C\uB85C \uD310\uB2E8\uD558\uACE0 \uC218\uC815\uC548\uC744 \uC81C\uC2DC\uD569\uB2C8\uB2E4. \uAC80\uC99D \uB2E8\uACC4\uC5D0\uC11C\uB294 \uD30C\uC77C\uC744 \uBCC0\uACBD\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.",
+        promptIntro: "\uC2A4\uCE94\uC744 \uB9C8\uCCE4\uACE0 \uC544\uB798 \uC9C0\uC801\uB4E4\uC774 \uB098\uC654\uC2B5\uB2C8\uB2E4({{scope}}). \uAD50\uCC28 \uAC80\uC99D\uD574 \uC8FC\uC138\uC694: \uC774 \uACB0\uB860\uB4E4\uC774 \uC0AC\uC2E4\uC785\uB2C8\uAE4C?",
+        ruleSummary: "\uADDC\uCE59 \uBD84\uD3EC: {{summary}}",
+        omitted: "(\uAC19\uC740 \uC885\uB958\uC758 \uC9C0\uC801 {{count}}\uAC74\uC774 \uB354 \uC788\uC73C\uBA70 \uBAA9\uB85D\uC5D0\uB294 \uB123\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uAC19\uC740 \uCD9C\uCC98\uC774\uBBC0\uB85C \uAC1C\uBCC4 \uD56D\uBAA9\uC774 \uC544\uB2C8\uB77C \u300C\uC774 \uC885\uB958 \uC804\uCCB4\u300D\uB85C \uD310\uB2E8\uD574 \uC8FC\uC138\uC694.)",
+        issueHeader: "\u3010\uC9C0\uC801 {{number}}\u3011\uFF08{{source}}\uFF09",
+        requirementsTitle: "\uAC80\uC99D \uC694\uAD6C \uC0AC\uD56D:",
+        requirement1: "1. \uD56D\uBAA9\uBCC4\uB85C \u300C\uC0AC\uC2E4 / \uC624\uD0D0 / \uC815\uBCF4 \uBD80\uC871\u300D\uC744 \uB9E8 \uC55E\uC5D0 \uBA3C\uC800 \uBC1D\uD788\uC138\uC694.",
+        requirement2: "2. \uC0AC\uC2E4\uC778 \uD56D\uBAA9\uC5D0\uB294 \uC218\uC815\uC548\uC744 \uC81C\uC2DC\uD558\uC138\uC694: \uC5B4\uB290 \uD30C\uC77C\uC744 \uC5B4\uB5BB\uAC8C \uBC14\uAFB8\uACE0 \uC704\uD5D8\uC740 \uBB34\uC5C7\uC778\uC9C0. \u300C\uCD5C\uC801\uD654 \uAC80\uD1A0\u300D\uB9CC\uC73C\uB85C\uB294 \uBD80\uC871\uD569\uB2C8\uB2E4.",
+        requirement3: "3. \uC55E\uC120 \uD310\uB2E8\uC5D0 \uB3D9\uC758\uD558\uC9C0 \uC54A\uC73C\uBA74 \uC5B4\uB514\uAC00 \uD2C0\uB838\uB294\uC9C0 \uC815\uD655\uD788 \uC9C0\uC801\uD558\uC138\uC694. \uBD84\uC704\uAE30\uB97C \uC704\uD574 \uB3D9\uC870\uD558\uC9C0 \uB9C8\uC138\uC694.",
+        requirement4: "4. \uC9C0\uAE08\uC740 \uAC80\uC99D\uB9CC \uD558\uACE0 \uD30C\uC77C\uC740 \uBCC0\uACBD\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uACB0\uB860\uC744 \uC77D\uACE0 \uC2E4\uD589 \uC5EC\uBD80\uB97C \uC815\uD558\uACA0\uC2B5\uB2C8\uB2E4."
       }
     };
   }
@@ -14667,6 +14869,7 @@ var init_ja = __esm({
         brandName: "CodeShield",
         cancelTask: "\u30BF\u30B9\u30AF\u3092\u30AD\u30E3\u30F3\u30BB\u30EB",
         collapseSidebar: "\u30B5\u30A4\u30C9\u30D0\u30FC\u3092\u9589\u3058\u308B",
+        collapseDocsSidebar: "\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u30B5\u30A4\u30C9\u30D0\u30FC\u3092\u9589\u3058\u308B",
         deleteProject: "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8 {{name}} \u3092\u524A\u9664",
         profile: "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30D7\u30ED\u30D5\u30A1\u30A4\u30EB",
         engineBusy: "\u30A8\u30F3\u30B8\u30F3\u304C\u30D3\u30B8\u30FC\u3067\u3059: {{count}} \u4EF6\u306E\u30BF\u30B9\u30AF\u5B9F\u884C\u4E2D",
@@ -14686,6 +14889,7 @@ var init_ja = __esm({
         evolve: "\u30EB\u30FC\u30EB\u9032\u5316",
         evolveDesc: "\u30EB\u30FC\u30EB\u81EA\u5DF1\u9032\u5316 \xB7 \u8AA4\u5831\u30AD\u30E3\u30EA\u30D6\u30EC\u30FC\u30B7\u30E7\u30F3",
         expandSidebar: "\u30B5\u30A4\u30C9\u30D0\u30FC\u3092\u5C55\u958B",
+        expandDocsSidebar: "\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u30B5\u30A4\u30C9\u30D0\u30FC\u3092\u5C55\u958B",
         language: "\u8A00\u8A9E\u7BA1\u7406",
         languageExpand: "\u5168{{count}}\u8A00\u8A9E",
         noProject: "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u304C\u8FFD\u52A0\u3055\u308C\u3066\u3044\u307E\u305B\u3093",
@@ -14736,7 +14940,11 @@ var init_ja = __esm({
         brainErrorSignature: "\u30EB\u30FC\u30EB\u7F72\u540D\u691C\u8A3C\u306B\u5931\u6557",
         brainErrorUnknown: "\u540C\u671F\u306B\u5931\u6557",
         brainRetry: "\u4ECA\u3059\u3050\u518D\u8A66\u884C",
-        brainRetrying: "\u540C\u671F\u4E2D\u2026"
+        brainRetrying: "\u540C\u671F\u4E2D\u2026",
+        workspaceShield: "\u30B7\u30FC\u30EB\u30C9",
+        workspaceAgent: "Agent",
+        switchToAgent: "Agent \u30DE\u30EB\u30C1\u30E2\u30C7\u30EB\u8A0E\u8AD6\u306B\u5207\u308A\u66FF\u3048",
+        switchToShield: "CodeShield \u306E\u4FDD\u8B77\u753B\u9762\u306B\u623B\u308B"
       },
       lifecycle: {
         archive: "\u30A2\u30FC\u30AB\u30A4\u30D6",
@@ -15083,6 +15291,7 @@ var init_ja = __esm({
             title: "\u4E0D\u8981\u306A\u30D5\u30A1\u30A4\u30EB\u3092\u6574\u7406"
           },
           emptyList: "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306F\u304D\u308C\u3044\u3067\u3001\u30AF\u30EA\u30FC\u30F3\u30A2\u30C3\u30D7\u5BFE\u8C61\u306E\u30B4\u30DF\u306F\u3042\u308A\u307E\u305B\u3093",
+          emptyListPartial: "\u5B9F\u884C\u6E08\u307F\u306E\u691C\u51FA\u3067\u306F\u524A\u9664\u53EF\u80FD\u306A\u30B4\u30DF\u306F\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3067\u3057\u305F\uFF08{{count}} \u4EF6\u306E\u691C\u51FA\u306F\u672A\u5B9F\u884C\uFF09",
           feature: {
             deadCode: {
               desc: "\u5230\u9054\u4E0D\u80FD\u306A\u30B3\u30FC\u30C9\u5206\u5C90\u3092\u691C\u51FA"
@@ -15126,7 +15335,13 @@ var init_ja = __esm({
             unusedDependency: "\u672A\u4F7F\u7528\u306E\u4F9D\u5B58\u95A2\u4FC2",
             unusedFile: "\u4E0D\u8981\u306A\u30D5\u30A1\u30A4\u30EB"
           },
-          selectAllDisabledHint: "\u9078\u629E\u53EF\u80FD\u306A\u9805\u76EE\u304C\u3042\u308A\u307E\u305B\u3093\uFF08\u672A\u4F7F\u7528\u306E\u4F9D\u5B58\u95A2\u4FC2\u306F\u30D1\u30C3\u30B1\u30FC\u30B8\u30DE\u30CD\u30FC\u30B8\u30E3\u30FC\u3067\u524A\u9664\u3057\u3066\u304F\u3060\u3055\u3044 \u2014 \u300CAI\u691C\u67FB\u306B\u30B3\u30D4\u30FC\u300D\u3092\u4F7F\u7528\uFF09"
+          selectAllDisabledHint: "\u9078\u629E\u53EF\u80FD\u306A\u9805\u76EE\u304C\u3042\u308A\u307E\u305B\u3093\uFF08\u672A\u4F7F\u7528\u306E\u4F9D\u5B58\u95A2\u4FC2\u306F\u30D1\u30C3\u30B1\u30FC\u30B8\u30DE\u30CD\u30FC\u30B8\u30E3\u30FC\u3067\u524A\u9664\u3057\u3066\u304F\u3060\u3055\u3044 \u2014 \u300CAI\u691C\u67FB\u306B\u30B3\u30D4\u30FC\u300D\u3092\u4F7F\u7528\uFF09",
+          nestedProject: {
+            active: "\u4ECA\u56DE\u306E\u30B9\u30AD\u30E3\u30F3\u5BFE\u8C61\uFF1A{{name}}\uFF08\u30B5\u30D6\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\uFF09\u3002\u4E0A\u90E8\u306B\u8868\u793A\u3055\u308C\u3066\u3044\u308B\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3067\u306F\u3042\u308A\u307E\u305B\u3093",
+            back: "\u73FE\u5728\u306E\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306B\u623B\u3059",
+            hint: "\u73FE\u5728\u306E\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306B\u306F\u691C\u67FB\u53EF\u80FD\u306A\u30B3\u30FC\u30C9\u304C\u3042\u308A\u307E\u305B\u3093\uFF08package.json \u306A\u3057 / TypeScript \u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3067\u306F\u306A\u3044\uFF09\u3002\u30B5\u30D6\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8 {{name}} \u3092\u691C\u51FA\u3057\u307E\u3057\u305F\u3002\u305D\u3061\u3089\u3092\u30B9\u30AD\u30E3\u30F3\u3057\u307E\u3059\u304B\uFF1F",
+            switch: "\u305D\u306E\u30B5\u30D6\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u30B9\u30AD\u30E3\u30F3"
+          }
         },
         guard: {
           banner: {
@@ -16236,6 +16451,47 @@ var init_ja = __esm({
         operations: "\u904B\u7528",
         privacy: "\u30D7\u30E9\u30A4\u30D0\u30B7\u30FC\u4FDD\u8B77\u4E2D",
         wisdomBrain: "\u30A6\u30A3\u30BA\u30C0\u30E0\u30D6\u30EC\u30A4\u30F3"
+      },
+      agent: {
+        noProjectTitle: "\u8A0E\u8AD6\u3067\u304D\u308B\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u304C\u307E\u3060\u3042\u308A\u307E\u305B\u3093",
+        noProjectHint: "\u30DE\u30EB\u30C1\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u8A0E\u8AD6\u306F\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306B\u7D10\u3065\u304D\u307E\u3059 \u2014 \u30BB\u30C3\u30B7\u30E7\u30F3\u3001\u30B0\u30EB\u30FC\u30D7\u3001\u30E1\u30F3\u30D0\u30FC\u306F\u3059\u3079\u3066\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u5358\u4F4D\u3067\u4FDD\u5B58\u3055\u308C\u307E\u3059\u3002\u307E\u305A\u30B7\u30FC\u30EB\u30C9\u3067\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u8FFD\u52A0\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+        backToShield: "\u30B7\u30FC\u30EB\u30C9\u306B\u623B\u3063\u3066\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u8FFD\u52A0"
+      },
+      docs: {
+        title: "\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8",
+        count: "{{count}} \u4EF6",
+        refresh: "\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u4E00\u89A7\u3092\u66F4\u65B0",
+        loadingList: "\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u4E00\u89A7\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026",
+        loading: "\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026",
+        selectHint: "\u53F3\u5074\u306E\u4E00\u89A7\u304B\u3089\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u3092\u9078\u629E\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+        empty: "\u3053\u306E\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306B Markdown \u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u306F\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3002",
+        retry: "\u518D\u8AAD\u307F\u8FBC\u307F",
+        backToChat: "\u4F1A\u8A71\u306B\u623B\u308B",
+        opened: "\u958B\u3044\u3066\u3044\u308B\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8",
+        closeTab: "\u9589\u3058\u308B",
+        viewDocs: "\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u3092\u8868\u793A"
+      },
+      chat: {
+        emptyHint: "\u6700\u521D\u306E\u30E9\u30A6\u30F3\u30C9\u3092\u59CB\u3081\u307E\u3057\u3087\u3046",
+        emptyHint2: "\u4E0B\u306B\u5165\u529B\u3059\u308B\u304B\u3001@ \u3067\u56DE\u7B54\u3059\u308B Agent \u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044",
+        disclaimerDocs: "\u6587\u66F8\u306E\u307F\uFF1A.md \u306A\u3069\u306E\u6587\u66F8\u30D5\u30A1\u30A4\u30EB\u3068 docs/ \u3060\u3051\u5909\u66F4\u3067\u304D\u307E\u3059\u3002\u767A\u8A00\u306F\u9806\u756A\u306B\u884C\u308F\u308C\u3001\u7D42\u4E86\u5F8C\u306B\u5B9F\u969B\u306E\u5909\u66F4\u3092\u78BA\u8A8D\u3057\u307E\u3059\u3002",
+        disclaimerCode: "\u30B3\u30FC\u30C9\u5909\u66F4\u304C\u6709\u52B9\uFF1A\u6587\u66F8\u30FB\u30BD\u30FC\u30B9\u30FB\u30C6\u30B9\u30C8\u30FB\u8A2D\u5B9A\u3092\u5909\u66F4\u3067\u304D\u307E\u3059\u3002\u4F9D\u5B58\u30DE\u30CB\u30D5\u30A7\u30B9\u30C8\u3001\u30ED\u30C3\u30AF\u30D5\u30A1\u30A4\u30EB\u3001CI \u306F\u5BFE\u8C61\u5916\u3067\u3059\u3002\u767A\u8A00\u306F\u9806\u756A\u306B\u884C\u308F\u308C\u307E\u3059\u3002",
+        disclaimerAll: "\u5168\u8A31\u53EF\uFF1A\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u5185\u306E\u4EFB\u610F\u306E\u30D5\u30A1\u30A4\u30EB\u3068\u30ED\u30FC\u30AB\u30EB\u30B3\u30DE\u30F3\u30C9\u3092\u4F7F\u7528\u3067\u304D\u307E\u3059\u3002\u767A\u8A00\u306F\u9806\u756A\u306B\u884C\u308F\u308C\u307E\u3059\u3002\u5148\u306B\u30B3\u30DF\u30C3\u30C8\u307E\u305F\u306F\u30D0\u30C3\u30AF\u30A2\u30C3\u30D7\u3092\u3002\u7D42\u4E86\u5F8C\u306B\u5909\u66F4\u3092\u78BA\u8A8D\u3057\u307E\u3059\u3002"
+      },
+      agentVerify: {
+        button: "\u30DE\u30EB\u30C1 Agent \u691C\u8A3C",
+        buttonTitle: "\u300C{{scope}}\u300D\u3092 Agent \u30B0\u30EB\u30FC\u30D7\u30C1\u30E3\u30C3\u30C8\u306B\u6301\u3061\u8FBC\u307F\u3001\u8907\u6570\u30E2\u30C7\u30EB\u3067\u3053\u308C\u3089\u306E\u6307\u6458\u304C\u4E8B\u5B9F\u304B\u76F8\u4E92\u691C\u8A3C\u3057\u307E\u3059",
+        groupName: "{{domain}} \xB7 {{title}} \u691C\u8A3C",
+        announcement: "\u3053\u306E\u30B0\u30EB\u30FC\u30D7\u306F\u30B9\u30AD\u30E3\u30F3\u7D50\u679C\u3092\u76F8\u4E92\u691C\u8A3C\u3057\u307E\u3059\uFF1A{{scope}}\u3002\u5404\u30E2\u30C7\u30EB\u304C\u6307\u6458\u306E\u771F\u507D\u3092\u72EC\u7ACB\u306B\u5224\u65AD\u3057\u3001\u4FEE\u6B63\u6848\u3092\u63D0\u793A\u3057\u307E\u3059\u3002\u691C\u8A3C\u4E2D\u306F\u30D5\u30A1\u30A4\u30EB\u3092\u5909\u66F4\u3057\u307E\u305B\u3093\u3002",
+        promptIntro: "\u30B9\u30AD\u30E3\u30F3\u304C\u7D42\u308F\u308A\u3001\u4EE5\u4E0B\u306E\u6307\u6458\u304C\u51FA\u307E\u3057\u305F\uFF08{{scope}}\uFF09\u3002\u76F8\u4E92\u691C\u8A3C\u3057\u3066\u304F\u3060\u3055\u3044\uFF1A\u3053\u308C\u3089\u306E\u7D50\u8AD6\u306F\u4E8B\u5B9F\u3067\u3059\u304B\uFF1F",
+        ruleSummary: "\u30EB\u30FC\u30EB\u5185\u8A33\uFF1A{{summary}}",
+        omitted: "\uFF08\u540C\u7A2E\u306E\u6307\u6458\u304C\u4ED6\u306B {{count}} \u4EF6\u3042\u308A\u3001\u4E00\u89A7\u306B\u306F\u8F09\u305B\u3066\u3044\u307E\u305B\u3093\u3002\u540C\u3058\u7531\u6765\u306A\u306E\u3067\u3001\u500B\u5225\u3067\u306F\u306A\u304F\u300C\u3053\u306E\u7A2E\u985E\u5168\u4F53\u300D\u3068\u3057\u3066\u5224\u65AD\u3057\u3066\u304F\u3060\u3055\u3044\u3002\uFF09",
+        issueHeader: "\u3010\u6307\u6458 {{number}}\u3011\uFF08{{source}}\uFF09",
+        requirementsTitle: "\u691C\u8A3C\u306E\u8981\u4EF6\uFF1A",
+        requirement1: "1. \u4E00\u4EF6\u305A\u3064\u300C\u4E8B\u5B9F / \u8AA4\u691C\u77E5 / \u5224\u65AD\u306B\u306F\u60C5\u5831\u4E0D\u8DB3\u300D\u3092\u6700\u521D\u306B\u660E\u793A\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+        requirement2: "2. \u4E8B\u5B9F\u3067\u3042\u308B\u6307\u6458\u306B\u306F\u4FEE\u6B63\u6848\u3092\u793A\u3057\u3066\u304F\u3060\u3055\u3044\uFF1A\u3069\u306E\u30D5\u30A1\u30A4\u30EB\u3092\u3001\u3069\u3046\u5909\u3048\u308B\u304B\u3001\u5909\u66F4\u30EA\u30B9\u30AF\u306F\u4F55\u304B\u3002\u300C\u6700\u9069\u5316\u3092\u691C\u8A0E\u300D\u3060\u3051\u3067\u306F\u4E0D\u5341\u5206\u3067\u3059\u3002",
+        requirement3: "3. \u4ED6\u306E\u610F\u898B\u306B\u540C\u610F\u3067\u304D\u306A\u3044\u5834\u5408\u306F\u3001\u3069\u3053\u304C\u8AA4\u308A\u304B\u5177\u4F53\u7684\u306B\u6307\u6458\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u548C\u3092\u4FDD\u3064\u305F\u3081\u306E\u540C\u8ABF\u306F\u4E0D\u8981\u3067\u3059\u3002",
+        requirement4: "4. \u3053\u3053\u3067\u306F\u691C\u8A3C\u306E\u307F\u3067\u3001\u30D5\u30A1\u30A4\u30EB\u306F\u5909\u66F4\u3057\u307E\u305B\u3093\u3002\u7D50\u8AD6\u3092\u8AAD\u3093\u3067\u304B\u3089\u5B9F\u884C\u3092\u5224\u65AD\u3057\u307E\u3059\u3002"
       }
     };
   }
@@ -17429,12 +17685,12 @@ var init_text_utils = __esm({
 
 // ../shared/src/promise-timeout.ts
 function withHardTimeout(promise, ms, timeoutMessage) {
-  return new Promise((resolve37, reject) => {
+  return new Promise((resolve38, reject) => {
     const timer = setTimeout(() => reject(new Error(timeoutMessage)), ms);
     promise.then(
       (value) => {
         clearTimeout(timer);
-        resolve37(value);
+        resolve38(value);
       },
       (error) => {
         clearTimeout(timer);
@@ -91974,7 +92230,7 @@ var require_posix = __commonJS({
       } else if (isAbsolute13) ret.dir = "/";
       return ret;
     }
-    function resolve37(...pathSegments) {
+    function resolve38(...pathSegments) {
       let resolvedPath = "";
       let resolvedAbsolute = false;
       for (let i = pathSegments.length - 1; i >= -1 && !resolvedAbsolute; i--) {
@@ -92006,10 +92262,10 @@ var require_posix = __commonJS({
       assertPath(to);
       if (from === to) return "";
     }
-    function relative28(from, to) {
+    function relative30(from, to) {
       assertArgs(from, to);
-      from = resolve37(from);
-      to = resolve37(to);
+      from = resolve38(from);
+      to = resolve38(to);
       if (from === to) return "";
       let fromStart = 1;
       const fromEnd = from.length;
@@ -92401,8 +92657,8 @@ var require_posix = __commonJS({
     exports2.normalize = normalize;
     exports2.normalizeGlob = normalizeGlob;
     exports2.parse = parse;
-    exports2.relative = relative28;
-    exports2.resolve = resolve37;
+    exports2.relative = relative30;
+    exports2.resolve = resolve38;
     exports2.toFileUrl = toFileUrl;
     exports2.toNamespacedPath = toNamespacedPath;
   }
@@ -92941,7 +93197,7 @@ var require_windows = __commonJS({
       } else ret.dir = ret.root;
       return ret;
     }
-    function resolve37(...pathSegments) {
+    function resolve38(...pathSegments) {
       let resolvedDevice = "";
       let resolvedTail = "";
       let resolvedAbsolute = false;
@@ -93039,10 +93295,10 @@ var require_windows = __commonJS({
       assertPath(to);
       if (from === to) return "";
     }
-    function relative28(from, to) {
+    function relative30(from, to) {
       assertArgs(from, to);
-      const fromOrig = resolve37(from);
-      const toOrig = resolve37(to);
+      const fromOrig = resolve38(from);
+      const toOrig = resolve38(to);
       if (fromOrig === toOrig) return "";
       from = fromOrig.toLowerCase();
       to = toOrig.toLowerCase();
@@ -93141,7 +93397,7 @@ var require_windows = __commonJS({
     function toNamespacedPath(path83) {
       if (typeof path83 !== "string") return path83;
       if (path83.length === 0) return "";
-      const resolvedPath = resolve37(path83);
+      const resolvedPath = resolve38(path83);
       if (resolvedPath.length >= 3) {
         if (resolvedPath.charCodeAt(0) === CHAR_BACKWARD_SLASH) {
           if (resolvedPath.charCodeAt(1) === CHAR_BACKWARD_SLASH) {
@@ -93474,8 +93730,8 @@ var require_windows = __commonJS({
     exports2.normalize = normalize;
     exports2.normalizeGlob = normalizeGlob;
     exports2.parse = parse;
-    exports2.relative = relative28;
-    exports2.resolve = resolve37;
+    exports2.relative = relative30;
+    exports2.resolve = resolve38;
     exports2.toFileUrl = toFileUrl;
     exports2.toNamespacedPath = toNamespacedPath;
   }
@@ -95456,51 +95712,51 @@ var require_uri_all = __commonJS({
         }
         return uriTokens.join("");
       }
-      function resolveComponents(base2, relative28) {
+      function resolveComponents(base2, relative30) {
         var options2 = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : {};
         var skipNormalization = arguments[3];
         var target = {};
         if (!skipNormalization) {
           base2 = parse(serialize(base2, options2), options2);
-          relative28 = parse(serialize(relative28, options2), options2);
+          relative30 = parse(serialize(relative30, options2), options2);
         }
         options2 = options2 || {};
-        if (!options2.tolerant && relative28.scheme) {
-          target.scheme = relative28.scheme;
-          target.userinfo = relative28.userinfo;
-          target.host = relative28.host;
-          target.port = relative28.port;
-          target.path = removeDotSegments(relative28.path || "");
-          target.query = relative28.query;
+        if (!options2.tolerant && relative30.scheme) {
+          target.scheme = relative30.scheme;
+          target.userinfo = relative30.userinfo;
+          target.host = relative30.host;
+          target.port = relative30.port;
+          target.path = removeDotSegments(relative30.path || "");
+          target.query = relative30.query;
         } else {
-          if (relative28.userinfo !== void 0 || relative28.host !== void 0 || relative28.port !== void 0) {
-            target.userinfo = relative28.userinfo;
-            target.host = relative28.host;
-            target.port = relative28.port;
-            target.path = removeDotSegments(relative28.path || "");
-            target.query = relative28.query;
+          if (relative30.userinfo !== void 0 || relative30.host !== void 0 || relative30.port !== void 0) {
+            target.userinfo = relative30.userinfo;
+            target.host = relative30.host;
+            target.port = relative30.port;
+            target.path = removeDotSegments(relative30.path || "");
+            target.query = relative30.query;
           } else {
-            if (!relative28.path) {
+            if (!relative30.path) {
               target.path = base2.path;
-              if (relative28.query !== void 0) {
-                target.query = relative28.query;
+              if (relative30.query !== void 0) {
+                target.query = relative30.query;
               } else {
                 target.query = base2.query;
               }
             } else {
-              if (relative28.path.charAt(0) === "/") {
-                target.path = removeDotSegments(relative28.path);
+              if (relative30.path.charAt(0) === "/") {
+                target.path = removeDotSegments(relative30.path);
               } else {
                 if ((base2.userinfo !== void 0 || base2.host !== void 0 || base2.port !== void 0) && !base2.path) {
-                  target.path = "/" + relative28.path;
+                  target.path = "/" + relative30.path;
                 } else if (!base2.path) {
-                  target.path = relative28.path;
+                  target.path = relative30.path;
                 } else {
-                  target.path = base2.path.slice(0, base2.path.lastIndexOf("/") + 1) + relative28.path;
+                  target.path = base2.path.slice(0, base2.path.lastIndexOf("/") + 1) + relative30.path;
                 }
                 target.path = removeDotSegments(target.path);
               }
-              target.query = relative28.query;
+              target.query = relative30.query;
             }
             target.userinfo = base2.userinfo;
             target.host = base2.host;
@@ -95508,10 +95764,10 @@ var require_uri_all = __commonJS({
           }
           target.scheme = base2.scheme;
         }
-        target.fragment = relative28.fragment;
+        target.fragment = relative30.fragment;
         return target;
       }
-      function resolve37(baseURI, relativeURI, options2) {
+      function resolve38(baseURI, relativeURI, options2) {
         var schemelessOptions = assign({ scheme: "null" }, options2);
         return serialize(resolveComponents(parse(baseURI, schemelessOptions), parse(relativeURI, schemelessOptions), schemelessOptions, true), schemelessOptions);
       }
@@ -95776,7 +96032,7 @@ var require_uri_all = __commonJS({
       exports3.removeDotSegments = removeDotSegments;
       exports3.serialize = serialize;
       exports3.resolveComponents = resolveComponents;
-      exports3.resolve = resolve37;
+      exports3.resolve = resolve38;
       exports3.normalize = normalize;
       exports3.equal = equal;
       exports3.escapeComponent = escapeComponent;
@@ -96129,18 +96385,18 @@ var require_resolve = __commonJS({
     var util = require_util();
     var SchemaObject = require_schema_obj();
     var traverse = require_json_schema_traverse();
-    module2.exports = resolve37;
-    resolve37.normalizeId = normalizeId;
-    resolve37.fullPath = getFullPath;
-    resolve37.url = resolveUrl;
-    resolve37.ids = resolveIds;
-    resolve37.inlineRef = inlineRef;
-    resolve37.schema = resolveSchema;
-    function resolve37(compile, root, ref) {
+    module2.exports = resolve38;
+    resolve38.normalizeId = normalizeId;
+    resolve38.fullPath = getFullPath;
+    resolve38.url = resolveUrl;
+    resolve38.ids = resolveIds;
+    resolve38.inlineRef = inlineRef;
+    resolve38.schema = resolveSchema;
+    function resolve38(compile, root, ref) {
       var refVal = this._refs[ref];
       if (typeof refVal == "string") {
         if (this._refs[refVal]) refVal = this._refs[refVal];
-        else return resolve37.call(this, compile, root, refVal);
+        else return resolve38.call(this, compile, root, refVal);
       }
       refVal = refVal || this._schemas[ref];
       if (refVal instanceof SchemaObject) {
@@ -96345,7 +96601,7 @@ var require_resolve = __commonJS({
 var require_error_classes = __commonJS({
   "../../node_modules/.pnpm/ajv@6.15.0/node_modules/ajv/lib/compile/error_classes.js"(exports2, module2) {
     "use strict";
-    var resolve37 = require_resolve();
+    var resolve38 = require_resolve();
     module2.exports = {
       Validation: errorSubclass(ValidationError),
       MissingRef: errorSubclass(MissingRefError)
@@ -96360,8 +96616,8 @@ var require_error_classes = __commonJS({
     };
     function MissingRefError(baseId, ref, message) {
       this.message = message || MissingRefError.message(baseId, ref);
-      this.missingRef = resolve37.url(baseId, ref);
-      this.missingSchema = resolve37.normalizeId(resolve37.fullPath(this.missingRef));
+      this.missingRef = resolve38.url(baseId, ref);
+      this.missingSchema = resolve38.normalizeId(resolve38.fullPath(this.missingRef));
     }
     function errorSubclass(Subclass) {
       Subclass.prototype = Object.create(Error.prototype);
@@ -96889,7 +97145,7 @@ var require_validate = __commonJS({
 var require_compile = __commonJS({
   "../../node_modules/.pnpm/ajv@6.15.0/node_modules/ajv/lib/compile/index.js"(exports2, module2) {
     "use strict";
-    var resolve37 = require_resolve();
+    var resolve38 = require_resolve();
     var util = require_util();
     var errorClasses = require_error_classes();
     var stableStringify = require_fast_json_stable_stringify();
@@ -96951,7 +97207,7 @@ var require_compile = __commonJS({
           RULES,
           validate: validateGenerator,
           util,
-          resolve: resolve37,
+          resolve: resolve38,
           resolveRef,
           usePattern,
           useDefault,
@@ -97013,7 +97269,7 @@ var require_compile = __commonJS({
         return validate;
       }
       function resolveRef(baseId2, ref, isRoot) {
-        ref = resolve37.url(baseId2, ref);
+        ref = resolve38.url(baseId2, ref);
         var refIndex = refs[ref];
         var _refVal, refCode;
         if (refIndex !== void 0) {
@@ -97030,11 +97286,11 @@ var require_compile = __commonJS({
           }
         }
         refCode = addLocalRef(ref);
-        var v2 = resolve37.call(self2, localCompile, root, ref);
+        var v2 = resolve38.call(self2, localCompile, root, ref);
         if (v2 === void 0) {
           var localSchema = localRefs && localRefs[ref];
           if (localSchema) {
-            v2 = resolve37.inlineRef(localSchema, opts.inlineRefs) ? localSchema : compile.call(self2, localSchema, root, localRefs, baseId2);
+            v2 = resolve38.inlineRef(localSchema, opts.inlineRefs) ? localSchema : compile.call(self2, localSchema, root, localRefs, baseId2);
           }
         }
         if (v2 === void 0) {
@@ -100651,7 +100907,7 @@ var require_ajv = __commonJS({
   "../../node_modules/.pnpm/ajv@6.15.0/node_modules/ajv/lib/ajv.js"(exports2, module2) {
     "use strict";
     var compileSchema = require_compile();
-    var resolve37 = require_resolve();
+    var resolve38 = require_resolve();
     var Cache = require_cache();
     var SchemaObject = require_schema_obj();
     var stableStringify = require_fast_json_stable_stringify();
@@ -100733,7 +100989,7 @@ var require_ajv = __commonJS({
       var id = this._getId(schema);
       if (id !== void 0 && typeof id != "string")
         throw new Error("schema id must be string");
-      key = resolve37.normalizeId(key || id);
+      key = resolve38.normalizeId(key || id);
       checkUnique(this, key);
       this._schemas[key] = this._addSchema(schema, _skipValidation, _meta, true);
       return this;
@@ -100777,7 +101033,7 @@ var require_ajv = __commonJS({
       }
     }
     function _getSchemaFragment(self2, ref) {
-      var res = resolve37.schema.call(self2, { schema: {} }, ref);
+      var res = resolve38.schema.call(self2, { schema: {} }, ref);
       if (res) {
         var schema = res.schema, root = res.root, baseId = res.baseId;
         var v = compileSchema.call(self2, schema, root, void 0, baseId);
@@ -100793,7 +101049,7 @@ var require_ajv = __commonJS({
       }
     }
     function _getSchemaObj(self2, keyRef) {
-      keyRef = resolve37.normalizeId(keyRef);
+      keyRef = resolve38.normalizeId(keyRef);
       return self2._schemas[keyRef] || self2._refs[keyRef] || self2._fragments[keyRef];
     }
     function removeSchema(schemaKeyRef) {
@@ -100820,7 +101076,7 @@ var require_ajv = __commonJS({
           this._cache.del(cacheKey);
           var id = this._getId(schemaKeyRef);
           if (id) {
-            id = resolve37.normalizeId(id);
+            id = resolve38.normalizeId(id);
             delete this._schemas[id];
             delete this._refs[id];
           }
@@ -100844,13 +101100,13 @@ var require_ajv = __commonJS({
       var cached = this._cache.get(cacheKey);
       if (cached) return cached;
       shouldAddSchema = shouldAddSchema || this._opts.addUsedSchema !== false;
-      var id = resolve37.normalizeId(this._getId(schema));
+      var id = resolve38.normalizeId(this._getId(schema));
       if (id && shouldAddSchema) checkUnique(this, id);
       var willValidate = this._opts.validateSchema !== false && !skipValidation;
       var recursiveMeta;
-      if (willValidate && !(recursiveMeta = id && id == resolve37.normalizeId(schema.$schema)))
+      if (willValidate && !(recursiveMeta = id && id == resolve38.normalizeId(schema.$schema)))
         this.validateSchema(schema, true);
-      var localRefs = resolve37.ids.call(this, schema);
+      var localRefs = resolve38.ids.call(this, schema);
       var schemaObj = new SchemaObject({
         id,
         schema,
@@ -108803,9 +109059,9 @@ var require_dist3 = __commonJS({
       return callbacks.get(key) ?? [];
     }
     async function enqueue(key) {
-      return new Promise((resolve37, reject) => {
+      return new Promise((resolve38, reject) => {
         addCallbackToKey(key, {
-          resolve: resolve37,
+          resolve: resolve38,
           reject
         });
       });
@@ -109050,7 +109306,7 @@ var require_dist3 = __commonJS({
     function runIfFn(valueOrFunction, ...arguments_) {
       return typeof valueOrFunction === "function" ? valueOrFunction(...arguments_) : valueOrFunction;
     }
-    var sleep = async (ms) => new Promise((resolve37) => setTimeout(resolve37, ms));
+    var sleep = async (ms) => new Promise((resolve38) => setTimeout(resolve38, ms));
     var nodeCacheStatsEventMap = {
       set: (stats, key) => {
         stats.increment("sets");
@@ -114656,18 +114912,18 @@ var require_p_limit = __commonJS({
           queue.dequeue()();
         }
       };
-      const run = async (fn, resolve37, ...args) => {
+      const run = async (fn, resolve38, ...args) => {
         activeCount++;
         const result = (async () => fn(...args))();
-        resolve37(result);
+        resolve38(result);
         try {
           await result;
         } catch {
         }
         next();
       };
-      const enqueue = (fn, resolve37, ...args) => {
-        queue.enqueue(run.bind(null, fn, resolve37, ...args));
+      const enqueue = (fn, resolve38, ...args) => {
+        queue.enqueue(run.bind(null, fn, resolve38, ...args));
         (async () => {
           await Promise.resolve();
           if (activeCount < concurrency && queue.size > 0) {
@@ -114675,8 +114931,8 @@ var require_p_limit = __commonJS({
           }
         })();
       };
-      const generator = (fn, ...args) => new Promise((resolve37) => {
-        enqueue(fn, resolve37, ...args);
+      const generator = (fn, ...args) => new Promise((resolve38) => {
+        enqueue(fn, resolve38, ...args);
       });
       Object.defineProperties(generator, {
         activeCount: {
@@ -120189,15 +120445,15 @@ function createPromise() {
   if (Promise.withResolvers) {
     return Promise.withResolvers();
   }
-  let resolve37, reject;
+  let resolve38, reject;
   const promise = new Promise((res, rej) => {
-    resolve37 = res;
+    resolve38 = res;
     reject = rej;
   });
-  if (resolve37 === void 0 || reject === void 0) {
+  if (resolve38 === void 0 || reject === void 0) {
     throw new Error("Promise executor did not initialize resolve or reject.");
   }
-  return { promise, resolve: resolve37, reject };
+  return { promise, resolve: resolve38, reject };
 }
 var MAX_TASK_TIMEOUT, MAX_TASK_DELAY, MAX_CONCURRENCY, RetryTask, Retrier;
 var init_retrier = __esm({
@@ -120254,12 +120510,12 @@ var init_retrier = __esm({
        * @param {Function} reject The reject function for the promise.
        * @param {AbortSignal|undefined} signal The AbortSignal to monitor for cancellation.
        */
-      constructor(fn, error, resolve37, reject, signal) {
+      constructor(fn, error, resolve38, reject, signal) {
         this.fn = fn;
         this.error = error;
         this.timestamp = Date.now();
         this.lastAttempt = Date.now();
-        this.resolve = resolve37;
+        this.resolve = resolve38;
         this.reject = reject;
         this.signal = signal;
       }
@@ -120362,7 +120618,7 @@ var init_retrier = __esm({
        * @returns {Promise<any>} A promise that resolves when the function is
        * called successfully.
        */
-      #call(fn, { signal, promise, resolve: resolve37, reject }) {
+      #call(fn, { signal, promise, resolve: resolve38, reject }) {
         let result;
         try {
           result = fn();
@@ -120382,13 +120638,13 @@ var init_retrier = __esm({
         });
         Promise.resolve(result).then((value) => {
           debug("Function called successfully without retry.");
-          resolve37(value);
+          resolve38(value);
         }).catch((error) => {
           if (!this.#check(error)) {
             reject(error);
             return;
           }
-          const task = new RetryTask(fn, error, resolve37, reject, signal);
+          const task = new RetryTask(fn, error, resolve38, reject, signal);
           debug(`Function failed, queuing for retry with task ${task.id}.`);
           this.#retrying.push(task);
           signal?.addEventListener("abort", () => {
@@ -120410,8 +120666,8 @@ var init_retrier = __esm({
        */
       retry(fn, { signal } = {}) {
         signal?.throwIfAborted();
-        const { promise, resolve: resolve37, reject } = createPromise();
-        this.#pending.push(() => this.#call(fn, { signal, promise, resolve: resolve37, reject }));
+        const { promise, resolve: resolve38, reject } = createPromise();
+        this.#pending.push(() => this.#call(fn, { signal, promise, resolve: resolve38, reject }));
         this.#processPending();
         return promise;
       }
@@ -121663,15 +121919,15 @@ var require_retrier = __commonJS({
       if (Promise.withResolvers) {
         return Promise.withResolvers();
       }
-      let resolve37, reject;
+      let resolve38, reject;
       const promise = new Promise((res, rej) => {
-        resolve37 = res;
+        resolve38 = res;
         reject = rej;
       });
-      if (resolve37 === void 0 || reject === void 0) {
+      if (resolve38 === void 0 || reject === void 0) {
         throw new Error("Promise executor did not initialize resolve or reject.");
       }
-      return { promise, resolve: resolve37, reject };
+      return { promise, resolve: resolve38, reject };
     }
     var RetryTask2 = class {
       /**
@@ -121722,12 +121978,12 @@ var require_retrier = __commonJS({
        * @param {Function} reject The reject function for the promise.
        * @param {AbortSignal|undefined} signal The AbortSignal to monitor for cancellation.
        */
-      constructor(fn, error, resolve37, reject, signal) {
+      constructor(fn, error, resolve38, reject, signal) {
         this.fn = fn;
         this.error = error;
         this.timestamp = Date.now();
         this.lastAttempt = Date.now();
-        this.resolve = resolve37;
+        this.resolve = resolve38;
         this.reject = reject;
         this.signal = signal;
       }
@@ -121830,7 +122086,7 @@ var require_retrier = __commonJS({
        * @returns {Promise<any>} A promise that resolves when the function is
        * called successfully.
        */
-      #call(fn, { signal, promise, resolve: resolve37, reject }) {
+      #call(fn, { signal, promise, resolve: resolve38, reject }) {
         let result;
         try {
           result = fn();
@@ -121850,13 +122106,13 @@ var require_retrier = __commonJS({
         });
         Promise.resolve(result).then((value) => {
           debug2("Function called successfully without retry.");
-          resolve37(value);
+          resolve38(value);
         }).catch((error) => {
           if (!this.#check(error)) {
             reject(error);
             return;
           }
-          const task = new RetryTask2(fn, error, resolve37, reject, signal);
+          const task = new RetryTask2(fn, error, resolve38, reject, signal);
           debug2(`Function failed, queuing for retry with task ${task.id}.`);
           this.#retrying.push(task);
           signal?.addEventListener("abort", () => {
@@ -121878,8 +122134,8 @@ var require_retrier = __commonJS({
        */
       retry(fn, { signal } = {}) {
         signal?.throwIfAborted();
-        const { promise, resolve: resolve37, reject } = createPromise2();
-        this.#pending.push(() => this.#call(fn, { signal, promise, resolve: resolve37, reject }));
+        const { promise, resolve: resolve38, reject } = createPromise2();
+        this.#pending.push(() => this.#call(fn, { signal, promise, resolve: resolve38, reject }));
         this.#processPending();
         return promise;
       }
@@ -121971,10 +122227,10 @@ var require_relative_module_resolver = __commonJS({
     "use strict";
     var Module = require("node:module");
     var createRequire5 = Module.createRequire;
-    function resolve37(moduleName, relativeToPath) {
+    function resolve38(moduleName, relativeToPath) {
       return createRequire5(relativeToPath).resolve(moduleName);
     }
-    exports2.resolve = resolve37;
+    exports2.resolve = resolve38;
   }
 });
 
@@ -122020,7 +122276,7 @@ var require_eslint = __commonJS({
       getNamespaceFromTerm,
       normalizePackageName: normalizePackageName2
     } = require_naming();
-    var { resolve: resolve37 } = require_relative_module_resolver();
+    var { resolve: resolve38 } = require_relative_module_resolver();
     var hrtimeBigint = process.hrtime.bigint;
     var debug2 = createDebug("eslint:eslint");
     var privateMembers = /* @__PURE__ */ new WeakMap();
@@ -122773,7 +123029,7 @@ var require_eslint = __commonJS({
               normalizedFormatName,
               "eslint-formatter"
             );
-            formatterPath = resolve37(npmFormat, getPlaceholderPath(cwd));
+            formatterPath = resolve38(npmFormat, getPlaceholderPath(cwd));
           } catch {
             formatterPath = path83.resolve(
               __dirname,
@@ -122934,7 +123190,7 @@ var require_rule_tester = __commonJS({
   "../../node_modules/.pnpm/eslint@10.13.0_jiti@2.7.0_supports-color@7.2.0/node_modules/eslint/lib/rule-tester/rule-tester.js"(exports2, module2) {
     "use strict";
     var assert = require("node:assert");
-    var { existsSync: existsSync42, readFileSync: readFileSync31 } = require("node:fs");
+    var { existsSync: existsSync42, readFileSync: readFileSync32 } = require("node:fs");
     var util = require("node:util");
     var path83 = require("node:path");
     var equal = require_fast_deep_equal();
@@ -123300,7 +123556,7 @@ var require_rule_tester = __commonJS({
       }
       checkDuplicateTestCase(item, seenTestCases);
     }
-    function getInvocationLocation(relative28 = getInvocationLocation) {
+    function getInvocationLocation(relative30 = getInvocationLocation) {
       const dummyObject = {};
       let location;
       const { prepareStackTrace } = Error;
@@ -123311,7 +123567,7 @@ var require_rule_tester = __commonJS({
           sourceColumn: callSite.getColumnNumber() ?? 1
         };
       };
-      Error.captureStackTrace(dummyObject, relative28);
+      Error.captureStackTrace(dummyObject, relative30);
       void dummyObject.stack;
       Error.prepareStackTrace = prepareStackTrace;
       return location;
@@ -123326,7 +123582,7 @@ var require_rule_tester = __commonJS({
             root: `${sourceFile}:${sourceLine}:${sourceColumn}`
           };
           if (existsSync42(sourceFile)) {
-            let content = readFileSync31(sourceFile, "utf8").split("\n").slice(sourceLine - 1);
+            let content = readFileSync32(sourceFile, "utf8").split("\n").slice(sourceLine - 1);
             content[0] = content[0].slice(Math.max(0, sourceColumn - 1));
             content = content.map(
               (l) => l.trim().replace(/\s*\/\/.*$(?<!,)/u, "")
@@ -126427,7 +126683,7 @@ var require_files = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.ROOT_PATH = void 0;
     exports2.stripBOM = stripBOM;
-    exports2.normalizePath = normalizePath2;
+    exports2.normalizePath = normalizePath3;
     exports2.normalizeToAbsolutePath = normalizeToAbsolutePath;
     exports2.isRoot = isRoot;
     exports2.assertNestedPath = assertNestedPath;
@@ -126448,7 +126704,7 @@ var require_files = __commonJS({
       }
       return str;
     }
-    function normalizePath2(filePath) {
+    function normalizePath3(filePath) {
       if (isWindows && isAbsolutePath(filePath)) {
         filePath = (0, win32_1.resolve)(filePath);
       }
@@ -126847,7 +127103,7 @@ var require_util2 = __commonJS({
     exports2.isAbsolute = function(aPath) {
       return aPath.charAt(0) === "/" || urlRegexp.test(aPath);
     };
-    function relative28(aRoot, aPath) {
+    function relative30(aRoot, aPath) {
       if (aRoot === "") {
         aRoot = ".";
       }
@@ -126866,7 +127122,7 @@ var require_util2 = __commonJS({
       }
       return Array(level + 1).join("../") + aPath.substr(aRoot.length + 1);
     }
-    exports2.relative = relative28;
+    exports2.relative = relative30;
     var supportsNullProto = (function() {
       var obj = /* @__PURE__ */ Object.create(null);
       return !("__proto__" in obj);
@@ -130787,7 +131043,7 @@ var require_typescript = __commonJS({
         nodeStartsNewLexicalEnvironment: () => nodeStartsNewLexicalEnvironment,
         noop: () => noop2,
         noopFileWatcher: () => noopFileWatcher,
-        normalizePath: () => normalizePath2,
+        normalizePath: () => normalizePath3,
         normalizeSlashes: () => normalizeSlashes,
         normalizeSpans: () => normalizeSpans,
         not: () => not,
@@ -136997,7 +137253,7 @@ ${lanes.join("\n")}
         function updateChildWatches(parentDir, parentDirPath, options2) {
           const parentWatcher = cache.get(parentDirPath);
           if (!parentWatcher) return false;
-          const target = normalizePath2(realpath(parentDir));
+          const target = normalizePath3(realpath(parentDir));
           let hasChanges;
           let newChildWatches;
           if (filePathComparer(target, parentDir) === 0) {
@@ -137008,7 +137264,7 @@ ${lanes.join("\n")}
                 /* Directory */
               ) ? mapDefined(getAccessibleSortedChildDirectories(parentDir), (child) => {
                 const childFullName = getNormalizedAbsolutePath(child, parentDir);
-                return !isIgnoredPath2(childFullName, options2) && filePathComparer(childFullName, normalizePath2(realpath(childFullName))) === 0 ? childFullName : void 0;
+                return !isIgnoredPath2(childFullName, options2) && filePathComparer(childFullName, normalizePath3(realpath(childFullName))) === 0 ? childFullName : void 0;
               }) : emptyArray,
               parentWatcher.childWatches,
               (child, childWatcher) => filePathComparer(child, childWatcher.dirName),
@@ -137074,7 +137330,7 @@ ${lanes.join("\n")}
       function createFsWatchCallbackForDirectoryWatcherCallback(directoryName, callback, options2, useCaseSensitiveFileNames2, getCurrentDirectory) {
         return (eventName, relativeFileName) => {
           if (eventName === "rename") {
-            const fileName = !relativeFileName ? directoryName : normalizePath2(combinePaths(directoryName, relativeFileName));
+            const fileName = !relativeFileName ? directoryName : normalizePath3(combinePaths(directoryName, relativeFileName));
             if (!relativeFileName || !isIgnoredByWatchOptions(fileName, options2, useCaseSensitiveFileNames2, getCurrentDirectory)) {
               callback(fileName);
             }
@@ -138060,7 +138316,7 @@ ${lanes.join("\n")}
         return path83;
       }
       function resolvePath(path83, ...paths) {
-        return normalizePath2(some(paths) ? combinePaths(path83, ...paths) : normalizeSlashes(path83));
+        return normalizePath3(some(paths) ? combinePaths(path83, ...paths) : normalizeSlashes(path83));
       }
       function getNormalizedPathComponents(path83, currentDirectory) {
         return reducePathComponents(getPathComponents(path83, currentDirectory));
@@ -138140,7 +138396,7 @@ ${lanes.join("\n")}
         }
         return normalized ?? (length2 > rootLength ? removeTrailingDirectorySeparator(path83) : path83);
       }
-      function normalizePath2(path83) {
+      function normalizePath3(path83) {
         path83 = normalizeSlashes(path83);
         let normalized = simpleNormalizePath(path83);
         if (normalized !== void 0) {
@@ -138173,7 +138429,7 @@ ${lanes.join("\n")}
         return getPathWithoutRoot(getNormalizedPathComponents(fileName, currentDirectory));
       }
       function toPath(fileName, basePath, getCanonicalFileName) {
-        const nonCanonicalizedPath = isRootedDiskPath(fileName) ? normalizePath2(fileName) : getNormalizedAbsolutePath(fileName, basePath);
+        const nonCanonicalizedPath = isRootedDiskPath(fileName) ? normalizePath3(fileName) : getNormalizedAbsolutePath(fileName, basePath);
         return getCanonicalFileName(nonCanonicalizedPath);
       }
       function removeTrailingDirectorySeparator(path83) {
@@ -138286,11 +138542,11 @@ ${lanes.join("\n")}
           return toComponents;
         }
         const components = toComponents.slice(start);
-        const relative28 = [];
+        const relative30 = [];
         for (; start < fromComponents.length; start++) {
-          relative28.push("..");
+          relative30.push("..");
         }
-        return ["", ...relative28, ...components];
+        return ["", ...relative30, ...components];
       }
       function getRelativePathFromDirectory(fromDirectory, to, getCanonicalFileNameOrIgnoreCase) {
         Debug.assert(getRootLength(fromDirectory) > 0 === getRootLength(to) > 0, "Paths must either both be absolute or both be relative");
@@ -144195,7 +144451,7 @@ ${lanes.join("\n")}
         }
         setUILocale(locale);
         function trySetLanguageAndTerritory(language2, territory2, errors2) {
-          const compilerFilePath = normalizePath2(sys22.getExecutingFilePath());
+          const compilerFilePath = normalizePath3(sys22.getExecutingFilePath());
           const containingDirectoryPath = getDirectoryPath(compilerFilePath);
           let filePath = combinePaths(containingDirectoryPath, language2);
           if (territory2) {
@@ -149826,7 +150082,7 @@ ${lanes.join("\n")}
         try {
           writeFile22(path83, data, writeByteOrderMark);
         } catch {
-          ensureDirectoriesExist(getDirectoryPath(normalizePath2(path83)), createDirectory, directoryExists);
+          ensureDirectoriesExist(getDirectoryPath(normalizePath3(path83)), createDirectory, directoryExists);
           writeFile22(path83, data, writeByteOrderMark);
         }
       }
@@ -151878,8 +152134,8 @@ ${lanes.join("\n")}
         return match === "*" ? singleAsteriskRegexFragment : match === "?" ? "[^/]" : "\\" + match;
       }
       function getFileMatcherPatterns(path83, excludes, includes, useCaseSensitiveFileNames2, currentDirectory) {
-        path83 = normalizePath2(path83);
-        currentDirectory = normalizePath2(currentDirectory);
+        path83 = normalizePath3(path83);
+        currentDirectory = normalizePath3(currentDirectory);
         const absolutePath = combinePaths(currentDirectory, path83);
         return {
           includeFilePatterns: map(getRegularExpressionsForWildcards(includes, absolutePath, "files"), (pattern) => `^${pattern}$`),
@@ -151893,8 +152149,8 @@ ${lanes.join("\n")}
         return new RegExp(pattern, useCaseSensitiveFileNames2 ? "" : "i");
       }
       function matchFiles(path83, extensions, excludes, includes, useCaseSensitiveFileNames2, currentDirectory, depth, getFileSystemEntries, realpath) {
-        path83 = normalizePath2(path83);
-        currentDirectory = normalizePath2(currentDirectory);
+        path83 = normalizePath3(path83);
+        currentDirectory = normalizePath3(currentDirectory);
         const patterns = getFileMatcherPatterns(path83, excludes, includes, useCaseSensitiveFileNames2, currentDirectory);
         const includeFileRegexes = patterns.includeFilePatterns && patterns.includeFilePatterns.map((pattern) => getRegexFromPattern(pattern, useCaseSensitiveFileNames2));
         const includeDirectoryRegex = patterns.includeDirectoryPattern && getRegexFromPattern(patterns.includeDirectoryPattern, useCaseSensitiveFileNames2);
@@ -151945,7 +152201,7 @@ ${lanes.join("\n")}
         if (includes) {
           const includeBasePaths = [];
           for (const include of includes) {
-            const absolute = isRootedDiskPath(include) ? include : normalizePath2(combinePaths(path83, include));
+            const absolute = isRootedDiskPath(include) ? include : normalizePath3(combinePaths(path83, include));
             includeBasePaths.push(getIncludeBasePath(absolute));
           }
           includeBasePaths.sort(getStringComparer(!useCaseSensitiveFileNames2));
@@ -164317,7 +164573,7 @@ ${lanes.join("\n")}
           IdentifierConstructor2 = objectAllocator.getIdentifierConstructor();
           PrivateIdentifierConstructor2 = objectAllocator.getPrivateIdentifierConstructor();
           SourceFileConstructor2 = objectAllocator.getSourceFileConstructor();
-          fileName = normalizePath2(_fileName);
+          fileName = normalizePath3(_fileName);
           sourceText = _sourceText;
           languageVersion = _languageVersion;
           syntaxCursor = _syntaxCursor;
@@ -175207,7 +175463,7 @@ ${lanes.join("\n")}
           basePath
         );
         options2.configFilePath = configFileName && normalizeSlashes(configFileName);
-        const basePathForFileNames = normalizePath2(configFileName ? directoryOfCombinedPath(configFileName, basePath) : basePath);
+        const basePathForFileNames = normalizePath3(configFileName ? directoryOfCombinedPath(configFileName, basePath) : basePath);
         const configFileSpecs = getConfigFileSpecs();
         if (sourceFile) sourceFile.configFileSpecs = configFileSpecs;
         setConfigFileInOptions(options2, sourceFile);
@@ -175811,7 +176067,7 @@ ${lanes.join("\n")}
       var invalidTrailingRecursionPattern = /(?:^|\/)\*\*\/?$/;
       var wildcardDirectoryPattern = /^[^*?]*(?=\/[^/]*[*?])/;
       function getFileNamesFromConfigSpecs(configFileSpecs, basePath, options2, host, extraFileExtensions = emptyArray) {
-        basePath = normalizePath2(basePath);
+        basePath = normalizePath3(basePath);
         const keyMapper = createGetCanonicalFileName(host.useCaseSensitiveFileNames);
         const literalFileMap = /* @__PURE__ */ new Map();
         const wildcardFileMap = /* @__PURE__ */ new Map();
@@ -175875,7 +176131,7 @@ ${lanes.join("\n")}
       function isExcludedFile(pathToCheck, spec, basePath, useCaseSensitiveFileNames2, currentDirectory) {
         const { validatedFilesSpec, validatedIncludeSpecs, validatedExcludeSpecs } = spec;
         if (!length(validatedIncludeSpecs) || !length(validatedExcludeSpecs)) return false;
-        basePath = normalizePath2(basePath);
+        basePath = normalizePath3(basePath);
         const keyMapper = createGetCanonicalFileName(useCaseSensitiveFileNames2);
         if (validatedFilesSpec) {
           for (const fileName of validatedFilesSpec) {
@@ -175901,7 +176157,7 @@ ${lanes.join("\n")}
         );
       }
       function matchesExcludeWorker(pathToCheck, excludeSpecs, useCaseSensitiveFileNames2, currentDirectory, basePath) {
-        const excludePattern = getRegularExpressionForWildcard(excludeSpecs, combinePaths(normalizePath2(currentDirectory), basePath), "exclude");
+        const excludePattern = getRegularExpressionForWildcard(excludeSpecs, combinePaths(normalizePath3(currentDirectory), basePath), "exclude");
         const excludeRegex = excludePattern && getRegexFromPattern(excludePattern, useCaseSensitiveFileNames2);
         if (!excludeRegex) return false;
         if (excludeRegex.test(pathToCheck)) return true;
@@ -175937,7 +176193,7 @@ ${lanes.join("\n")}
         if (include !== void 0) {
           const recursiveKeys = [];
           for (const file of include) {
-            const spec = normalizePath2(combinePaths(basePath, file));
+            const spec = normalizePath3(combinePaths(basePath, file));
             if (excludeRegex && excludeRegex.test(spec)) {
               continue;
             }
@@ -176227,7 +176483,7 @@ ${lanes.join("\n")}
           }
           return;
         }
-        const path83 = normalizePath2(combinePaths(baseDirectory, fileName));
+        const path83 = normalizePath3(combinePaths(baseDirectory, fileName));
         if (state2.traceEnabled) {
           trace(state2.host, Diagnostics.package_json_has_0_field_1_that_references_2, fieldName, fileName, path83);
         }
@@ -176306,7 +176562,7 @@ ${lanes.join("\n")}
       }
       function getDefaultTypeRoots(currentDirectory) {
         let typeRoots;
-        forEachAncestorDirectory(normalizePath2(currentDirectory), (directory) => {
+        forEachAncestorDirectory(normalizePath3(currentDirectory), (directory) => {
           const atTypes = combinePaths(directory, nodeModulesAtTypes);
           (typeRoots ?? (typeRoots = [])).push(atTypes);
         });
@@ -176590,7 +176846,7 @@ ${lanes.join("\n")}
             for (const root of typeRoots) {
               if (host.directoryExists(root)) {
                 for (const typeDirectivePath of host.getDirectories(root)) {
-                  const normalized = normalizePath2(typeDirectivePath);
+                  const normalized = normalizePath3(typeDirectivePath);
                   const packageJsonPath = combinePaths(root, normalized, "package.json");
                   const isNotNeededPackage = host.fileExists(packageJsonPath) && readJson(packageJsonPath, host).typings === null;
                   if (!isNotNeededPackage) {
@@ -177052,11 +177308,11 @@ ${lanes.join("\n")}
         if (state2.traceEnabled) {
           trace(state2.host, Diagnostics.rootDirs_option_is_set_using_it_to_resolve_relative_module_name_0, moduleName);
         }
-        const candidate = normalizePath2(combinePaths(containingDirectory, moduleName));
+        const candidate = normalizePath3(combinePaths(containingDirectory, moduleName));
         let matchedRootDir;
         let matchedNormalizedPrefix;
         for (const rootDir of state2.compilerOptions.rootDirs) {
-          let normalizedRoot = normalizePath2(rootDir);
+          let normalizedRoot = normalizePath3(rootDir);
           if (!endsWith(normalizedRoot, directorySeparator)) {
             normalizedRoot += directorySeparator;
           }
@@ -177088,7 +177344,7 @@ ${lanes.join("\n")}
             if (rootDir === matchedRootDir) {
               continue;
             }
-            const candidate2 = combinePaths(normalizePath2(rootDir), suffix);
+            const candidate2 = combinePaths(normalizePath3(rootDir), suffix);
             if (state2.traceEnabled) {
               trace(state2.host, Diagnostics.Loading_0_from_the_root_dir_1_candidate_location_2, suffix, rootDir, candidate2);
             }
@@ -177112,7 +177368,7 @@ ${lanes.join("\n")}
         if (state2.traceEnabled) {
           trace(state2.host, Diagnostics.baseUrl_option_is_set_to_0_using_this_value_to_resolve_non_relative_module_name_1, baseUrl, moduleName);
         }
-        const candidate = normalizePath2(combinePaths(baseUrl, moduleName));
+        const candidate = normalizePath3(combinePaths(baseUrl, moduleName));
         if (state2.traceEnabled) {
           trace(state2.host, Diagnostics.Resolving_module_name_0_relative_to_base_url_1_2, moduleName, baseUrl, candidate);
         }
@@ -177399,14 +177655,14 @@ ${lanes.join("\n")}
         const combined = combinePaths(containingDirectory, moduleName);
         const parts = getPathComponents(combined);
         const lastPart = lastOrUndefined(parts);
-        const path83 = lastPart === "." || lastPart === ".." ? ensureTrailingDirectorySeparator(normalizePath2(combined)) : normalizePath2(combined);
+        const path83 = lastPart === "." || lastPart === ".." ? ensureTrailingDirectorySeparator(normalizePath3(combined)) : normalizePath3(combined);
         return { path: path83, parts };
       }
       function realPath(path83, host, traceEnabled) {
         if (!host.realpath) {
           return path83;
         }
-        const real = normalizePath2(host.realpath(path83));
+        const real = normalizePath3(host.realpath(path83));
         if (traceEnabled) {
           trace(host, Diagnostics.Resolving_real_path_for_0_result_1, path83, real);
         }
@@ -177457,7 +177713,7 @@ ${lanes.join("\n")}
         return path83.includes(nodeModulesPathPart);
       }
       function parseNodeModuleFromPath(resolved, isFolder) {
-        const path83 = normalizePath2(resolved);
+        const path83 = normalizePath3(resolved);
         const idx = path83.lastIndexOf(nodeModulesPathPart);
         if (idx === -1) {
           return void 0;
@@ -178500,7 +178756,7 @@ ${lanes.join("\n")}
       }
       function loadModuleFromSpecificNodeModulesDirectory(extensions, moduleName, nodeModulesDirectory, nodeModulesDirectoryExists, state2, cache, redirectedReference) {
         var _a, _b;
-        const candidate = normalizePath2(combinePaths(nodeModulesDirectory, moduleName));
+        const candidate = normalizePath3(combinePaths(nodeModulesDirectory, moduleName));
         const { packageName, rest } = parsePackageName(moduleName);
         const packageDirectory = combinePaths(nodeModulesDirectory, packageName);
         let rootPackageInfo;
@@ -178565,7 +178821,7 @@ ${lanes.join("\n")}
           }
           const resolved = forEach(paths[matchedPatternText], (subst) => {
             const path83 = matchedStar ? replaceFirstStar(subst, matchedStar) : subst;
-            const candidate = normalizePath2(combinePaths(baseDirectory, path83));
+            const candidate = normalizePath3(combinePaths(baseDirectory, path83));
             if (state2.traceEnabled) {
               trace(state2.host, Diagnostics.Trying_substitution_0_candidate_module_location_Colon_1, subst, path83);
             }
@@ -178686,7 +178942,7 @@ ${lanes.join("\n")}
                 if (resolutionFromCache) {
                   return resolutionFromCache;
                 }
-                const searchName = normalizePath2(combinePaths(directory, moduleName));
+                const searchName = normalizePath3(combinePaths(directory, moduleName));
                 return toSearchResult(loadModuleFromFileNoPackageId(
                   extensions,
                   searchName,
@@ -178703,7 +178959,7 @@ ${lanes.join("\n")}
               return resolved3;
             }
           } else {
-            const candidate = normalizePath2(combinePaths(containingDirectory, moduleName));
+            const candidate = normalizePath3(combinePaths(containingDirectory, moduleName));
             return toSearchResult(loadModuleFromFileNoPackageId(
               extensions,
               candidate,
@@ -182769,9 +183025,9 @@ ${lanes.join("\n")}
               if (!startsWithDirectory(target, realPathDirectory, getCanonicalFileName)) {
                 return;
               }
-              const relative28 = getRelativePathFromDirectory(realPathDirectory, target, getCanonicalFileName);
+              const relative30 = getRelativePathFromDirectory(realPathDirectory, target, getCanonicalFileName);
               for (const symlinkDirectory of symlinkDirectories) {
-                const option = resolvePath(symlinkDirectory, relative28);
+                const option = resolvePath(symlinkDirectory, relative30);
                 const result2 = cb(option, target === referenceRedirect);
                 shouldFilterIgnoredPaths = true;
                 if (result2) return result2;
@@ -182910,7 +183166,7 @@ ${lanes.join("\n")}
       function tryGetModuleNameFromPaths(relativeToBaseUrl, paths, allowedEndings, baseDirectory, getCanonicalFileName, host, compilerOptions) {
         for (const key in paths) {
           for (const patternText2 of paths[key]) {
-            const normalized = normalizePath2(patternText2);
+            const normalized = normalizePath3(patternText2);
             const pattern = getRelativePathIfInSameVolume(normalized, baseDirectory, getCanonicalFileName) ?? normalized;
             const indexOfStar = pattern.indexOf("*");
             const candidates = allowedEndings.map((ending) => ({
@@ -252608,7 +252864,7 @@ ${lanes.join("\n")}
           }
         }
         function createImportCallExpressionAMD(arg, containsLexicalThis) {
-          const resolve37 = factory2.createUniqueName("resolve");
+          const resolve38 = factory2.createUniqueName("resolve");
           const reject = factory2.createUniqueName("reject");
           const parameters = [
             factory2.createParameterDeclaration(
@@ -252617,7 +252873,7 @@ ${lanes.join("\n")}
               /*dotDotDotToken*/
               void 0,
               /*name*/
-              resolve37
+              resolve38
             ),
             factory2.createParameterDeclaration(
               /*modifiers*/
@@ -252634,7 +252890,7 @@ ${lanes.join("\n")}
                 factory2.createIdentifier("require"),
                 /*typeArguments*/
                 void 0,
-                [factory2.createArrayLiteralExpression([arg || factory2.createOmittedExpression()]), resolve37, reject]
+                [factory2.createArrayLiteralExpression([arg || factory2.createOmittedExpression()]), resolve38, reject]
               )
             )
           ]);
@@ -258470,7 +258726,7 @@ ${lanes.join("\n")}
         return getOutputs();
       }
       function getOutputFileNames(commandLine, inputFileName, ignoreCase) {
-        inputFileName = normalizePath2(inputFileName);
+        inputFileName = normalizePath3(inputFileName);
         Debug.assert(contains(commandLine.fileNames, inputFileName), `Expected fileName to be present in command line`);
         const { addOutput, getOutputs } = createAddOutput();
         if (commandLine.options.outFile) {
@@ -258808,7 +259064,7 @@ ${lanes.join("\n")}
             }
             return sourceMapDir;
           }
-          return getDirectoryPath(normalizePath2(filePath));
+          return getDirectoryPath(normalizePath3(filePath));
         }
         function getSourceMappingURL(mapOptions, sourceMapGenerator, filePath, sourceMapFilePath, sourceFile) {
           if (mapOptions.inlineSourceMap) {
@@ -258826,7 +259082,7 @@ ${lanes.join("\n")}
               sourceMapDir = combinePaths(host.getCommonSourceDirectory(), sourceMapDir);
               return encodeURI(
                 getRelativePathToDirectoryOrUrl(
-                  getDirectoryPath(normalizePath2(filePath)),
+                  getDirectoryPath(normalizePath3(filePath)),
                   // get the relative sourceMapDir path based on jsFilePath
                   combinePaths(sourceMapDir, sourceMapFile),
                   // this is where user expects to see sourceMap
@@ -263649,7 +263905,7 @@ ${lanes.join("\n")}
           return entries;
         }
         function getBaseNameOfFileName(fileName) {
-          return getBaseFileName(normalizePath2(fileName));
+          return getBaseFileName(normalizePath3(fileName));
         }
         function createCachedFileSystemEntries(rootDir, rootDirPath) {
           var _a;
@@ -264133,7 +264389,7 @@ ${lanes.join("\n")}
       function resolveTripleslashReference(moduleName, containingFile) {
         const basePath = getDirectoryPath(containingFile);
         const referencedFileName = isRootedDiskPath(moduleName) ? moduleName : combinePaths(basePath, moduleName);
-        return normalizePath2(referencedFileName);
+        return normalizePath3(referencedFileName);
       }
       function computeCommonSourceDirectoryOfFilenames(fileNames, currentDirectory, getCanonicalFileName) {
         let commonPathComponents;
@@ -264221,7 +264477,7 @@ ${lanes.join("\n")}
           return false;
         }
         function getDefaultLibLocation() {
-          return getDirectoryPath(normalizePath2(system.getExecutingFilePath()));
+          return getDirectoryPath(normalizePath3(system.getExecutingFilePath()));
         }
         const newLine = getNewLineCharacter(options2);
         const realpath = system.realpath && ((path83) => system.realpath(path83));
@@ -266391,7 +266647,7 @@ ${lanes.join("\n")}
         }
         function processRootFile(fileName, isDefaultLib, ignoreNoDefaultLib, reason) {
           processSourceFile(
-            normalizePath2(fileName),
+            normalizePath3(fileName),
             isDefaultLib,
             ignoreNoDefaultLib,
             /*packageId*/
@@ -267879,7 +268135,7 @@ ${lanes.join("\n")}
           const symlinkCache = host.getSymlinkCache();
           const directoryPath = ensureTrailingDirectorySeparator(host.toPath(directory));
           if ((_a = symlinkCache.getSymlinkedDirectories()) == null ? void 0 : _a.has(directoryPath)) return;
-          const real = normalizePath2(originalRealpath.call(host.compilerHost, directory));
+          const real = normalizePath3(originalRealpath.call(host.compilerHost, directory));
           let realPath2;
           if (real === directory || (realPath2 = ensureTrailingDirectorySeparator(host.toPath(real))) === directoryPath) {
             symlinkCache.setSymlinkedDirectory(directoryPath, false);
@@ -270340,7 +270596,7 @@ ${lanes.join("\n")}
       }
       function getDirectoryToWatchFailedLookupLocation(failedLookupLocation, failedLookupLocationPath, rootDir, rootPath, rootPathComponents, isRootWatchable, getCurrentDirectory, preferNonRecursiveWatch) {
         const failedLookupPathComponents = getPathComponents(failedLookupLocationPath);
-        failedLookupLocation = isRootedDiskPath(failedLookupLocation) ? normalizePath2(failedLookupLocation) : getNormalizedAbsolutePath(failedLookupLocation, getCurrentDirectory());
+        failedLookupLocation = isRootedDiskPath(failedLookupLocation) ? normalizePath3(failedLookupLocation) : getNormalizedAbsolutePath(failedLookupLocation, getCurrentDirectory());
         const failedLookupComponents = getPathComponents(failedLookupLocation);
         const perceivedOsRootLength = perceivedOsRootLengthForWatching(failedLookupPathComponents, failedLookupPathComponents.length);
         if (failedLookupPathComponents.length <= perceivedOsRootLength + 1) return void 0;
@@ -270424,7 +270680,7 @@ ${lanes.join("\n")}
         if (isRootWatchable && isInDirectoryPath(rootPathComponents, typeRootPathComponents)) {
           return rootPath;
         }
-        typeRoot = isRootedDiskPath(typeRoot) ? normalizePath2(typeRoot) : getNormalizedAbsolutePath(typeRoot, getCurrentDirectory());
+        typeRoot = isRootedDiskPath(typeRoot) ? normalizePath3(typeRoot) : getNormalizedAbsolutePath(typeRoot, getCurrentDirectory());
         const toWatch = getDirectoryToWatchFromFailedLookupLocationDirectory(
           getPathComponents(typeRoot),
           typeRootPathComponents,
@@ -271982,7 +272238,7 @@ ${lanes.join("\n")}
         };
       }
       function createProgramHost(system, createProgram22) {
-        const getDefaultLibLocation = memoize(() => getDirectoryPath(normalizePath2(system.getExecutingFilePath())));
+        const getDefaultLibLocation = memoize(() => getDirectoryPath(normalizePath3(system.getExecutingFilePath())));
         return {
           useCaseSensitiveFileNames: () => system.useCaseSensitiveFileNames,
           getNewLine: () => system.newLine,
@@ -275122,7 +275378,7 @@ ${lanes.join("\n")}
               /* DiagnosticsPresent_OutputsSkipped */
             );
           }
-          const fileOrDirectory = normalizePath2(commandLine.options.project);
+          const fileOrDirectory = normalizePath3(commandLine.options.project);
           if (!fileOrDirectory || sys22.directoryExists(fileOrDirectory)) {
             configFileName = combinePaths(fileOrDirectory, "tsconfig.json");
             if (!sys22.fileExists(configFileName)) {
@@ -275143,12 +275399,12 @@ ${lanes.join("\n")}
             }
           }
         } else if (commandLine.fileNames.length === 0) {
-          const searchPath = normalizePath2(sys22.getCurrentDirectory());
+          const searchPath = normalizePath3(sys22.getCurrentDirectory());
           configFileName = findConfigFile2(searchPath, (fileName) => sys22.fileExists(fileName));
         }
         if (commandLine.fileNames.length === 0 && !configFileName) {
           if (commandLine.options.showConfig) {
-            reportDiagnostic(createCompilerDiagnostic(Diagnostics.Cannot_find_a_tsconfig_json_file_at_the_current_directory_Colon_0, normalizePath2(sys22.getCurrentDirectory())));
+            reportDiagnostic(createCompilerDiagnostic(Diagnostics.Cannot_find_a_tsconfig_json_file_at_the_current_directory_Colon_0, normalizePath3(sys22.getCurrentDirectory())));
           } else {
             printVersion(sys22);
             printHelp(sys22, commandLine);
@@ -275806,7 +276062,7 @@ ${lanes.join("\n")}
       }
       function writeConfigFile(sys22, reportDiagnostic, options2) {
         const currentDirectory = sys22.getCurrentDirectory();
-        const file = normalizePath2(combinePaths(currentDirectory, "tsconfig.json"));
+        const file = normalizePath3(combinePaths(currentDirectory, "tsconfig.json"));
         if (sys22.fileExists(file)) {
           reportDiagnostic(createCompilerDiagnostic(Diagnostics.A_tsconfig_json_file_is_already_defined_at_Colon_0, file));
         } else {
@@ -277179,7 +277435,7 @@ ${lanes.join("\n")}
         }
         const inferredTypings = /* @__PURE__ */ new Map();
         fileNames = mapDefined(fileNames, (fileName) => {
-          const path83 = normalizePath2(fileName);
+          const path83 = normalizePath3(fileName);
           if (hasJSFileExtension(path83)) {
             return path83;
           }
@@ -277269,14 +277525,14 @@ ${lanes.join("\n")}
             if (getBaseFileName(manifestPath2) !== manifestName) {
               return false;
             }
-            const pathComponents2 = getPathComponents(normalizePath2(manifestPath2));
+            const pathComponents2 = getPathComponents(normalizePath3(manifestPath2));
             const isScoped = pathComponents2[pathComponents2.length - 3][0] === "@";
             return isScoped && toFileNameLowerCase(pathComponents2[pathComponents2.length - 4]) === modulesDirName || // `node_modules/@foo/bar`
             !isScoped && toFileNameLowerCase(pathComponents2[pathComponents2.length - 3]) === modulesDirName;
           });
           if (log) log(`Searching for typing names in ${packagesFolderPath}; all files: ${JSON.stringify(dependencyManifestNames)}`);
           for (const manifestPath2 of dependencyManifestNames) {
-            const normalizedFileName = normalizePath2(manifestPath2);
+            const normalizedFileName = normalizePath3(manifestPath2);
             const result2 = readConfigFile2(normalizedFileName, (path83) => host.readFile(path83));
             const manifest2 = result2.config;
             if (!manifest2.name) {
@@ -279375,7 +279631,7 @@ ${lanes.join("\n")}
       }
       function getMappedLocation(location, sourceMapper, fileExists) {
         const mapsTo = sourceMapper.tryGetSourcePosition(location);
-        return mapsTo && (!fileExists || fileExists(normalizePath2(mapsTo.fileName)) ? mapsTo : void 0);
+        return mapsTo && (!fileExists || fileExists(normalizePath3(mapsTo.fileName)) ? mapsTo : void 0);
       }
       function getMappedDocumentSpan(documentSpan, sourceMapper, fileExists) {
         const { fileName, textSpan } = documentSpan;
@@ -282858,7 +283114,7 @@ ${lanes.join("\n")}
         }
       }
       function combineNormal(pathA, pathB) {
-        return normalizePath2(combinePaths(pathA, pathB));
+        return normalizePath3(combinePaths(pathA, pathB));
       }
       function combinePathsSafe(pathA, pathB) {
         return ensurePathIsNonModuleName(combineNormal(pathA, pathB));
@@ -284045,7 +284301,7 @@ interface Symbol {
         }
         const newLine = getNewLineCharacter(options2);
         const compilerHost = {
-          getSourceFile: (fileName) => fileName === normalizePath2(inputFileName) ? sourceFile : fileName === normalizePath2(barebonesLibName) ? barebonesLibSourceFile : void 0,
+          getSourceFile: (fileName) => fileName === normalizePath3(inputFileName) ? sourceFile : fileName === normalizePath3(barebonesLibName) ? barebonesLibSourceFile : void 0,
           writeFile: (name, text) => {
             if (fileExtensionIs(name, ".map")) {
               Debug.assertEqual(sourceMapText, void 0, "Unexpected multiple source map outputs, file:", name);
@@ -284846,7 +285102,7 @@ interface Symbol {
         switch (node.kind) {
           case 308:
             const sourceFile = node;
-            return isExternalModule(sourceFile) ? `"${escapeString(getBaseFileName(removeFileExtension(normalizePath2(sourceFile.fileName))))}"` : "<global>";
+            return isExternalModule(sourceFile) ? `"${escapeString(getBaseFileName(removeFileExtension(normalizePath3(sourceFile.fileName))))}"` : "<global>";
           case 278:
             return isExportAssignment(node) && node.isExportEquals ? "export=" : "default";
           case 220:
@@ -286053,7 +286309,7 @@ interface Symbol {
       function addNewFileToTsconfig(program, changes, oldFileName, newFileNameWithExtension, getCanonicalFileName) {
         const cfg = program.getCompilerOptions().configFile;
         if (!cfg) return;
-        const newFileAbsolutePath = normalizePath2(combinePaths(oldFileName, "..", newFileNameWithExtension));
+        const newFileAbsolutePath = normalizePath3(combinePaths(oldFileName, "..", newFileNameWithExtension));
         const newFilePath = getRelativePathFromFile(cfg.fileName, newFileAbsolutePath, getCanonicalFileName);
         const cfgObject = cfg.statements[0] && tryCast(cfg.statements[0].expression, isObjectLiteralExpression);
         const filesProp = cfgObject && find(cfgObject.properties, (prop) => isPropertyAssignment2(prop) && isStringLiteral4(prop.name) && prop.name.text === "files");
@@ -292283,8 +292539,8 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
           return ts_FindAllReferences_exports.getImplementationsAtPosition(program, cancellationToken, program.getSourceFiles(), getValidSourceFile(fileName), position);
         }
         function getDocumentHighlights(fileName, position, filesToSearch) {
-          const normalizedFileName = normalizePath2(fileName);
-          Debug.assert(filesToSearch.some((f) => normalizePath2(f) === normalizedFileName));
+          const normalizedFileName = normalizePath3(fileName);
+          Debug.assert(filesToSearch.some((f) => normalizePath3(f) === normalizedFileName));
           synchronizeHostData();
           const sourceFilesToSearch = mapDefined(filesToSearch, (fileName2) => program.getSourceFile(fileName2));
           const sourceFile = getValidSourceFile(fileName);
@@ -293144,7 +293400,7 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
       }
       function getDefaultLibFilePath(options2) {
         if (sys2) {
-          return combinePaths(getDirectoryPath(normalizePath2(sys2.getExecutingFilePath())), getDefaultLibFileName(options2));
+          return combinePaths(getDirectoryPath(normalizePath3(sys2.getExecutingFilePath())), getDefaultLibFileName(options2));
         }
         throw new Error("getDefaultLibFilePath is only supported when consumed as a node module. ");
       }
@@ -310769,7 +311025,7 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
         return moduleResolutionUsesNodeModules(moduleResolution) ? getSupportedExtensionsWithJsonIfResolveJsonModule(compilerOptions, extensions) : extensions;
       }
       function getBaseDirectoriesFromRootDirs(rootDirs, basePath, scriptDirectory, ignoreCase) {
-        rootDirs = rootDirs.map((rootDirectory) => ensureTrailingDirectorySeparator(normalizePath2(isRootedDiskPath(rootDirectory) ? rootDirectory : combinePaths(basePath, rootDirectory))));
+        rootDirs = rootDirs.map((rootDirectory) => ensureTrailingDirectorySeparator(normalizePath3(isRootedDiskPath(rootDirectory) ? rootDirectory : combinePaths(basePath, rootDirectory))));
         const relativeDirectory = firstDefined(rootDirs, (rootDirectory) => containsPath(rootDirectory, scriptDirectory, basePath, ignoreCase) ? scriptDirectory.substr(rootDirectory.length) : void 0);
         return deduplicate(
           [...rootDirs.map((rootDirectory) => combinePaths(rootDirectory, relativeDirectory)), scriptDirectory].map((baseDir2) => removeTrailingDirectorySeparator(baseDir2)),
@@ -310842,7 +311098,7 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
         );
         if (files) {
           for (let filePath of files) {
-            filePath = normalizePath2(filePath);
+            filePath = normalizePath3(filePath);
             if (exclude && comparePaths(filePath, exclude, scriptDirectory, ignoreCase) === 0) {
               continue;
             }
@@ -310859,7 +311115,7 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
         const directories = tryGetDirectories(host, baseDirectory);
         if (directories) {
           for (const directory of directories) {
-            const directoryName = getBaseFileName(normalizePath2(directory));
+            const directoryName = getBaseFileName(normalizePath3(directory));
             if (directoryName !== "@types") {
               result.add(directoryResult(directoryName));
             }
@@ -310967,7 +311223,7 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
         const result = createNameAndKindSet();
         const moduleResolution = getEmitModuleResolutionKind(compilerOptions);
         if (baseUrl) {
-          const absolute = normalizePath2(combinePaths(host.getCurrentDirectory(), baseUrl));
+          const absolute = normalizePath3(combinePaths(host.getCurrentDirectory(), baseUrl));
           getCompletionEntriesForDirectoryFragment(
             fragment2,
             absolute,
@@ -311185,10 +311441,10 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
         const outDir = program.getCompilerOptions().outDir;
         const declarationDir = program.getCompilerOptions().declarationDir;
         const expandedPrefixDirectory = fragmentHasPath ? combinePaths(normalizedPrefixDirectory, normalizedPrefixBase + fragmentDirectory) : normalizedPrefixDirectory;
-        const baseDirectory = normalizePath2(combinePaths(packageDirectory, expandedPrefixDirectory));
+        const baseDirectory = normalizePath3(combinePaths(packageDirectory, expandedPrefixDirectory));
         const possibleInputBaseDirectoryForOutDir = isImports && outDir && getPossibleOriginalInputPathWithoutChangingExt(baseDirectory, ignoreCase, outDir, getCommonSourceDirectory2);
         const possibleInputBaseDirectoryForDeclarationDir = isImports && declarationDir && getPossibleOriginalInputPathWithoutChangingExt(baseDirectory, ignoreCase, declarationDir, getCommonSourceDirectory2);
-        const normalizedSuffix = normalizePath2(parsed.suffix);
+        const normalizedSuffix = normalizePath3(parsed.suffix);
         const declarationExtension = normalizedSuffix && getDeclarationEmitExtensionForPath("_" + normalizedSuffix);
         const inputExtension = normalizedSuffix ? getPossibleOriginalInputExtensionForExtension("_" + normalizedSuffix) : void 0;
         const matchingSuffixes = [
@@ -311240,7 +311496,7 @@ ${newComment.split("\n").map((c) => ` * ${c}`).join("\n")}
         }
         function trimPrefixAndSuffix(path83, prefix) {
           return firstDefined(matchingSuffixes, (suffix) => {
-            const inner = withoutStartAndEnd(normalizePath2(path83), prefix, suffix);
+            const inner = withoutStartAndEnd(normalizePath3(path83), prefix, suffix);
             return inner === void 0 ? void 0 : removeLeadingDirectorySeparator(inner);
           });
         }
@@ -326290,7 +326546,7 @@ ${options2.prefix}` : "\n" : options2.prefix
         nodeStartsNewLexicalEnvironment: () => nodeStartsNewLexicalEnvironment,
         noop: () => noop2,
         noopFileWatcher: () => noopFileWatcher,
-        normalizePath: () => normalizePath2,
+        normalizePath: () => normalizePath3,
         normalizeSlashes: () => normalizeSlashes,
         normalizeSpans: () => normalizeSpans,
         not: () => not,
@@ -327326,7 +327582,7 @@ ${options2.prefix}` : "\n" : options2.prefix
         Errors2.ThrowProjectDoesNotContainDocument = ThrowProjectDoesNotContainDocument;
       })(Errors || (Errors = {}));
       function toNormalizedPath(fileName) {
-        return normalizePath2(fileName);
+        return normalizePath3(fileName);
       }
       function normalizedPathToPath(normalizedPath, currentDirectory, getCanonicalFileName) {
         const f = isRootedDiskPath(normalizedPath) ? normalizedPath : getNormalizedAbsolutePath(normalizedPath, currentDirectory);
@@ -328495,7 +328751,7 @@ ${options2.prefix}` : "\n" : options2.prefix
           return this.currentDirectory;
         }
         getDefaultLibFileName() {
-          const nodeModuleBinDir = getDirectoryPath(normalizePath2(this.projectService.getExecutingFilePath()));
+          const nodeModuleBinDir = getDirectoryPath(normalizePath3(this.projectService.getExecutingFilePath()));
           return combinePaths(nodeModuleBinDir, getDefaultLibFileName(this.compilerOptions));
         }
         useCaseSensitiveFileNames() {
@@ -337786,7 +338042,7 @@ Project '${project.projectName}' (${ProjectKind[project.projectKind]}) ${counter
           if (!fileName) {
             return;
           }
-          const file = normalizePath2(fileName);
+          const file = normalizePath3(fileName);
           this.projectService.closeClientFile(file);
         }
         mapLocationNavigationBarItems(items, scriptInfo) {
@@ -338320,7 +338576,7 @@ Additional information: BADCLIENT: Bad error code, ${badCode} not found in range
         }
         getCanonicalFileName(fileName) {
           const name = this.host.useCaseSensitiveFileNames ? fileName : toFileNameLowerCase(fileName);
-          return normalizePath2(name);
+          return normalizePath3(name);
         }
         exit() {
         }
@@ -339352,8 +339608,8 @@ Additional information: BADCLIENT: Bad error code, ${badCode} not found in range
         installPackage(options2) {
           this.packageInstallId++;
           const request = { kind: "installPackage", ...options2, id: this.packageInstallId };
-          const promise = new Promise((resolve37, reject) => {
-            (this.packageInstalledPromise ?? (this.packageInstalledPromise = /* @__PURE__ */ new Map())).set(this.packageInstallId, { resolve: resolve37, reject });
+          const promise = new Promise((resolve38, reject) => {
+            (this.packageInstalledPromise ?? (this.packageInstalledPromise = /* @__PURE__ */ new Map())).set(this.packageInstallId, { resolve: resolve38, reject });
           });
           this.installer.send(request);
           return promise;
@@ -438872,7 +439128,7 @@ var require_ScopeBase = __commonJS({
         } while (current);
       };
       #staticCloseRef = (ref) => {
-        const resolve37 = () => {
+        const resolve38 = () => {
           const name = ref.identifier.name;
           const variable = this.set.get(name);
           if (!variable) {
@@ -438890,7 +439146,7 @@ var require_ScopeBase = __commonJS({
           ref.resolved = variable;
           return true;
         };
-        if (!resolve37()) {
+        if (!resolve38()) {
           this.delegateToUpperScope(ref);
         }
       };
@@ -445873,17 +446129,17 @@ var require_describeFilePath = __commonJS({
     exports2.describeFilePath = describeFilePath;
     var node_path_1 = __importDefault(require("node:path"));
     function describeFilePath(filePath, tsconfigRootDir) {
-      const relative28 = node_path_1.default.relative(tsconfigRootDir, filePath);
-      if (relative28 && !relative28.startsWith("..") && !node_path_1.default.isAbsolute(relative28)) {
-        return `<tsconfigRootDir>/${relative28}`;
+      const relative30 = node_path_1.default.relative(tsconfigRootDir, filePath);
+      if (relative30 && !relative30.startsWith("..") && !node_path_1.default.isAbsolute(relative30)) {
+        return `<tsconfigRootDir>/${relative30}`;
       }
       if (/^[(\w+:)\\/~]/.test(filePath)) {
         return filePath;
       }
-      if (/\.\.[/\\]\.\./.test(relative28)) {
+      if (/\.\.[/\\]\.\./.test(relative30)) {
         return filePath;
       }
-      return `<tsconfigRootDir>/${relative28}`;
+      return `<tsconfigRootDir>/${relative30}`;
     }
   }
 });
@@ -448444,7 +448700,7 @@ var require_dist15 = __commonJS({
     function isRootDirectory(path$1) {
       return path$1 === "/" || WINDOWS_ROOT_DIR_REGEX.test(path$1);
     }
-    function normalizePath2(path$1, options2) {
+    function normalizePath3(path$1, options2) {
       const { resolvePaths, normalizePath: normalizePath$1, pathSeparator } = options2;
       const pathNeedsCleaning = process.platform === "win32" && path$1.includes("/") || path$1.startsWith(".");
       if (resolvePaths) path$1 = (0, path83.resolve)(path$1);
@@ -448716,7 +448972,7 @@ var require_dist15 = __commonJS({
       constructor(root, options2, callback$1) {
         this.isSynchronous = !callback$1;
         this.callbackInvoker = build$1(options2, this.isSynchronous);
-        this.root = normalizePath2(root, options2);
+        this.root = normalizePath3(root, options2);
         this.state = {
           root: isRootDirectory(this.root) ? this.root : this.root.slice(0, -1),
           paths: [""].slice(0, 0),
@@ -448760,13 +449016,13 @@ var require_dist15 = __commonJS({
             let path$1 = joinPathWithBasePath(entry.name, directoryPath);
             this.resolveSymlink(path$1, this.state, (stat, resolvedPath) => {
               if (stat.isDirectory()) {
-                resolvedPath = normalizePath2(resolvedPath, this.state.options);
+                resolvedPath = normalizePath3(resolvedPath, this.state.options);
                 if (exclude && exclude(entry.name, useRealPaths ? resolvedPath : path$1 + pathSeparator)) return;
                 this.walkDirectory(this.state, resolvedPath, useRealPaths ? resolvedPath : path$1 + pathSeparator, depth - 1, this.walk);
               } else {
                 resolvedPath = useRealPaths ? resolvedPath : path$1;
                 const filename = (0, path83.basename)(resolvedPath);
-                const directoryPath$1 = normalizePath2((0, path83.dirname)(resolvedPath), this.state.options);
+                const directoryPath$1 = normalizePath3((0, path83.dirname)(resolvedPath), this.state.options);
                 resolvedPath = this.joinPath(filename, directoryPath$1);
                 this.pushFile(resolvedPath, files, this.state.counts, filters);
               }
@@ -449230,12 +449486,12 @@ var require_dist16 = __commonJS({
       return patterns.length > 0 ? buildCrawler(options2, patterns) : [];
     }
     async function glob(globInput, options2) {
-      const [crawler, relative28] = getCrawler(globInput, options2);
-      return crawler ? formatPaths(await crawler.withPromise(), relative28) : [];
+      const [crawler, relative30] = getCrawler(globInput, options2);
+      return crawler ? formatPaths(await crawler.withPromise(), relative30) : [];
     }
     function globSync(globInput, options2) {
-      const [crawler, relative28] = getCrawler(globInput, options2);
-      return crawler ? formatPaths(crawler.sync(), relative28) : [];
+      const [crawler, relative30] = getCrawler(globInput, options2);
+      return crawler ? formatPaths(crawler.sync(), relative30) : [];
     }
     exports2.convertPathToPattern = convertPathToPattern;
     exports2.escapePath = escapePath;
@@ -493826,13 +494082,13 @@ var require_backup = __commonJS({
     var runBackup = (backup, handler) => {
       let rate = 0;
       let useDefault = true;
-      return new Promise((resolve37, reject) => {
+      return new Promise((resolve38, reject) => {
         setImmediate(function step() {
           try {
             const progress = backup.transfer(rate);
             if (!progress.remainingPages) {
               backup.close();
-              resolve37(progress);
+              resolve38(progress);
               return;
             }
             if (useDefault) {
@@ -495740,34 +495996,34 @@ var require_yauzl = __commonJS({
     exports2.LocalFileHeader = LocalFileHeader;
     exports2.RandomAccessReader = RandomAccessReader;
     function openPromise(path83, options2) {
-      return new Promise((resolve37, reject) => {
+      return new Promise((resolve38, reject) => {
         open(path83, { ...options2, lazyEntries: true }, function(err, zipfile) {
           if (err) return reject(err);
-          resolve37(zipfile);
+          resolve38(zipfile);
         });
       });
     }
     function fromFdPromise(fd, options2) {
-      return new Promise((resolve37, reject) => {
+      return new Promise((resolve38, reject) => {
         fromFd(fd, { ...options2, lazyEntries: true }, function(err, zipfile) {
           if (err) return reject(err);
-          resolve37(zipfile);
+          resolve38(zipfile);
         });
       });
     }
     function fromBufferPromise(buffer, options2) {
-      return new Promise((resolve37, reject) => {
+      return new Promise((resolve38, reject) => {
         fromBuffer(buffer, { ...options2, lazyEntries: true }, function(err, zipfile) {
           if (err) return reject(err);
-          resolve37(zipfile);
+          resolve38(zipfile);
         });
       });
     }
     function fromRandomAccessReaderPromise(reader, totalSize, options2) {
-      return new Promise((resolve37, reject) => {
+      return new Promise((resolve38, reject) => {
         fromRandomAccessReader(reader, totalSize, { ...options2, lazyEntries: true }, function(err, zipfile) {
           if (err) return reject(err);
-          resolve37(zipfile);
+          resolve38(zipfile);
         });
       });
     }
@@ -496051,15 +496307,15 @@ var require_yauzl = __commonJS({
         if (self2.autoClose) self2.close();
       }
       function onEntry(entry) {
-        let { resolve: resolve37 } = pendingResolveReject;
+        let { resolve: resolve38 } = pendingResolveReject;
         pendingResolveReject = null;
-        resolve37({ value: entry });
+        resolve38({ value: entry });
       }
       function onEnd() {
-        let { resolve: resolve37 } = pendingResolveReject;
+        let { resolve: resolve38 } = pendingResolveReject;
         pendingResolveReject = null;
         cleanup();
-        resolve37({ done: true });
+        resolve38({ done: true });
       }
       function onError2(err) {
         let { reject } = pendingResolveReject;
@@ -496072,9 +496328,9 @@ var require_yauzl = __commonJS({
           return this;
         },
         next() {
-          const promise = new Promise((resolve37, reject) => {
+          const promise = new Promise((resolve38, reject) => {
             if (pendingResolveReject != null) throw new Error("next() called before previous Promise was resolved.");
-            pendingResolveReject = { resolve: resolve37, reject };
+            pendingResolveReject = { resolve: resolve38, reject };
           });
           self2.readEntry();
           return promise;
@@ -496263,26 +496519,26 @@ var require_yauzl = __commonJS({
       });
     };
     ZipFile2.prototype.openReadStreamPromise = function(entry, options2) {
-      return new Promise((resolve37, reject) => {
+      return new Promise((resolve38, reject) => {
         this.openReadStream(entry, options2, function(err, readStream) {
           if (err) return reject(err);
-          resolve37(readStream);
+          resolve38(readStream);
         });
       });
     };
     ZipFile2.prototype.openReadStreamLowLevelPromise = function(fileDataStart, compressedSize, relativeStart, relativeEnd, decompress, uncompressedSize) {
-      return new Promise((resolve37, reject) => {
+      return new Promise((resolve38, reject) => {
         this.openReadStream(fileDataStart, compressedSize, relativeStart, relativeEnd, decompress, uncompressedSize, function(err, readStream) {
           if (err) return reject(err);
-          resolve37(readStream);
+          resolve38(readStream);
         });
       });
     };
     ZipFile2.prototype.readLocalFileHeaderPromise = function(entry, options2) {
-      return new Promise((resolve37, reject) => {
+      return new Promise((resolve38, reject) => {
         this.readLocalFileHeader(entry, options2, function(err, localFileHeader) {
           if (err) return reject(err);
-          resolve37(localFileHeader);
+          resolve38(localFileHeader);
         });
       });
     };
@@ -499720,18 +499976,19 @@ function isExcludedDirName(name) {
   return EXCLUDED_DIRS2.has(name) || name.startsWith(".");
 }
 function yieldToEventLoop() {
-  return new Promise((resolve37) => setImmediate(resolve37));
+  return new Promise((resolve38) => setImmediate(resolve38));
 }
 function warn(msg) {
   if (typeof process !== "undefined" && process.env?.NODE_ENV !== "test") {
     console.error(`[refactor] ${msg}`);
   }
 }
-var fs46, TS_FILE_PATTERN, EXCLUDED_DIRS2, RefactorEngine;
+var fs46, import_node_path8, TS_FILE_PATTERN, EXCLUDED_DIRS2, RefactorEngine;
 var init_engine = __esm({
   "../refactor/src/engine.ts"() {
     "use strict";
     fs46 = __toESM(require("fs"));
+    import_node_path8 = require("node:path");
     init_src2();
     init_ast_helper();
     init_adapters();
@@ -499778,6 +500035,7 @@ var init_engine = __esm({
         }
         const { fileReports, totalSmells, byCategory, bySeverity, suggestionsByType } = await this.detectFileReports(parsedFiles);
         fileReports.sort((a, b) => b.maintainabilityScore - a.maintainabilityScore);
+        const skippedFiles = parseErrors.map((fp) => (0, import_node_path8.relative)(projectRoot, fp).replace(/\\/g, "/")).sort();
         return {
           timestamp: (/* @__PURE__ */ new Date()).toISOString(),
           projectRoot,
@@ -499787,6 +500045,7 @@ var init_engine = __esm({
           byCategory,
           bySeverity,
           files: fileReports,
+          skippedFiles,
           summary: this.buildSummary(fileReports, suggestionsByType)
         };
       }
@@ -499959,7 +500218,7 @@ function countSmellsByFileAndRule(report, projectRoot) {
   const entries = {};
   for (const fr of report.files) {
     const abs = fr.filePath;
-    let rel = (0, import_node_path8.relative)(projectRoot, abs);
+    let rel = (0, import_node_path9.relative)(projectRoot, abs);
     rel = rel.replace(/\\/g, "/");
     if (!entries[rel]) {
       entries[rel] = {};
@@ -500008,7 +500267,7 @@ function applyRefactorBaseline(report, baselineCounts, projectRoot) {
   const suggestionsByType = {};
   let totalSmells = 0;
   for (const fr of report.files) {
-    const rel = (0, import_node_path8.relative)(projectRoot, fr.filePath).replace(/\\/g, "/");
+    const rel = (0, import_node_path9.relative)(projectRoot, fr.filePath).replace(/\\/g, "/");
     const allowedByRule = baselineCounts[rel] ?? {};
     const usedByRule = {};
     const kept = [];
@@ -500052,11 +500311,11 @@ function applyRefactorBaseline(report, baselineCounts, projectRoot) {
   };
   return { report: filteredReport, suppressedCount, introduced, resolved };
 }
-var import_node_path8;
+var import_node_path9;
 var init_baseline2 = __esm({
   "../refactor/src/baseline.ts"() {
     "use strict";
-    import_node_path8 = require("node:path");
+    import_node_path9 = require("node:path");
     init_report_math();
   }
 });
@@ -500170,6 +500429,156 @@ var init_auto_fix_backup = __esm({
   }
 });
 
+// ../refactor/src/acceptance.ts
+function normalizePath2(file, projectRoot) {
+  const rel = file.startsWith("/") || /^[A-Za-z]:/.test(file) ? (0, import_node_path10.relative)(projectRoot, file) : file;
+  return rel.replace(/\\/g, "/");
+}
+function countByFileAndRule(report, projectRoot = report.projectRoot) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const fileReport of report.files) {
+    const rel = normalizePath2(fileReport.filePath, projectRoot);
+    for (const smell of fileReport.smells) {
+      const key = `${rel}\0${smell.ruleId}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+function scanEvidence(report, rel, projectRoot) {
+  const skipped = report.skippedFiles;
+  if (!Array.isArray(skipped)) {
+    return null;
+  }
+  const skippedNorm = new Set(skipped.map((f) => normalizePath2(f, projectRoot)));
+  if (skippedNorm.has(rel)) {
+    return { scanned: false, why: "\u6587\u4EF6\u89E3\u6790\u5931\u8D25\uFF0C\u672C\u6B21\u672A\u88AB\u5B9E\u9645\u68C0\u6D4B" };
+  }
+  return { scanned: true, why: "" };
+}
+function coverageTrustworthy(before, after) {
+  const b = before.scannedFiles;
+  const a = after.scannedFiles;
+  if (b <= 0) return null;
+  if (a <= 0) return "\u4FEE\u590D\u540E\u626B\u63CF\u8986\u76D6\u6587\u4EF6\u6570\u4E3A 0\uFF0C\u626B\u63CF\u672A\u771F\u6B63\u6267\u884C";
+  if (a / b < MIN_COVERAGE_RATIO) {
+    return `\u4FEE\u590D\u540E\u626B\u63CF\u8986\u76D6\u6587\u4EF6\u6570\u7531 ${b} \u964D\u81F3 ${a}\uFF08\u4F4E\u4E8E ${MIN_COVERAGE_RATIO * 100}%\uFF09\uFF0C\u626B\u63CF\u8303\u56F4\u5F02\u5E38`;
+  }
+  return null;
+}
+function evaluateTarget(target, ctx) {
+  const rel = normalizePath2(target.file, ctx.root);
+  const key = `${rel}\0${target.ruleId}`;
+  const beforeCount = ctx.beforeCounts.get(key) ?? 0;
+  const afterCount = ctx.afterCounts.get(key) ?? 0;
+  const base = { target, file: rel, ruleId: target.ruleId, before: beforeCount, after: afterCount };
+  if (ctx.coverageIssue) {
+    return { ...base, verdict: "inconclusive", reason: ctx.coverageIssue };
+  }
+  const evidenceForFile = scanEvidence(ctx.after, rel, ctx.root);
+  if (evidenceForFile === null) {
+    return {
+      ...base,
+      verdict: "inconclusive",
+      reason: "\u62A5\u544A\u672A\u8BB0\u5F55 skippedFiles\uFF0C\u65E0\u6CD5\u8BC1\u660E\u8BE5\u6587\u4EF6\u5DF2\u88AB\u626B\u63CF\uFF0C\u62D2\u7EDD\u5224\u5B9A\u4E3A\u5DF2\u4FEE\u590D"
+    };
+  }
+  if (!evidenceForFile.scanned) {
+    return { ...base, verdict: "inconclusive", reason: evidenceForFile.why };
+  }
+  return compareCounts(base, beforeCount, afterCount);
+}
+function compareCounts(base, beforeCount, afterCount) {
+  if (beforeCount === 0 && afterCount === 0) {
+    return {
+      ...base,
+      verdict: "unresolved",
+      reason: "\u6539\u52A8\u524D\u540E\u5747\u65E0\u8BE5\u95EE\u9898\u8BB0\u5F55\uFF0C\u76EE\u6807\u53EF\u80FD\u5DF2\u5931\u6548\uFF08\u6587\u4EF6\u6539\u540D/\u89C4\u5219\u4E0B\u7EBF\uFF09\uFF0C\u8BF7\u6838\u5BF9\u76EE\u6807"
+    };
+  }
+  if (afterCount === 0) {
+    return {
+      ...base,
+      verdict: "fixed",
+      reason: `\u8BE5\u89C4\u5219\u5728\u6B64\u6587\u4EF6\u7684\u6761\u76EE\u7531 ${beforeCount} \u964D\u81F3 0`
+    };
+  }
+  if (afterCount < beforeCount) {
+    return {
+      ...base,
+      verdict: "improved",
+      reason: `\u6761\u76EE\u7531 ${beforeCount} \u964D\u81F3 ${afterCount}\uFF0C\u4ECD\u6709\u6B8B\u7559`
+    };
+  }
+  if (afterCount > beforeCount) {
+    return {
+      ...base,
+      verdict: "regressed",
+      reason: `\u6761\u76EE\u7531 ${beforeCount} \u5347\u81F3 ${afterCount}\uFF0C\u6539\u52A8\u5F15\u5165\u4E86\u65B0\u95EE\u9898`
+    };
+  }
+  return {
+    ...base,
+    verdict: "unresolved",
+    reason: `\u6761\u76EE\u6570\u4ECD\u4E3A ${afterCount}\uFF08\u884C\u53F7\u53D8\u52A8\u4E0D\u5F71\u54CD\u672C\u5224\u5B9A\uFF0C\u95EE\u9898\u672A\u6D88\u9664\uFF09`
+  };
+}
+function unionTargets(beforeCounts, afterCounts) {
+  return [.../* @__PURE__ */ new Set([...beforeCounts.keys(), ...afterCounts.keys()])].map((key) => {
+    const [file = "", ruleId = ""] = key.split("\0");
+    return { file, ruleId };
+  }).sort((a, b) => a.file.localeCompare(b.file) || a.ruleId.localeCompare(b.ruleId));
+}
+function evaluateAcceptance(before, after, targets = [], projectRoot = after.projectRoot) {
+  const root = projectRoot || after.projectRoot;
+  const beforeCounts = countByFileAndRule(before, root);
+  const afterCounts = countByFileAndRule(after, root);
+  const resolvedTargets = targets.length > 0 ? [...targets] : unionTargets(beforeCounts, afterCounts);
+  const evidence = {
+    beforeScannedFiles: before.scannedFiles,
+    afterScannedFiles: after.scannedFiles,
+    beforeSkippedFiles: before.skippedFiles,
+    afterSkippedFiles: after.skippedFiles
+  };
+  const ctx = {
+    beforeCounts,
+    afterCounts,
+    root,
+    coverageIssue: coverageTrustworthy(before, after),
+    after
+  };
+  const results = resolvedTargets.map((target) => evaluateTarget(target, ctx));
+  const summary = {
+    total: results.length,
+    fixed: results.filter((r) => r.verdict === "fixed").length,
+    improved: results.filter((r) => r.verdict === "improved").length,
+    unresolved: results.filter((r) => r.verdict === "unresolved").length,
+    regressed: results.filter((r) => r.verdict === "regressed").length,
+    inconclusive: results.filter((r) => r.verdict === "inconclusive").length
+  };
+  const mode = targets.length > 0 ? "target" : "trend";
+  const passed2 = mode === "target" ? summary.total > 0 && summary.fixed === summary.total : summary.regressed === 0 && summary.inconclusive === 0;
+  return {
+    mode,
+    passed: passed2,
+    results,
+    summary,
+    basis: "(\u6587\u4EF6, \u89C4\u5219) \u6761\u76EE\u8BA1\u6570\u6BD4\u5BF9\uFF0C\u4E0D\u542B\u884C\u5217\uFF1B\u884C\u53F7\u4F4D\u79FB\u4E0E\u91CD\u590D\u6307\u7EB9\u4E0D\u5F71\u54CD\u5224\u5B9A",
+    ...hasEvidence(evidence) ? { evidence } : {}
+  };
+}
+function hasEvidence(e) {
+  return e.beforeScannedFiles !== e.afterScannedFiles || e.beforeSkippedFiles !== void 0 || e.afterSkippedFiles !== void 0;
+}
+var import_node_path10, MIN_COVERAGE_RATIO;
+var init_acceptance = __esm({
+  "../refactor/src/acceptance.ts"() {
+    "use strict";
+    import_node_path10 = require("node:path");
+    MIN_COVERAGE_RATIO = 0.5;
+  }
+});
+
 // ../refactor/src/index.ts
 var src_exports3 = {};
 __export(src_exports3, {
@@ -500181,8 +500590,10 @@ __export(src_exports3, {
   atomicWriteFileSync: () => atomicWriteFileSync,
   computeCyclomaticComplexity: () => computeCyclomaticComplexity,
   computeNestingDepth: () => computeNestingDepth,
+  countByFileAndRule: () => countByFileAndRule,
   countSmellsByFileAndRule: () => countSmellsByFileAndRule,
   diffBaseline: () => diffBaseline,
+  evaluateAcceptance: () => evaluateAcceptance,
   findDuplicateCodeBlocks: () => findDuplicateCodeBlocks,
   isWithinProject: () => isWithinProject,
   listAutoFixBackups: () => listAutoFixBackups,
@@ -500202,6 +500613,7 @@ var init_src5 = __esm({
     init_baseline2();
     init_auto_fix_apply();
     init_auto_fix_backup();
+    init_acceptance();
     VERSION2 = "0.2.0";
   }
 });
@@ -506390,7 +506802,7 @@ var init_engine4 = __esm({
       async probeEventLoopDelay() {
         const histogram = (0, import_node_perf_hooks.monitorEventLoopDelay)({ resolution: 10 });
         histogram.enable();
-        await new Promise((resolve37) => setTimeout(resolve37, 200));
+        await new Promise((resolve38) => setTimeout(resolve38, 200));
         histogram.disable();
         const elapsedMs = (histogram.mean || 0) / 1e6;
         return {
@@ -507151,9 +507563,11 @@ var LEVEL_ORDER = { debug: 0, info: 1, warn: 2, error: 3 };
 var Logger2 = class {
   level;
   prefix;
-  constructor(context, level = "info") {
+  stream;
+  constructor(context, level = "info", stream = "stdout") {
     this.level = level;
     this.prefix = `[${context}]`;
+    this.stream = stream;
   }
   debug(message, ...args) {
     if (LEVEL_ORDER[this.level] <= LEVEL_ORDER.debug) {
@@ -507162,7 +507576,11 @@ var Logger2 = class {
   }
   info(message, ...args) {
     if (LEVEL_ORDER[this.level] <= LEVEL_ORDER.info) {
-      console.info(this.timestamp(), this.prefix, message, ...args);
+      if (this.stream === "stderr") {
+        console.error(this.timestamp(), this.prefix, message, ...args);
+      } else {
+        console.info(this.timestamp(), this.prefix, message, ...args);
+      }
     }
   }
   warn(message, ...args) {
@@ -507177,6 +507595,10 @@ var Logger2 = class {
   }
   setLevel(level) {
     this.level = level;
+  }
+  /** 切换输出流（构造后调整用；已产出的日志不受影响） */
+  setStream(stream) {
+    this.stream = stream;
   }
   timestamp() {
     return (/* @__PURE__ */ new Date()).toISOString();
@@ -508488,8 +508910,8 @@ function metricLabel(metric) {
 function unitSuffix(unit) {
   return unit ? ` ${unit}` : "";
 }
-function evaluatePostScanGates(rules, resolve37) {
-  const items = selectPostScanGates(rules).map((rule) => judgeGate(rule, resolve37));
+function evaluatePostScanGates(rules, resolve38) {
+  const items = selectPostScanGates(rules).map((rule) => judgeGate(rule, resolve38));
   const passed2 = items.filter((item) => item.status === "passed").length;
   const failed2 = items.filter((item) => item.status === "failed").length;
   const undetermined = items.filter((item) => item.status === "undetermined").length;
@@ -508509,7 +508931,7 @@ function evaluatePostScanGates(rules, resolve37) {
     items
   };
 }
-function judgeGate(rule, resolve37) {
+function judgeGate(rule, resolve38) {
   const decl = readGateDeclaration(rule);
   const base = {
     ruleId: rule.id,
@@ -508531,7 +508953,7 @@ function judgeGate(rule, resolve37) {
       message: "\u5DF2\u58F0\u660E\u4E3A\u540E\u7F6E\u95E8\u7981\uFF0C\u4F46\u672A\u767B\u8BB0\u6307\u6807\u53E3\u5F84\uFF08\u89C1 kernel/src/runner/post-scan-gate.ts \u7684 POST_SCAN_GATE_BINDINGS\uFF09\uFF0C\u65E0\u6CD5\u786E\u5B9A\u62FF\u54EA\u4E2A\u6570\u6765\u6BD4"
     };
   }
-  const value = resolve37(rule);
+  const value = resolve38(rule);
   if ("unavailableReason" in value) {
     return {
       ...base,
@@ -511928,7 +512350,7 @@ var AdapterRunner = class {
   }
   /** 单适配器硬上限：与 ToolAdapterExecutor.withHardTimeout 同语义，超时即 reject 走 catch 降级 */
   withTimeout(promise, adapterId) {
-    return new Promise((resolve37, reject) => {
+    return new Promise((resolve38, reject) => {
       const timer = setTimeout(
         () => reject(new Error(`[inspect] ${adapterId} \u626B\u63CF\u8D85\u8FC7 ${this.timeoutMs}ms \u786C\u4E0A\u9650\uFF0C\u5DF2\u8DF3\u8FC7`)),
         this.timeoutMs
@@ -511936,7 +512358,7 @@ var AdapterRunner = class {
       promise.then(
         (value) => {
           clearTimeout(timer);
-          resolve37(value);
+          resolve38(value);
         },
         (error) => {
           clearTimeout(timer);
@@ -519600,9 +520022,9 @@ function parseLcov(text, repoRoot) {
   for (const line of text.split("\n")) {
     const trimmed = line.trim();
     if (trimmed.startsWith("SF:")) {
-      const relative28 = toRepoRelative(trimmed.slice(3).trim(), repoRoot);
+      const relative30 = toRepoRelative(trimmed.slice(3).trim(), repoRoot);
       current = /* @__PURE__ */ new Map();
-      result.set(relative28, current);
+      result.set(relative30, current);
       continue;
     }
     if (!trimmed.startsWith("DA:")) continue;
@@ -520122,9 +520544,9 @@ init_src2();
 
 // ../pipeline/src/domain-snapshot.ts
 var import_promises4 = require("node:fs/promises");
-var import_node_path9 = require("node:path");
+var import_node_path11 = require("node:path");
 function domainSnapshotPath(projectPath, source) {
-  return (0, import_node_path9.join)(projectPath, ".zhshield", "diagnostics", "domains", `${source}.json`);
+  return (0, import_node_path11.join)(projectPath, ".zhshield", "diagnostics", "domains", `${source}.json`);
 }
 function isDiagnosticsReport(value) {
   if (typeof value !== "object" || value === null) return false;
@@ -520817,9 +521239,9 @@ function buildSuccessReport(guard, inspect) {
 }
 
 // ../pipeline/src/sop-rules-dir.ts
-var import_node_path10 = require("node:path");
+var import_node_path12 = require("node:path");
 function resolveDefaultSopRulesDir() {
-  return __dirname.includes("/dist/") ? (0, import_node_path10.resolve)(__dirname, "..", "..", "kernel", "dist", "sop", "presets", "sop-templates") : (0, import_node_path10.resolve)(__dirname, "..", "..", "kernel", "src", "sop", "presets", "sop-templates");
+  return __dirname.includes("/dist/") ? (0, import_node_path12.resolve)(__dirname, "..", "..", "kernel", "dist", "sop", "presets", "sop-templates") : (0, import_node_path12.resolve)(__dirname, "..", "..", "kernel", "src", "sop", "presets", "sop-templates");
 }
 
 // ../pipeline/src/sop-rule-loading.ts
@@ -520891,7 +521313,7 @@ async function readSyncedRules(logger, modulesDir, dbFiles) {
 
 // ../pipeline/src/pipeline-runner-phase-helpers.ts
 var import_node_fs2 = require("node:fs");
-var import_node_path11 = require("node:path");
+var import_node_path13 = require("node:path");
 
 // ../fingerprint/src/language-map.ts
 var EXTENSION_LANGUAGES = {
@@ -522016,7 +522438,7 @@ function normalizeMetricEntry(metrics) {
   return Object.keys(entries).length > 0 ? entries : void 0;
 }
 function loadMetricBaseline(repoRoot) {
-  const file = (0, import_node_path11.join)(repoRoot, ".metric-baseline.json");
+  const file = (0, import_node_path13.join)(repoRoot, ".metric-baseline.json");
   if (!(0, import_node_fs2.existsSync)(file)) return void 0;
   try {
     const raw = JSON.parse((0, import_node_fs2.readFileSync)(file, "utf8"));
@@ -522170,7 +522592,7 @@ var PipelineRunner = class {
   sopRulesDir;
   constructor(repoRoot, options2) {
     this.repoRoot = resolveEffectiveProjectRoot(repoRoot);
-    this.logger = new Logger2("Pipeline", "info");
+    this.logger = new Logger2("Pipeline", "info", options2?.logStream ?? "stdout");
     this.eventBus = new EventBus();
     this.eventCenter = new EventCenter();
     subscribeScopeViolations(this.eventBus, this.eventCenter);
@@ -524470,8 +524892,8 @@ async function runCapabilityCommand(runner, opts) {
 `;
     if (opts.report) {
       const { writeFileSync: writeFileSync3, mkdirSync: mkdirSync4 } = await import("node:fs");
-      const { dirname: dirname29, resolve: resolve37 } = await import("node:path");
-      const abs = resolve37(opts.report);
+      const { dirname: dirname29, resolve: resolve38 } = await import("node:path");
+      const abs = resolve38(opts.report);
       mkdirSync4(dirname29(abs), { recursive: true });
       writeFileSync3(abs, payload, "utf-8");
       console.error(`[CLI] \u80FD\u529B\u77E9\u9635\u5DF2\u5199\u5165: ${opts.report}`);
@@ -524515,6 +524937,64 @@ function formatCapabilityGaps() {
   return lines.join("\n");
 }
 
+// src/accept-command.ts
+var import_node_fs6 = require("node:fs");
+var import_node_path14 = require("node:path");
+init_src5();
+function parseTarget(raw) {
+  const idx = raw.lastIndexOf(":");
+  if (idx <= 0 || idx === raw.length - 1) {
+    console.error(`[CLI] \u975E\u6CD5 --target: ${raw}\uFF08\u671F\u671B <file>:<ruleId>\uFF0C\u5982 src/a.ts:duplicated-code\uFF09`);
+    process.exit(2);
+  }
+  return { file: raw.slice(0, idx), ruleId: raw.slice(idx + 1) };
+}
+function readReport(path83, label) {
+  const abs = (0, import_node_path14.resolve)(path83);
+  try {
+    return JSON.parse((0, import_node_fs6.readFileSync)(abs, "utf8"));
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error(`[CLI] \u65E0\u6CD5\u8BFB\u53D6${label}\u62A5\u544A ${abs}: ${msg}`);
+    process.exit(2);
+  }
+}
+function formatText2(report) {
+  const lines = [];
+  const head = report.mode === "target" ? report.passed ? "\u2713 \u9A8C\u6536\u901A\u8FC7\uFF1A\u76EE\u6807\u95EE\u9898\u5DF2\u6D88\u9664" : "\u2717 \u9A8C\u6536\u672A\u901A\u8FC7" : report.passed ? "\u2713 \u8D8B\u52BF\u65E0\u6076\u5316\uFF08\u6CE8\u610F\uFF1A\u4EC5\u8868\u793A\u672C\u6B21\u6539\u52A8\u6CA1\u8BA9\u95EE\u9898\u53D8\u591A\uFF0C\u4E0D\u4EE3\u8868\u5DF2\u4FEE\u590D\uFF09" : "\u2717 \u8D8B\u52BF\u51FA\u73B0\u6076\u5316\u6216\u8BC1\u636E\u4E0D\u8DB3";
+  lines.push(`[CLI] ${head}`);
+  lines.push(`  \u5224\u5B9A\u53E3\u5F84: ${report.basis}`);
+  lines.push(
+    `  \u6C47\u603B: \u76EE\u6807 ${report.summary.total} / \u5DF2\u4FEE\u590D ${report.summary.fixed} / \u90E8\u5206 ${report.summary.improved} / \u672A\u6D88\u9664 ${report.summary.unresolved} / \u6076\u5316 ${report.summary.regressed} / \u8BC1\u636E\u4E0D\u8DB3 ${report.summary.inconclusive}`
+  );
+  for (const r of report.results) {
+    lines.push(`  \xB7 [${r.verdict}] ${r.file} ${r.ruleId}  ${r.before} \u2192 ${r.after}  ${r.reason}`);
+  }
+  if (report.evidence) {
+    lines.push(
+      `  \u8BC1\u636E: \u626B\u63CF\u6587\u4EF6 ${report.evidence.beforeScannedFiles} \u2192 ${report.evidence.afterScannedFiles}`
+    );
+  }
+  return lines.join("\n");
+}
+function runAcceptCommand(opts) {
+  if (!opts.acceptBefore || !opts.acceptAfter) {
+    console.error("[CLI] accept \u9700\u8981 --before <\u6539\u52A8\u524D\u62A5\u544A.json> \u4E0E --after <\u6539\u52A8\u540E\u62A5\u544A.json>");
+    process.exit(2);
+  }
+  const before = readReport(opts.acceptBefore, "\u6539\u52A8\u524D");
+  const after = readReport(opts.acceptAfter, "\u6539\u52A8\u540E");
+  const targets = (opts.acceptTargets ?? []).map(parseTarget);
+  const root = (0, import_node_path14.resolve)(opts.dir || after.projectRoot || process.cwd());
+  const result = evaluateAcceptance(before, after, targets, root);
+  if (opts.format === "json") {
+    console.log(JSON.stringify(result, null, 2));
+  } else {
+    console.log(formatText2(result));
+  }
+  if (!result.passed) process.exitCode = 1;
+}
+
 // src/index.ts
 function resolveBaseDir() {
   if (typeof __dirname !== "undefined") return __dirname;
@@ -524543,6 +525023,10 @@ zhshield \u2014 \u667A\u6C47\u7801\u76FE \u4EE3\u7801\u8D28\u91CF\u6CBB\u7406
   zhshield capability               \u68C0\u6D4B\u80FD\u529B\u77E9\u9635\uFF1A\u6BCF\u4E2A\u57DF\u300C\u58F0\u660E\u4E86\u591A\u5C11 / \u5B9E\u9645\u4F1A\u6267\u884C\u591A\u5C11\u300D
                                      \u6709 active \u89C4\u5219\u6C38\u8FDC\u4E0D\u4F1A\u6267\u884C\u65F6 exit 2\uFF08CI \u95E8\u7981\uFF09
   zhshield sop sync            \u4ECE\u4E91\u7AEF\u62C9\u53D6 SOP \u89C4\u5219\uFF08\u9A8C\u7B7E\u540E\u843D\u76D8\uFF0C\u4F9B\u65E0\u684C\u9762\u7AEF\u7684 CI \u4F7F\u7528\uFF09
+  zhshield accept --before <\u6539\u52A8\u524D.json> --after <\u6539\u52A8\u540E.json> [--target <file>:<ruleId> ...]
+                               \u4FEE\u590D\u9A8C\u6536\uFF1A\u5224\u5B9A\u6539\u52A8\u662F\u5426\u771F\u7684\u6D88\u9664\u4E86\u6307\u5B9A\u95EE\u9898\uFF08\u6309 (\u6587\u4EF6,\u89C4\u5219)
+                               \u8BA1\u6570\u6BD4\u5BF9\uFF0C\u4E0D\u53D7\u884C\u53F7\u4F4D\u79FB\u5F71\u54CD\uFF09\u3002\u5168\u90E8 fixed \u65F6 exit 0\uFF0C
+                               \u672A\u6D88\u9664/\u6076\u5316/\u8BC1\u636E\u4E0D\u8DB3\u65F6 exit 1
   zhshield help                \u663E\u793A\u6B64\u5E2E\u52A9
 
 \u9009\u9879:
@@ -524561,6 +525045,11 @@ zhshield \u2014 \u667A\u6C47\u7801\u76FE \u4EE3\u7801\u8D28\u91CF\u6CBB\u7406
   --format <fmt>  \u62A5\u544A\u683C\u5F0F: text(\u9ED8\u8BA4) | json | sarif
   --report <path> \u673A\u5668\u53EF\u8BFB\u62A5\u544A\u8F93\u51FA\u8DEF\u5F84 (json/sarif \u65F6\u751F\u6548)
   --fail-on <lvl> \u963B\u65AD\u9608\u503C: guard/refactor/pipeline \u9ED8\u8BA4 error | inspect \u9ED8\u8BA4 none(\u4EC5\u62A5\u544A) | warning | info | \u5408\u6CD5\u503C: error | warning | info | none
+
+  accept \u4E13\u7528:
+  --before <path> \u6539\u52A8\u524D\u7684\u91CD\u6784\u62A5\u544A\uFF08json\uFF09
+  --after <path>  \u6539\u52A8\u540E\u7684\u91CD\u6784\u62A5\u544A\uFF08json\uFF09
+  --target <f:r>  \u9A8C\u6536\u76EE\u6807 <\u6587\u4EF6>:<\u89C4\u5219id>\uFF0C\u53EF\u91CD\u590D\uFF1B\u7701\u7565\u5219\u505A\u6574\u4F53\u8D8B\u52BF\u6BD4\u5BF9
 `);
 }
 function parseArgs(argv) {
@@ -524627,6 +525116,36 @@ function applyBooleanFlag(arg, opts) {
       return false;
   }
 }
+var VALUE_FLAGS = {
+  "--dir": (o, v) => {
+    o.dir = v || o.dir;
+  },
+  "--format": (o, v) => {
+    o.format = v || o.format;
+  },
+  "--report": (o, v) => {
+    o.report = v || o.report;
+  },
+  "--domains": (o, v) => {
+    o.domains = v || o.domains;
+  },
+  "--before": (o, v) => {
+    o.acceptBefore = v || o.acceptBefore;
+  },
+  "--after": (o, v) => {
+    o.acceptAfter = v || o.acceptAfter;
+  },
+  "--target": (o, v) => {
+    if (v) (o.acceptTargets ??= []).push(v);
+  }
+};
+function applyFailOn(opts, raw) {
+  if (!isFailOnValue(raw)) {
+    console.error(`[CLI] \u975E\u6CD5 --fail-on \u503C: ${raw ?? "(\u7A7A)"}\uFF0C\u5408\u6CD5\u503C: ${FAIL_ON_VALUES.join(" | ")}`);
+    process.exit(2);
+  }
+  opts.failOn = raw;
+}
 function parseFlags(args, opts) {
   let explicitFailOn = false;
   for (let i = 1; i < args.length; i++) {
@@ -524636,31 +525155,17 @@ function parseFlags(args, opts) {
       i = hookNext;
       continue;
     }
-    switch (args[i]) {
-      case "--dir":
-        opts.dir = args[++i] || opts.dir;
-        break;
-      case "--format":
-        opts.format = args[++i] || opts.format;
-        break;
-      case "--report":
-        opts.report = args[++i] || opts.report;
-        break;
-      case "--domains":
-        opts.domains = args[++i] || opts.domains;
-        break;
-      case "--fail-on": {
-        const raw = args[++i];
-        if (!isFailOnValue(raw)) {
-          console.error(
-            `[CLI] \u975E\u6CD5 --fail-on \u503C: ${raw ?? "(\u7A7A)"}\uFF0C\u5408\u6CD5\u503C: ${FAIL_ON_VALUES.join(" | ")}`
-          );
-          process.exit(2);
-        }
-        opts.failOn = raw;
-        explicitFailOn = true;
-        break;
-      }
+    const token = args[i];
+    if (token === "--fail-on") {
+      applyFailOn(opts, args[i + 1]);
+      explicitFailOn = true;
+      i++;
+      continue;
+    }
+    const handler = VALUE_FLAGS[token];
+    if (handler) {
+      handler(opts, args[i + 1]);
+      i++;
     }
   }
   return explicitFailOn;
@@ -524684,47 +525189,61 @@ async function main() {
     handleError(reporter, err);
   }
 }
+function createRunner(opts, projectDir, sopDir) {
+  const machineReadable = opts.format === "json" || opts.format === "sarif";
+  const logOpt = machineReadable ? { logStream: "stderr" } : {};
+  const config = sopDir ? { configDir: sopDir, ...logOpt } : machineReadable ? logOpt : void 0;
+  return new PipelineRunner(projectDir, config);
+}
+function warnBlindScan(summary) {
+  if (summary.total !== 0) return;
+  console.error(
+    "[CLI] ============================================================\n[CLI] \u964D\u7EA7\u8B66\u544A: SOP \u89C4\u5219\u6CE8\u518C\u4E3A 0 \u6761 \u2014 \u5F15\u64CE\u5904\u4E8E\u76F2\u68C0\u72B6\u6001\uFF0C\u6240\u6709\u68C0\u67E5\u5C06\u9ED8\u8BA4\u901A\u8FC7\u3002\n[CLI] \u8BF7\u68C0\u67E5\u89C4\u5219\u76EE\u5F55\uFF08presets/sop-templates \u4E0B\u5E94\u5305\u542B guard/inspect/security/sentinel/evolve \u57DF\u76EE\u5F55\uFF09\u3002\n[CLI] ============================================================\n"
+  );
+  process.exitCode = 2;
+}
+async function dispatchCommand(ctx) {
+  const { runner, opts, reporter, projectDir } = ctx;
+  switch (opts.command) {
+    case "guard":
+      await runGuardCommand(runner, opts, reporter, projectDir);
+      return;
+    case "inspect":
+      await runInspectCommand(runner, opts, reporter, projectDir);
+      return;
+    case "refactor":
+      await runRefactorCommand(runner, opts, reporter, projectDir);
+      return;
+    case "pipeline":
+      await runPipelineCommand(runner, opts, { reporter, projectDir });
+      return;
+    case "baseline":
+      await runBaselineCommand(runner, opts, reporter, projectDir);
+      return;
+    case "capability":
+      await runCapabilityCommand(runner, opts);
+      return;
+    case "accept":
+      runAcceptCommand(opts);
+      return;
+    default:
+      console.error(`\u672A\u77E5\u547D\u4EE4: ${opts.command}`);
+      printUsage();
+      process.exit(1);
+  }
+}
 async function runPipeline(opts, reporter) {
   if (opts.command === "sop") {
     await runSopSync(opts);
     return;
   }
   const projectDir = resolveProjectDir(opts.dir);
-  const sopDir = resolveBundledSopDir(baseDir);
-  const runner = new PipelineRunner(projectDir, sopDir ? { configDir: sopDir } : void 0);
+  const runner = createRunner(opts, projectDir, resolveBundledSopDir(baseDir));
   const summary = await loadSopRulesWithCloud(runner);
   for (const line of formatSopSourceBanner(summary)) console.error(line);
   setSopSourceSummary(summary);
-  if (opts.sop && summary.total === 0) {
-    console.error(
-      "[CLI] ============================================================\n[CLI] \u964D\u7EA7\u8B66\u544A: SOP \u89C4\u5219\u6CE8\u518C\u4E3A 0 \u6761 \u2014 \u5F15\u64CE\u5904\u4E8E\u76F2\u68C0\u72B6\u6001\uFF0C\u6240\u6709\u68C0\u67E5\u5C06\u9ED8\u8BA4\u901A\u8FC7\u3002\n[CLI] \u8BF7\u68C0\u67E5\u89C4\u5219\u76EE\u5F55\uFF08presets/sop-templates \u4E0B\u5E94\u5305\u542B guard/inspect/security/sentinel/evolve \u57DF\u76EE\u5F55\uFF09\u3002\n[CLI] ============================================================\n"
-    );
-    process.exitCode = 2;
-  }
-  switch (opts.command) {
-    case "guard":
-      await runGuardCommand(runner, opts, reporter, projectDir);
-      break;
-    case "inspect":
-      await runInspectCommand(runner, opts, reporter, projectDir);
-      break;
-    case "refactor":
-      await runRefactorCommand(runner, opts, reporter, projectDir);
-      break;
-    case "pipeline":
-      await runPipelineCommand(runner, opts, { reporter, projectDir });
-      break;
-    case "baseline":
-      await runBaselineCommand(runner, opts, reporter, projectDir);
-      break;
-    case "capability":
-      await runCapabilityCommand(runner, opts);
-      break;
-    default:
-      console.error(`\u672A\u77E5\u547D\u4EE4: ${opts.command}`);
-      printUsage();
-      process.exit(1);
-  }
+  if (opts.sop) warnBlindScan(summary);
+  await dispatchCommand({ runner, opts, reporter, projectDir });
   await runner.destroy();
 }
 async function runSopSync(opts) {

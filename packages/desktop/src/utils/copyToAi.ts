@@ -72,17 +72,35 @@ function pushDomainRequirements(lines: string[], domain: string): void {
   lines.push('');
 }
 
+/**
+ * 单条问题渲染成提示词里的清单项。
+ *
+ * 导出而非留在 `buildAiFixPrompt` 内部：核实提示词要用**同一套字段与措辞**。
+ * 两处各写一遍等于让「复制给 AI」与「交给 Agent 核实」对同一个问题给出
+ * 两种描述，而用户会据此怀疑到底哪边说的是真的。
+ *
+ * `headerKey` 允许核实侧换成自己的标题模板（它要标明「这一类」，而不只是「问题 N」）。
+ */
+export function renderIssueForPrompt(
+  issue: AiFixIssue,
+  index: number,
+  headerKey = 'ai.copyFix.issueHeader',
+): string[] {
+  const lines: string[] = [t(headerKey, { number: index + 1, source: issue.source })];
+  lines.push(t('ai.copyFix.ruleLabel', { ruleId: issue.ruleId }));
+  if (issue.severity) lines.push(t('ai.copyFix.severityLabel', { severity: issue.severity }));
+  const location = [issue.file, issue.line, issue.column].filter((v) => v != null).join(':');
+  if (location) lines.push(t('ai.copyFix.locationLabel', { location }));
+  lines.push(t('ai.copyFix.messageLabel', { message: issue.message }));
+  if (issue.suggestion)
+    lines.push(t('ai.copyFix.suggestionLabel', { suggestion: issue.suggestion }));
+  return lines;
+}
+
 export function buildAiFixPrompt(projectPath: string, issues: readonly AiFixIssue[]): string {
   const lines: string[] = [t('ai.copyFix.promptIntro'), ''];
   issues.forEach((issue, index) => {
-    lines.push(t('ai.copyFix.issueHeader', { number: index + 1, source: issue.source }));
-    lines.push(t('ai.copyFix.ruleLabel', { ruleId: issue.ruleId }));
-    if (issue.severity) lines.push(t('ai.copyFix.severityLabel', { severity: issue.severity }));
-    const location = [issue.file, issue.line, issue.column].filter((v) => v != null).join(':');
-    if (location) lines.push(t('ai.copyFix.locationLabel', { location }));
-    lines.push(t('ai.copyFix.messageLabel', { message: issue.message }));
-    if (issue.suggestion)
-      lines.push(t('ai.copyFix.suggestionLabel', { suggestion: issue.suggestion }));
+    lines.push(...renderIssueForPrompt(issue, index));
     lines.push('');
   });
   lines.push(t('ai.copyFix.projectPathLabel', { projectPath }));

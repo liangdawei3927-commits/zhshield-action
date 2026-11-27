@@ -13,7 +13,7 @@
  * 依赖方向：本模块 → @zh/guard 的 WhitelistManager（只读）。不反向依赖任何 IPC 层。
  */
 
-import { WhitelistManager } from '@zh/guard';
+import { WhitelistManager } from '@zh/guard/whitelist-manager.js';
 import type { DiagnosticEntry } from './zh-diagnostics-types';
 
 /** 被白名单压制的一条问题：连同命中条目一起带出 */

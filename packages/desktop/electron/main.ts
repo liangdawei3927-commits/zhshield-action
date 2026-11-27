@@ -27,12 +27,14 @@ import { registerTasksIpc } from './ipc/tasks';
 import { buildTaskManager } from './task-manager';
 import { registerGuardHooksIpc } from './ipc/guard-hooks';
 import { registerGuardConfigIpc } from './ipc/guard-config';
+import { registerChatIpc } from './ipc/chat';
 import { registerSentinelIpc } from './ipc/sentinel';
 import { registerFeedbackIpc } from './ipc/feedback';
 import { registerEvolveIpc } from './ipc/evolve';
 import { registerBackupIpc } from './ipc/backup';
 import { registerSchedulerIpc } from './ipc/scheduler';
 import { registerE2eObservationIpc } from './ipc/e2e-observation';
+import { registerDocsIpc } from './ipc/docs-files';
 import { preheatPipelineWorker, disposePipelineWorker } from './pipeline-host';
 import { setupAutoUpdater } from './auto-updater';
 import { enforceTrustedIpcSender } from './ipc-security';
@@ -321,6 +323,7 @@ const taskManager = buildTaskManager();
 registerTasksIpc(taskManager);
 registerEnginesIpc(taskManager);
 registerGuardHooksIpc();
+registerChatIpc();
 registerGuardConfigIpc();
 registerSentinelIpc();
 registerFeedbackIpc();
@@ -329,6 +332,7 @@ if (FEATURE_EVOLVE_ENABLED) {
 }
 registerBackupIpc();
 registerSchedulerIpc();
+registerDocsIpc();
 
 // ─── 测试专用观测 IPC（仅 e2e 门控，不污染生产 API 面）────
 // 供 e2e 删除全链用例观测主进程内存态（5 表软删计数 / cachedProfile 归属 / 孤儿行预置）。

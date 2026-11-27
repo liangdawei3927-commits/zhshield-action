@@ -26,6 +26,15 @@ export type { AutoFixBackupManifest, RestoreBackupResult } from './auto-fix-appl
 export { listAutoFixBackups, restoreAutoFixBackup } from './auto-fix-backup';
 export type { AutoFixBackupEntry, RestoreAutoFixResult } from './auto-fix-backup';
 
+// 修复验收：按 (文件, 规则) 计数比对判定「是否真的修好」，不依赖行列
+export { evaluateAcceptance, countByFileAndRule } from './acceptance';
+export type {
+  AcceptanceTarget,
+  AcceptanceVerdict,
+  AcceptanceResult,
+  AcceptanceReport,
+} from './acceptance';
+
 export type {
   CodeSmell,
   FileSmellReport,

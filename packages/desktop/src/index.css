@@ -126,7 +126,7 @@
   --zh-font-2xl: 26px;
 }
 
-/* ── dracula (深墨青·夜间): 只覆盖颜色; 成功/信息色阶沿用 :root teal/智靛 ── */
+/* ── dracula (深墨青·夜间): 只覆盖颜色; 四套语义色阶按「深底浅字」重排 ── */
 [data-theme='dracula'] {
   /* 品牌色阶 (提亮青蓝, VI §6.1 暗色档: 主色用 #2DD4BF) */
   --zh-brand-50: 20 45 41;
@@ -165,6 +165,63 @@
   --zh-line-default: 40 54 51;
   --zh-scrollbar-thumb: 58 74 70;
   --zh-scrollbar-thumb-hover: 92 106 101;
+
+  /* ── 语义色阶：深色下必须整阶反转方向 ─────────────────────────
+   * 浅色主题的规律是「阶数越大越深」（50 = 近乎白底、700 = 深字）。
+   * 深色主题里这条规律会把界面毁掉：`bg-danger-50` 变成一块刺眼的白粉，
+   * 而配在同一处的 `text-danger-700` 是深红，压在深底上几乎看不见 ——
+   * 群聊里的「未给出回应」「停止」按钮、缺失成员提示条全是这副样子。
+   *
+   * 所以这里把四套色阶按「深底浅字」重排：50~300 是深色底纹，
+   * 500~700 是浅色文字，800~900 留给「再亮一档」。色相不变，
+   * 于是 `bg-x-50 text-x-700` 这种组合在两侧都成立，组件不必各自判断主题。
+   *
+   * 只改色阶、不改 `--zh-danger` 这类单值语义色：它们是「实底 + 白字」
+   * 用的（删除按钮），单值在深色下已经是提亮档。
+   */
+  --zh-danger-50: 48 22 24;
+  --zh-danger-100: 66 28 30;
+  --zh-danger-200: 98 38 41;
+  --zh-danger-300: 148 58 62;
+  --zh-danger-400: 205 90 94;
+  --zh-danger-500: 235 105 108;
+  --zh-danger-600: 200 62 66;
+  --zh-danger-700: 252 165 165;
+  --zh-danger-800: 254 202 202;
+  --zh-danger-900: 254 226 226;
+
+  --zh-success-50: 18 44 34;
+  --zh-success-100: 24 58 45;
+  --zh-success-200: 34 84 64;
+  --zh-success-300: 48 126 94;
+  --zh-success-400: 70 172 122;
+  --zh-success-500: 45 200 138;
+  --zh-success-600: 16 150 104;
+  --zh-success-700: 110 231 183;
+  --zh-success-800: 167 243 208;
+  --zh-success-900: 209 250 229;
+
+  --zh-warning-50: 46 36 18;
+  --zh-warning-100: 62 46 18;
+  --zh-warning-200: 94 66 22;
+  --zh-warning-300: 148 102 30;
+  --zh-warning-400: 216 152 44;
+  --zh-warning-500: 240 175 70;
+  --zh-warning-600: 200 122 24;
+  --zh-warning-700: 252 211 77;
+  --zh-warning-800: 253 230 138;
+  --zh-warning-900: 254 243 199;
+
+  --zh-info-50: 28 32 60;
+  --zh-info-100: 36 42 82;
+  --zh-info-200: 52 62 120;
+  --zh-info-300: 80 94 172;
+  --zh-info-400: 112 128 222;
+  --zh-info-500: 132 146 240;
+  --zh-info-600: 96 114 232;
+  --zh-info-700: 179 190 248;
+  --zh-info-800: 212 219 251;
+  --zh-info-900: 230 234 253;
 }
 
 * {
@@ -199,6 +256,15 @@ body {
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgb(var(--zh-scrollbar-thumb-hover));
+}
+
+/* 藏滚动条但保留滚动能力：文档标签条在 44px 栏头里，6px 的横向槽会挤掉标签高度 */
+.zh-no-scrollbar {
+  scrollbar-width: none;
+}
+
+.zh-no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @keyframes fadeInUp {
@@ -309,6 +375,91 @@ body {
   transform: scale(0.96);
   transition-duration: 0.1s, 0.15s, 0.15s;
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1), ease, ease;
+}
+
+/* ─── 输入框边框呼吸：静态提示「这里可输入」，不抢焦点态 ───
+ * 只动边框色与贴边光晕，不动布局/transform（避免与 Bounce 的缩放叠加）。
+ * focus / focus-within 时整段 animation 关掉，由 focus:border-brand 完全接管 ——
+ * CSS animation 的优先级高于普通类声明，若不停掉，聚焦时边框仍会被呼吸改写。
+ * 周期 2.6s 对称 ease-in-out：太快像告警，太慢像卡死。
+ */
+@keyframes zh-input-breathe {
+  0%,
+  100% {
+    border-color: rgb(var(--zh-line));
+    box-shadow: 0 0 0 0 rgb(var(--zh-brand) / 0.18);
+  }
+  50% {
+    border-color: rgb(var(--zh-brand) / 0.5);
+    box-shadow: 0 0 0 3px rgb(var(--zh-brand) / 0.06);
+  }
+}
+
+.zh-input-breathe {
+  animation: zh-input-breathe 2.6s ease-in-out infinite;
+}
+
+.zh-input-breathe:focus,
+.zh-input-breathe:focus-within {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zh-input-breathe {
+    animation: none;
+  }
+}
+
+/* ─── 聊天输入卡片：入场弹跳 + 边框呼吸共存 ───
+ * 同一元素只能有一份 animation 声明（后写的整条覆盖前一条），
+ * `.zh-bounce` 已占用 `zh-bounce-enter`，若再挂 `.zh-input-breathe` 会把入场弹跳挤掉。
+ * 故这里把两条动画并列写在一处，并用双类选择器提高优先级，不依赖声明顺序。
+ * 聚焦时只保留入场弹跳、停掉呼吸 —— 呼吸会改写 border-color，
+ * 不停就会盖住 `focus-within:border-brand-400` 的聚焦态。
+ */
+.zh-bounce.zh-composer-breathe {
+  animation:
+    zh-bounce-enter 0.45s ease backwards,
+    zh-input-breathe 2.6s ease-in-out infinite;
+}
+
+.zh-bounce.zh-composer-breathe:focus-within {
+  animation: zh-bounce-enter 0.45s ease backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zh-bounce.zh-composer-breathe,
+  .zh-bounce.zh-composer-breathe:focus-within {
+    animation: zh-bounce-enter 0.45s ease backwards;
+  }
+}
+
+/* ─── Agent 竖栏：macOS Dock 式放大（尺寸按到指针的距离连续衰减） ───
+ * 只缩放图标本体、不缩放整格：72px 竖栏配 overflow-y-auto 会把放大后的
+ * 12px 文字标签和角标一起裁掉。34px × 1.42 = 48.3px 仍落在 64px 格子里。
+ * 该层是 .zh-bounce 的「孙级」，与 Bounce 的入场 / 按压 transform 分属
+ * 不同元素 —— 叠加生效，不会被 .zh-bounce > * 重写。
+ * 缩放值由 ProviderRail 每个 pointermove 写进 --dock-scale（见 dock-magnify.ts）。
+ */
+.zh-dock-icon {
+  transform: translateZ(0) scale(var(--dock-scale, 1));
+  transform-origin: center center;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+/* 指针移动期间短线跟手（Dock 是「位置 → 尺寸」的即时映射，拖长会显迟钝）；
+   离开时组件移除该属性，回落到 0.18s 平滑收起，不会「啪」地弹回。 */
+[data-dock-tracking='1'] .zh-dock-icon {
+  transition-duration: 0.05s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zh-dock-icon,
+  [data-dock-tracking='1'] .zh-dock-icon {
+    transform: none;
+    transition: none;
+  }
 }
 
 /* ─── 扫描进度条不确定态：任务已启动但尚无百分比时，亮块在轨道内来回扫动 ─── */

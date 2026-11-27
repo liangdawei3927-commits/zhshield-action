@@ -169,7 +169,7 @@ function useSecretActions(refresh: () => Promise<void>): {
   return { handleMarkRotating, handleVerifyRotated, handleDismiss };
 }
 
-function toAiIssue(finding: SecretReportData['findings'][number]): AiFixIssue {
+export function secretFindingToAiIssue(finding: SecretReportData['findings'][number]): AiFixIssue {
   const typeKey = SECRET_TYPE_LABEL[finding.type] ?? 'page.secrets.type.genericApiKey';
   const sevKey = SECRET_SEVERITY_CONFIG[finding.severity]?.labelKey ?? finding.severity;
   return {
@@ -188,7 +188,7 @@ function useSecretsCopyToAi(projectPath: string): {
   copyToAi: (finding: SecretReportData['findings'][number]) => void;
   copyAllToAi: (findings: SecretReportData['findings']) => void;
 } {
-  return useCopyIssuesToAi(projectPath, toAiIssue);
+  return useCopyIssuesToAi(projectPath, secretFindingToAiIssue);
 }
 
 export function useSecretsPage(projectPath: string) {

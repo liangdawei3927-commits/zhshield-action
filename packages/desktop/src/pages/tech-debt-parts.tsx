@@ -4,7 +4,9 @@ import { PipelineTaskEmptyState } from '../components/business/PipelineTaskEmpty
 import { useT } from '../i18n';
 import { ResultCard } from '../components/ui/ResultCard';
 import { CopyToAiButton } from '../components/ui/CopyToAiButton';
-import { CopyAllToAiButton } from '../components/ui/CopyAllToAiButton';
+import { VerifySingleIssueButton } from '../components/ui/VerifyWithAgentsButton';
+import { VerifyActionsRow } from '../components/ui/VerifyActionsRow';
+import { techDebtActionToAiIssue } from './tech-debt-logic';
 import { SectionTitle } from '../components/ui/SectionTitle';
 import { BrandMarkIcon, FeatureIcon, SectionIcon } from '../components/ui/Icons';
 import { ACTION_STATUS_CONFIG, DEBT_CATEGORY_CONFIG, DEBT_CATEGORY_ORDER } from './tech-debt-logic';
@@ -168,7 +170,12 @@ function TechDebtActionHeader({
           {t('page.techdebt.recommended')}
         </span>
       )}
-      <CopyToAiButton className="ml-auto" onClick={() => onCopyToAi?.(action)} />
+      <VerifySingleIssueButton
+        issue={techDebtActionToAiIssue(action)}
+        domainLabel={t('nav.techdebt')}
+        className="ml-auto"
+      />
+      <CopyToAiButton onClick={() => onCopyToAi?.(action)} />
       <span className="text-[11px] shrink-0" style={{ color: statusCfg.color }}>
         {t(statusCfg.labelKey)}
       </span>
@@ -261,7 +268,12 @@ export function TechDebtActionsCard({
         label={t('page.techdebt.topActions')}
         right={
           sorted.length > 0 ? (
-            <CopyAllToAiButton onClick={() => onCopyAllToAi?.(sorted)} />
+            <VerifyActionsRow
+              issues={sorted.map(techDebtActionToAiIssue)}
+              title={t('page.techdebt.topActions')}
+              domainLabel={t('nav.techdebt')}
+              onCopyAll={() => onCopyAllToAi?.(sorted)}
+            />
           ) : (
             <span className="text-xs text-zh-muted">{t('page.techdebt.topActionsHint')}</span>
           )

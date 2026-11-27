@@ -8,7 +8,7 @@ import {
 } from '../services/engineApi';
 import type { TechDebtReportData } from '../types/electron';
 import { useToast } from '../components/ui/Toast';
-import { copyIssuesToAi } from '../utils/copyToAi';
+import { copyIssuesToAi, type AiFixIssue } from '../utils/copyToAi';
 import { useDomainRunState, type DomainRunState } from './domain-run-state';
 import { useRunWithReport } from '../hooks/useRunWithReport';
 import { isCancelledError } from '../services/cancel-error';
@@ -259,6 +259,24 @@ function useTechDebtRun(projectPath: string): DomainRunState & {
   };
 }
 
+/**
+ * 技术债行动项 → AI 修复/核实问题条目。
+ *
+ * 导出（而非只作 `useTechDebtCopyToAi` 内部闭包）：单条复制、整表复制与
+ * 「多Agent核实」必须是同一份映射 —— 分开写会让同一条偿还建议在三处
+ * 出现三种说法。
+ */
+export function techDebtActionToAiIssue(
+  action: TechDebtReportData['actionList'][number],
+): AiFixIssue {
+  return {
+    source: t('page.techdebt.source'),
+    ruleId: action.actionId,
+    message: `${action.module} — ${t(`page.techdebt.category.${action.category}`)} (ROI: ${action.roi})`,
+    domain: 'techdebt',
+  };
+}
+
 function useTechDebtCopyToAi(projectPath: string): {
   copyToAi: (action: TechDebtReportData['actionList'][number]) => void;
   copyAllToAi: (actions: TechDebtReportData['actionList']) => void;
@@ -267,14 +285,7 @@ function useTechDebtCopyToAi(projectPath: string): {
 
   const copyToAi = useCallback(
     (action: TechDebtReportData['actionList'][number]) => {
-      copyIssuesToAi(projectPath, toast, [
-        {
-          source: t('page.techdebt.source'),
-          ruleId: action.actionId,
-          message: `${action.module} — ${t(`page.techdebt.category.${action.category}`)} (ROI: ${action.roi})`,
-          domain: 'techdebt',
-        },
-      ]);
+      copyIssuesToAi(projectPath, toast, [techDebtActionToAiIssue(action)]);
     },
     [projectPath, toast],
   );
@@ -282,15 +293,7 @@ function useTechDebtCopyToAi(projectPath: string): {
   const copyAllToAi = useCallback(
     (actions: TechDebtReportData['actionList']) => {
       if (actions.length === 0) return;
-      copyIssuesToAi(
-        projectPath,
-        toast,
-        actions.map((action) => ({
-          source: t('page.techdebt.source'),
-          ruleId: action.actionId,
-          message: `${action.module} — ${t(`page.techdebt.category.${action.category}`)} (ROI: ${action.roi})`,
-        })),
-      );
+      copyIssuesToAi(projectPath, toast, actions.map(techDebtActionToAiIssue));
     },
     [projectPath, toast],
   );

@@ -27,6 +27,16 @@ export interface CLIOptions {
   /** `sop` 命令的子动作；目前只有 sync（缺省值） */
   sopAction?: 'sync';
   /**
+   * `accept` 命令的前后两份重构报告路径。
+   *
+   * 单独建模而不是塞进 `report`（输出路径）：这两个是**输入**，`--report` 是**输出**，
+   * 混用会让「验收报告写到哪」与「拿哪份报告比对」变成同一个开关，语义打架。
+   */
+  acceptBefore?: string;
+  acceptAfter?: string;
+  /** `accept --target <file>:<ruleId>`，可多次给出；空 = 整体趋势比对 */
+  acceptTargets?: string[];
+  /**
    * `--hook <pre-commit|pre-push>`：由 git 钩子触发的门禁判定阶段。
    *
    * 语义与 `--sop` 一致（纯判定、只读各域既有结论、不派发扫描器，见《07》O8），

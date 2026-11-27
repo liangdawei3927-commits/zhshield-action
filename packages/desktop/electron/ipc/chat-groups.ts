@@ -1,0 +1,276 @@
+/**
+ * 群聊组 CRUD 的 IPC（016 起）。
+ *
+ * ## 二级侧边栏要什么，这里就给什么
+ *
+ * 侧边栏每个组要显示：组名、有几个话题、拉进了哪几家、最后一次动是什么时候。
+ * 这些都在主进程聚合好再回传（`chatGroups:list`），而不是让渲染层拿全量会话
+ * 自己 groupBy —— 同一份聚合逻辑写两处必然对不上。
+ *
+ * ## 新建组时默认拉谁
+ *
+ * 取 `DEFAULT_GROUP_PROVIDERS`（Claude + Codex），不是全量五家：
+ * 全拉会让第一次发言就撞上未登录的那几家。这条规则住在渲染层的
+ * `provider-catalog.ts` 里（它是展示真源），这里 import 它即可 ——
+ * 主进程本来就在 import 渲染层的 `chat-core.ts`（纯逻辑，无 React 依赖）。
+ */
+import { ipcMain } from 'electron';
+import {
+  createChatGroup,
+  deleteChatGroup,
+  deleteChatGroupMember,
+  lastGroupMessage,
+  listChatGroupMembers,
+  listChatGroups,
+  listGroupSessions,
+  renameChatGroup,
+  updateChatGroupMeta,
+  upsertChatGroupMember,
+} from '@zh/db';
+import type { ChatGroupRow } from '@zh/db';
+import { BUILTIN_AGENTS } from '../../src/agent-chat/chat-core';
+import { DEFAULT_GROUP_PROVIDERS, PROVIDER_CATALOG } from '../../src/agent-chat/provider-catalog';
+import type { ChatGroupSummary, GroupMember } from '../../src/agent-chat/chat-contract';
+import { toGroupMember } from './chat-agents';
+import { getDb, requireDbReady, whenDbReady } from '../ipc-context';
+
+function newGroupId(): string {
+  return `grp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * 组摘要：把「哪几家、最后一次动、最后一句说了什么」一次算好。
+ *
+ * `providers` 去重但保序：侧边栏画成员头像拼图时，用户认的是「顺序稳定」，
+ * 用 Set 直接转数组会按插入序变化而不易察觉地跳位。
+ *
+ * `lastMessage` 的作者名在这里定死：人类发言显示「我」（渲染层拿不到
+ * 「谁是人类」以外的信息），AI 发言用它在本会话里的展示名，缺失时回落 author_key。
+ */
+function summarize(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  group: ChatGroupRow,
+): ChatGroupSummary {
+  const sessions = listGroupSessions(db, group.id);
+  const members = listChatGroupMembers(db, group.id);
+  const providers: string[] = [];
+  for (const m of members) {
+    if (!providers.includes(m.provider)) providers.push(m.provider);
+  }
+  // 最近活动取「组自身的 updated_at」与「最新会话 updated_at」的较大者：
+  // 只开会话不发一言时，组也需要往上浮，否则用户新建的话题看不见
+  const latestSession = sessions[0]?.updated_at ?? '';
+  const last = lastGroupMessage(db, group.id);
+  return {
+    id: group.id,
+    name: group.name,
+    announcement: group.announcement ?? '',
+    project_id: group.project_id,
+    sessionCount: sessions.length,
+    providers,
+    lastActiveAt: latestSession > group.updated_at ? latestSession : group.updated_at,
+    lastMessage: last
+      ? {
+          authorName: last.author_kind === 'user' ? '我' : (last.author_name ?? 'AI'),
+          text: last.content,
+          createdAt: last.created_at,
+        }
+      : null,
+    created_at: group.created_at,
+    updated_at: group.updated_at,
+  };
+}
+
+/** 内置厂商 id 白名单：渲染层传来的值不可全信，未知厂商会变成跑不起来的成员 */
+const KNOWN_PROVIDERS: readonly string[] = PROVIDER_CATALOG.map((p) => p.id);
+
+/**
+ * 把组的「内置成员」对齐到给定厂商列表（建群与「邀请 Agent」共用）。
+ *
+ * 两步而非一步替换：**先补后删**。中途任何一步抛错时，最坏结果是「多留一个成员」，
+ * 而不是「先把人全删了、再补的时候失败」—— 后者会让用户在界面上看到一个空群。
+ *
+ * **只动内置成员**（`agent_key === provider` 的那批）。自定义成员是用户在
+ * Agent 编辑器里建的（`custom_<n>`），它们的 provider 与别人可能相同；
+ * 按 provider 一刀切会把它们连带删掉，且用户完全看不出是谁干的。
+ */
+function syncProviders(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  groupId: string,
+  providers: readonly string[],
+): void {
+  const wanted = providers.filter(
+    (p, i) => KNOWN_PROVIDERS.includes(p) && providers.indexOf(p) === i,
+  );
+  wanted.forEach((provider, index) => {
+    const tpl = BUILTIN_AGENTS.find((a) => a.provider === provider);
+    upsertChatGroupMember(db, {
+      groupId,
+      agentKey: tpl?.key ?? provider,
+      provider,
+      model: tpl?.model ?? null,
+      name: tpl?.name ?? provider,
+      duty: tpl?.duty ?? '',
+      systemPrompt: tpl?.systemPrompt ?? '',
+      sortOrder: index,
+    });
+  });
+  for (const m of listChatGroupMembers(db, groupId)) {
+    if (m.agent_key !== m.provider) continue;
+    if (wanted.includes(m.provider)) continue;
+    deleteChatGroupMember(db, groupId, m.agent_key);
+  }
+}
+
+/**
+ * 群组的读与建。
+ *
+ * 原先把 7 个 handler 挤在 `registerGroupCrud` 一个函数里（100 行、圈复杂度 16），
+ * 按「读建 / 改属性 / 成员」拆开，每段只看一件事。
+ */
+function registerGroupReadCreate(): void {
+  ipcMain.handle('chatGroups:list', async (_e, projectPath?: string | null) => {
+    const db = await requireDbReady();
+    if (!db) return { ok: false, groups: [], error: '数据库不可用' };
+    const groups = listChatGroups(db, projectPath ?? undefined).map((g) => summarize(db, g));
+    // 按最近活动排序：二级侧边栏里用户最先想点的是刚聊过的那个
+    groups.sort((a, b) => (a.lastActiveAt < b.lastActiveAt ? 1 : -1));
+    return { ok: true, groups };
+  });
+
+  ipcMain.handle(
+    'chatGroups:create',
+    async (
+      _e,
+      payload:
+        | { projectPath?: string | null; name?: string; announcement?: string; providers?: string[] }
+        | undefined,
+    ) => {
+      const db = await requireDbReady();
+      if (!db) return { ok: false, error: '数据库不可用' };
+
+      const providers = payload?.providers ?? DEFAULT_GROUP_PROVIDERS;
+      if (providers.length === 0) return { ok: false, error: '群里至少要留一个 Agent' };
+
+      const group = createChatGroup(db, {
+        id: newGroupId(),
+        projectId: payload?.projectPath ?? null,
+        name: payload?.name?.trim() || '新群聊',
+        announcement: payload?.announcement ?? '',
+      });
+      // 成员直接落库：空组在界面上没有任何可发言的人，用户会以为功能坏了
+      syncProviders(db, group.id, providers);
+      return { ok: true, group: summarize(db, group) };
+    },
+  );
+}
+
+/** 改群名 / 群公告 / 成员 / 删除 */
+function registerGroupMutations(): void {
+  /**
+   * 改群名 / 群公告（弹窗一次提交）。
+   *
+   * 与 `chatGroups:rename` 并存：改名是既有调用路径，保留它不必让老调用方改协议；
+   * 而「公告」只走这里。两项都给才写两项，只给一项时另一项不动。
+   */
+  ipcMain.handle(
+    'chatGroups:update',
+    async (_e, payload: { groupId: string; name?: string; announcement?: string }) => {
+      const db = await requireDbReady();
+      if (!db) return { ok: false, error: '数据库不可用' };
+      const name = payload.name?.trim();
+      if (payload.name !== undefined && !name) return { ok: false, error: '群名不能为空' };
+      updateChatGroupMeta(db, payload.groupId, {
+        ...(name === undefined ? {} : { name }),
+        ...(payload.announcement === undefined ? {} : { announcement: payload.announcement }),
+      });
+      return { ok: true };
+    },
+  );
+
+  /** 邀请 / 移出 Agent：整组厂商列表一次提交（与弹窗的勾选一致） */
+  ipcMain.handle(
+    'chatGroups:setProviders',
+    async (_e, payload: { groupId: string; providers: string[] }) => {
+      const db = await requireDbReady();
+      if (!db) return { ok: false, error: '数据库不可用' };
+      if (payload.providers.length === 0) return { ok: false, error: '群里至少要留一个 Agent' };
+      syncProviders(db, payload.groupId, payload.providers);
+      return { ok: true };
+    },
+  );
+
+  ipcMain.handle('chatGroups:rename', async (_e, payload: { groupId: string; name: string }) => {
+    const db = await requireDbReady();
+    if (!db) return { ok: false, error: '数据库不可用' };
+    const name = payload.name.trim();
+    if (name === '') return { ok: false, error: '群名不能为空' };
+    renameChatGroup(db, payload.groupId, name);
+    return { ok: true };
+  });
+
+  /**
+   * 删组。
+   *
+   * **组内话题一并删除**（数据层实现），故界面必须先让用户确认。
+   * 不留下 group_id 指向已消失组的孤儿会话：二级侧边栏只按组列会话，
+   * 孤儿会话在界面上永远点不到，等于静默丢数据。
+   */
+  ipcMain.handle('chatGroups:delete', async (_e, groupId: string) => {
+    const db = await requireDbReady();
+    if (!db) return { ok: false, error: '数据库不可用' };
+    deleteChatGroup(db, groupId);
+    return { ok: true };
+  });
+}
+
+function registerGroupCrud(): void {
+  registerGroupReadCreate();
+  registerGroupMutations();
+}
+
+/** 组成员增删改查 */
+function registerMemberIpc(): void {
+  ipcMain.handle('chatGroups:members', async (_e, groupId: string) => {
+    await whenDbReady();
+    const db = getDb();
+    if (!db) return { ok: false, members: [], error: '数据库不可用' };
+    const members: GroupMember[] = listChatGroupMembers(db, groupId).map(toGroupMember);
+    return { ok: true, members };
+  });
+
+  ipcMain.handle('chatGroups:upsertMember', async (_e, payload: GroupMember & { groupId: string }) => {
+    await whenDbReady();
+    const db = getDb();
+    if (!db) return { ok: false, error: '数据库不可用' };
+    if (!payload.name.trim()) return { ok: false, error: '成员名不能为空' };
+    if (!payload.provider.trim()) return { ok: false, error: '必须指定厂商通道' };
+
+    const row = upsertChatGroupMember(db, {
+      groupId: payload.groupId,
+      agentKey: payload.key,
+      provider: payload.provider,
+      model: payload.model,
+      name: payload.name.trim(),
+      duty: payload.duty.trim(),
+      systemPrompt: payload.systemPrompt,
+    });
+    return { ok: true, member: toGroupMember(row) };
+  });
+
+  ipcMain.handle(
+    'chatGroups:removeMember',
+    async (_e, payload: { groupId: string; agentKey: string }) => {
+      await whenDbReady();
+      const db = getDb();
+      if (!db) return { ok: false, error: '数据库不可用' };
+      deleteChatGroupMember(db, payload.groupId, payload.agentKey);
+      return { ok: true };
+    },
+  );
+}
+
+export function registerChatGroupIpc(): void {
+  registerGroupCrud();
+  registerMemberIpc();
+}

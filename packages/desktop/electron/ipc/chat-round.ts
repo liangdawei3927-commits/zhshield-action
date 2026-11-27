@@ -30,6 +30,9 @@ import {
 import { canWriteFiles } from '../../src/agent-chat/chat-permission';
 import { getChannel, providerLabel, verifyCommand } from '../agent-channels/registry';
 import type { ChannelRunResult } from '../agent-channels/types';
+import { mcpConfigPathFor, type PreparedMcp } from '../mcp-prepare';
+import { mcpPromptNote } from '../agent-channels/mcp-injection';
+import type { McpTier } from '../mcp-tier';
 import { finishWriteAudit, snapshotWorkspace } from './chat-write-audit';
 import type { ChatEvent } from './chat-events-type';
 import { toChatMessage } from './chat-agents';
@@ -82,6 +85,13 @@ export async function speakOnce(opts: {
   signal: AbortSignal;
   /** 档位缺省/脏值一律按 discuss 处理，绝不在这一层猜 */
   permission?: ChatPermission;
+  /**
+   * 本轮已落盘的 MCP 配置与档位；缺省表示不接码盾 MCP。
+   *
+   * 由 `runRound` 在轮次开始前统一准备（见 `mcp-prepare.ts`），
+   * 这里只按 provider 取各自那份路径 —— 各家不再自己写盘。
+   */
+  mcp?: { prepared: PreparedMcp; tier: McpTier };
   onStream: (agentKey: string, name: string, text: string) => void;
 }): Promise<SpokenResult> {
   const { db, sessionId, agent } = opts;
@@ -106,6 +116,12 @@ export async function speakOnce(opts: {
       cwd: opts.projectPath ?? undefined,
       signal: opts.signal,
       permission: normalizeChatPermission(opts.permission),
+      mcp: opts.mcp
+        ? {
+            configPath: mcpConfigPathFor(opts.mcp.prepared, agent.provider),
+            tier: opts.mcp.tier,
+          }
+        : undefined,
       onStream: (accumulated) => opts.onStream(agent.key, agent.name, accumulated),
     });
   }
@@ -153,6 +169,15 @@ export interface RoundOpts {
   /** 任何写档都会强制串行，故这里只存用户选的档位，不存最终调度方式 */
   permission?: ChatPermission;
   emit: (win: BrowserWindow, e: ChatEvent) => void;
+  /**
+   * 本轮已落盘的 MCP 配置；缺省表示不接码盾 MCP。
+   *
+   * 由调用方（`chat-ipc`）在开轮前用 `prepareMcpConfigs` 准备好传进来。
+   * 放这里而不是让 `runRound` 自己落盘：落盘要用 `app.getPath('temp')`，
+   * 而本模块被单测直接 import —— 顶层碰 Electron API 会让测试加载失败
+   * （与 `docs-scan` / `docs-files` 拆分同一条理由）。
+   */
+  mcp?: { prepared: PreparedMcp; tier: McpTier };
 }
 
 /** 并发模式：同时开跑，各自基于「本轮之前的历史 + 用户原话」独立回答 */
@@ -183,6 +208,7 @@ async function runConcurrent(
         projectPath: opts.projectPath,
         signal: opts.signal,
         permission: opts.permission,
+        mcp: opts.mcp,
         onStream,
       }),
     ),
@@ -223,6 +249,7 @@ async function runSerial(
       projectPath: opts.projectPath,
       signal: opts.signal,
       permission: opts.permission,
+      mcp: opts.mcp,
       onStream,
     });
     done.push(r);
@@ -292,8 +319,8 @@ export async function runRound(opts: RoundOpts): Promise<void> {
   // 群里其他人的名字：让每家知道自己不是在独白
   const peers = speakers.map((a) => `${a.name}(${providerLabel(a.provider)})`);
 
-  const buildPrompt = (agent: ChatAgent, roundSoFar: readonly ChatMessage[]) =>
-    buildChatPrompt({
+  const buildPrompt = (agent: ChatAgent, roundSoFar: readonly ChatMessage[]) => {
+    const base = buildChatPrompt({
       agent,
       history: opts.history,
       roundSoFar,
@@ -302,6 +329,13 @@ export async function runRound(opts: RoundOpts): Promise<void> {
       peers,
       permission: opts.permission,
     });
+    // MCP 未接入 / 接入失败时必须明说「本次无检测数据」，否则模型会编造
+    // 「我检查了诊断报告」这种不存在的事实。缺省（外部调用方未传 mcp）
+    // 时保持提示词逐字不变，避免旧用例与线上行为漂移。
+    if (!opts.mcp) return base;
+    const configPath = mcpConfigPathFor(opts.mcp.prepared, agent.provider);
+    return base + mcpPromptNote({ configPath, tier: opts.mcp.tier });
+  };
 
   const onStream = (agentKey: string, name: string, text: string) => {
     const agent = speakers.find((a) => a.key === agentKey);

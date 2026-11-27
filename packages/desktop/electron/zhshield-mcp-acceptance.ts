@@ -182,17 +182,32 @@ async function handleVerifyAcceptance(deps: AcceptanceDeps, projectPath: string 
   };
 }
 
-/** 注册两个验收闭环工具 */
-export function registerAcceptanceTools(server: McpServer, deps: AcceptanceDeps): void {
-  server.tool(
-    'beginAcceptance',
-    t('mcp.beginAcceptanceDesc'),
-    BEGIN_ARGS_SCHEMA,
-    async ({ projectPath, targets }) => handleBeginAcceptance(deps, projectPath, targets),
-  );
+/**
+ * 注册两个验收闭环工具。
+ *
+ * `allow` 是档位门控（见 `mcp-tier.ts`）：不通过的工具**不注册**，
+ * 客户端因此连工具名都发现不了。这是唯一跨厂商有效的硬约束 ——
+ * OpenCode 实测在 plan 档仍能看到全部工具，CLI 层参数管不住工具发现。
+ */
+export function registerAcceptanceTools(
+  server: McpServer,
+  deps: AcceptanceDeps,
+  allow: (tool: string) => boolean = () => true,
+): void {
+  if (allow('beginAcceptance'))
+    server.tool(
+      'beginAcceptance',
+      t('mcp.beginAcceptanceDesc'),
+      BEGIN_ARGS_SCHEMA,
+      async ({ projectPath, targets }) => handleBeginAcceptance(deps, projectPath, targets),
+    );
 
-  server.tool('verifyAcceptance', t('mcp.verifyAcceptanceDesc'), PROJECT_PATH_SCHEMA, async ({ projectPath }) =>
-    handleVerifyAcceptance(deps, projectPath),
-  );
+  if (allow('verifyAcceptance'))
+    server.tool(
+      'verifyAcceptance',
+      t('mcp.verifyAcceptanceDesc'),
+      PROJECT_PATH_SCHEMA,
+      async ({ projectPath }) => handleVerifyAcceptance(deps, projectPath),
+    );
 }
 

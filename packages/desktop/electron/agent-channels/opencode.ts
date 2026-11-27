@@ -42,6 +42,7 @@ import {
   type ChannelArgsOpts,
   type ChatPermission,
 } from './types';
+import { mcpEnvFor } from './mcp-injection';
 
 /** 解析中的 OpenCode 会话状态 */
 export interface OpencodeState {
@@ -153,6 +154,8 @@ export const opencodeChannel: AgentChannel = defineAgentChannel<OpencodeState>({
   fallbackBin: 'opencode',
   initState: emptyOpencodeState,
   buildArgs: buildOpencodeArgs,
+  // OpenCode 没有 MCP 相关命令行参数，只能靠 OPENCODE_CONFIG 指到配置文件
+  envFor: (o) => mcpEnvFor('opencode', o.mcp),
   consumeLine: consumeOpencodeEvent,
   readText: opencodeText,
   read: (s) => ({

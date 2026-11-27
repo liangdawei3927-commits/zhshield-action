@@ -26,9 +26,40 @@ import { persistDiagnosticsFromEntries, readAggregatedDiagnostics } from './zh-d
 import type { DiagnosticEntry } from './zh-diagnostics';
 import type { RefactorReport } from './zhshield-acceptance';
 import { registerAcceptanceTools } from './zhshield-mcp-acceptance';
+import {
+  MCP_TIER_ENV,
+  MCP_TOOL_MIN_TIER,
+  normalizeMcpTier,
+  tierAllows,
+  type McpTier,
+} from './mcp-tier';
 
 const execFileAsync = promisify(execFile);
 const server = new McpServer({ name: 'zhshield', version: '1.1.0' });
+
+/**
+ * 本次进程的暴露档位。
+ *
+ * 群聊通道会按四档权限为**每个子进程单独设置** `ZH_SHIELD_MCP_TIER`；
+ * 外部客户端（Claude Code / Cursor / Trae / VS Code 扩展）不设该变量，
+ * 归一到 `all` —— 它们此前就能看到全部工具，默认收紧等于制造回归。
+ */
+const TIER: McpTier = normalizeMcpTier(process.env[MCP_TIER_ENV]);
+
+/**
+ * 该工具在本档位下是否注册。
+ *
+ * 判断放在**注册前**而不是工具回调里：不注册则客户端连工具名都发现不了，
+ * 这是唯一跨厂商都有效的硬约束（OpenCode 实测在 plan 档仍能看到全部工具，
+ * CLI 层的权限参数管不住 MCP 工具发现）。
+ */
+function exposes(tool: string): boolean {
+  const min = MCP_TOOL_MIN_TIER[tool];
+  // 未登记的工具有两种可能：新加工具忘了登记，或拼写错误。
+  // 一律按「不暴露」处理（fail-closed），否则新工具会默认全档可见。
+  if (min === undefined) return false;
+  return tierAllows(TIER, min);
+}
 
 // ─── 辅助：读取 .zhshield 下的 JSON 文件 ────────────────────
 async function readZhshieldJson(root: string, relativePath: string): Promise<string> {
@@ -156,68 +187,79 @@ async function filterIssues(root: string, query: IssueQuery): Promise<string> {
 
 // ─── 辅助：CLI 探测与派发见 mcp-cli.ts ─────────────────────
 
+// 注：以下每个 `if (exposes(...))` 都是**档位门控**。不注册而非注册后拒绝调用，
+// 是刻意的 —— 客户端能否发现工具，各家行为不同（OpenCode 在 plan 档仍能看到
+// 全部工具），只有在注册阶段裁掉才跨厂商一致。见 mcp-tier.ts 文件头。
+
 // ─── 工具 1：读取体检诊断 ──────────────────────────────────
-server.tool(
-  'getDiagnostics',
-  t('mcp.getDiagnosticsDesc'),
-  {
-    projectPath: z.string().optional().describe(t('mcp.projectPathDesc')),
-    includeFiles: z.boolean().optional().describe(t('mcp.includeFilesDesc')),
-  },
-  async ({ projectPath, includeFiles }) => {
-    const root = projectPath ?? process.cwd();
-    const { text } = await readDiagnosticsWithBootstrap(root);
-    // 默认省略 files 段（逐文件计数），避免把整包诊断塞进 AI 上下文
-    return { content: [{ type: 'text', text: trimDiagnostics(text, includeFiles === true) }] };
-  },
-);
+if (exposes('getDiagnostics'))
+  server.tool(
+    'getDiagnostics',
+    t('mcp.getDiagnosticsDesc'),
+    {
+      projectPath: z.string().optional().describe(t('mcp.projectPathDesc')),
+      includeFiles: z.boolean().optional().describe(t('mcp.includeFilesDesc')),
+    },
+    async ({ projectPath, includeFiles }) => {
+      const root = projectPath ?? process.cwd();
+      const { text } = await readDiagnosticsWithBootstrap(root);
+      // 默认省略 files 段（逐文件计数），避免把整包诊断塞进 AI 上下文
+      return { content: [{ type: 'text', text: trimDiagnostics(text, includeFiles === true) }] };
+    },
+  );
 
 // ─── 工具 1b：按条件过滤 issues（便于 Trae/AI 精准取数） ────
-server.tool(
-  'getIssues',
-  t('mcp.getIssuesDesc'),
-  {
-    projectPath: z.string().optional().describe(t('mcp.projectPathDesc')),
-    severity: z.enum(['error', 'warning', 'info']).optional().describe(t('mcp.severityFilterDesc')),
-    category: z.string().optional().describe(t('mcp.categoryFilterDesc')),
-    source: z
-      .enum(['guard', 'inspect', 'refactor', 'deps', 'techdebt', 'security', 'performance'])
-      .optional()
-      .describe(t('mcp.sourceFilterDesc')),
-    limit: z.number().int().min(1).max(500).optional().describe(t('mcp.limitDesc')),
-  },
-  async ({ projectPath, severity, category, source, limit }) => {
-    const root = projectPath ?? process.cwd();
-    const text = await filterIssues(root, { severity, category, source, limit });
-    return { content: [{ type: 'text', text }] };
-  },
-);
+if (exposes('getIssues'))
+  server.tool(
+    'getIssues',
+    t('mcp.getIssuesDesc'),
+    {
+      projectPath: z.string().optional().describe(t('mcp.projectPathDesc')),
+      severity: z
+        .enum(['error', 'warning', 'info'])
+        .optional()
+        .describe(t('mcp.severityFilterDesc')),
+      category: z.string().optional().describe(t('mcp.categoryFilterDesc')),
+      source: z
+        .enum(['guard', 'inspect', 'refactor', 'deps', 'techdebt', 'security', 'performance'])
+        .optional()
+        .describe(t('mcp.sourceFilterDesc')),
+      limit: z.number().int().min(1).max(500).optional().describe(t('mcp.limitDesc')),
+    },
+    async ({ projectPath, severity, category, source, limit }) => {
+      const root = projectPath ?? process.cwd();
+      const text = await filterIssues(root, { severity, category, source, limit });
+      return { content: [{ type: 'text', text }] };
+    },
+  );
 
 // ─── 工具 2：读取集成配置 ──────────────────────────────────
-server.tool(
-  'getIntegration',
-  t('mcp.getIntegrationDesc'),
-  { projectPath: z.string().optional().describe(t('mcp.projectPathDesc')) },
-  async ({ projectPath }) => {
-    const root = projectPath ?? process.cwd();
-    const text = await readZhshieldJson(root, 'integration.json');
-    return { content: [{ type: 'text', text }] };
-  },
-);
+if (exposes('getIntegration'))
+  server.tool(
+    'getIntegration',
+    t('mcp.getIntegrationDesc'),
+    { projectPath: z.string().optional().describe(t('mcp.projectPathDesc')) },
+    async ({ projectPath }) => {
+      const root = projectPath ?? process.cwd();
+      const text = await readZhshieldJson(root, 'integration.json');
+      return { content: [{ type: 'text', text }] };
+    },
+  );
 
 // ─── 工具 3：触发巡检 ──────────────────────────────────────
-server.tool(
-  'runInspect',
-  t('mcp.runInspectDesc'),
-  {
-    projectPath: z.string().describe(t('mcp.inspectProjectPathDesc')),
-    sop: z.boolean().optional().describe(t('mcp.sopModeDesc')),
-  },
-  async ({ projectPath, sop }) => {
-    const text = await runCli('inspect', projectPath, { sop });
-    return { content: [{ type: 'text', text }] };
-  },
-);
+if (exposes('runInspect'))
+  server.tool(
+    'runInspect',
+    t('mcp.runInspectDesc'),
+    {
+      projectPath: z.string().describe(t('mcp.inspectProjectPathDesc')),
+      sop: z.boolean().optional().describe(t('mcp.sopModeDesc')),
+    },
+    async ({ projectPath, sop }) => {
+      const text = await runCli('inspect', projectPath, { sop });
+      return { content: [{ type: 'text', text }] };
+    },
+  );
 
 // ─── 辅助：guard 记录 → 诊断条目（与桌面 IPC normalizeGuardSource 同一语义） ──
 function guardRecordToDiagnostics(record: GuardReportRecord): DiagnosticEntry[] {
@@ -236,35 +278,41 @@ function guardRecordToDiagnostics(record: GuardReportRecord): DiagnosticEntry[] 
 }
 
 // ─── 工具 4：触发门禁检查（dry-run 只报告不阻断） ──────────
-server.tool(
-  'runGuard',
-  t('mcp.runGuardDesc'),
-  {
-    projectPath: z.string().describe(t('mcp.guardProjectPathDesc')),
-    sop: z.boolean().optional().describe(t('mcp.guardSopModeDesc')),
-  },
-  async ({ projectPath, sop }) => {
-    const text = await runCli('guard', projectPath, { sop, dryRun: true });
-    // 检查完成后落盘诊断：CLI 已写入 guard-reports.jsonl（非 SOP 模式），
-    // 同步更新 latest.json，保证 getDiagnostics 反映最新门禁结果而非上次体检
-    if (!sop) {
-      try {
-        const records = listGuardReports(projectPath, 1);
-        if (records.length > 0) {
-          // A1：锚门禁记录自带时间，重复落盘只记一条历史
-          await persistDiagnosticsFromEntries(projectPath, guardRecordToDiagnostics(records[0]), [
-            'guard',
-          ], {
-            generatedAt: records[0].timestamp,
-          });
+// 只给「全允许」档：它可能真实执行测试套件（冷缓存可达数分钟），
+// 与四档里唯一明确授权「可跑本地命令」的那一档语义对齐。
+if (exposes('runGuard'))
+  server.tool(
+    'runGuard',
+    t('mcp.runGuardDesc'),
+    {
+      projectPath: z.string().describe(t('mcp.guardProjectPathDesc')),
+      sop: z.boolean().optional().describe(t('mcp.guardSopModeDesc')),
+    },
+    async ({ projectPath, sop }) => {
+      const text = await runCli('guard', projectPath, { sop, dryRun: true });
+      // 检查完成后落盘诊断：CLI 已写入 guard-reports.jsonl（非 SOP 模式），
+      // 同步更新 latest.json，保证 getDiagnostics 反映最新门禁结果而非上次体检
+      if (!sop) {
+        try {
+          const records = listGuardReports(projectPath, 1);
+          if (records.length > 0) {
+            // A1：锚门禁记录自带时间，重复落盘只记一条历史
+            await persistDiagnosticsFromEntries(
+              projectPath,
+              guardRecordToDiagnostics(records[0]),
+              ['guard'],
+              {
+                generatedAt: records[0].timestamp,
+              },
+            );
+          }
+        } catch (e) {
+          console.warn('[zhshield-mcp] 诊断落盘失败:', e instanceof Error ? e.message : String(e));
         }
-      } catch (e) {
-        console.warn('[zhshield-mcp] 诊断落盘失败:', e instanceof Error ? e.message : String(e));
       }
-    }
-    return { content: [{ type: 'text', text }] };
-  },
-);
+      return { content: [{ type: 'text', text }] };
+    },
+  );
 
 // ─── Resources：补 resources/list 能力声明 ────────────────
 // McpServer 只在注册了 resource 时才向客户端声明 resources 能力（SDK 内
@@ -349,8 +397,9 @@ server.registerResource(
 );
 
 // ─── 工具 5：验收闭环（begin / verify）─────────────────────
-// 实现在 zhshield-mcp-acceptance.ts：工具注册与 CLI 调用分离，避免本文件超长
-registerAcceptanceTools(server, { scanRefactorReport, runCli });
+// 实现在 zhshield-mcp-acceptance.ts：工具注册与 CLI 调用分离，避免本文件超长。
+// 传入 exposes 作为档位门控：只讨论档下这两件根本不注册。
+registerAcceptanceTools(server, { scanRefactorReport, runCli }, exposes);
 
 async function main(): Promise<void> {
   const transport = new StdioServerTransport();

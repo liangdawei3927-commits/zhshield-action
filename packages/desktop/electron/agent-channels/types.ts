@@ -40,6 +40,7 @@
 import { runChild } from '../agent-spawn';
 import type { ChannelProbeResult } from '../../src/agent-chat/chat-contract';
 import { normalizeChatPermission, type ChatPermission } from '../../src/agent-chat/chat-permission';
+import type { McpTier } from '../mcp-tier';
 
 /** 通道层统一从这里取档位类型与判据，避免五家各写一遍长相对路径 */
 export { canWriteFiles, type ChatPermission } from '../../src/agent-chat/chat-permission';
@@ -60,6 +61,13 @@ export interface ChannelRunOpts {
   permission?: ChatPermission;
   /** 每收到一段新文本回调一次，参数是**累计**全文 */
   onStream?: (accumulated: string) => void;
+  /**
+   * 码盾 MCP 注入；缺省表示不注入（外部调用方行为逐字不变）。
+   *
+   * 由 `chat-round.ts` 按项目与档位构造。`configPath` 为 null 时
+   * 各家都不生成 MCP 参数，并在提示词里说明「无检测数据」。
+   */
+  mcp?: { configPath: string | null; tier: McpTier };
 }
 
 /** 一次发言的结果 */
@@ -172,6 +180,22 @@ export interface ChannelArgsOpts {
   sessionId: string | null;
   /** 写权限档位（决定是否放开写入） */
   permission?: ChatPermission;
+  /**
+   * 码盾 MCP 注入；缺省表示不注入（外部调用方与旧测试逐字不变）。
+   *
+   * `configPath` 为 null 表示「该家不支持 / 配置不可用」，此时各家都不得
+   * 生成任何 MCP 参数 —— 半截配置会让 Agent 以为有工具而调用失败。
+   */
+  mcp?: { configPath: string | null; tier: McpTier };
+}
+
+/** 合并静态 env 与按次计算的 env；两者都没有时返回 undefined（不传 env 字段） */
+function mergeEnv(
+  base: Record<string, string> | undefined,
+  extra: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  if (!base && !extra) return undefined;
+  return { ...base, ...extra };
 }
 
 /**
@@ -233,6 +257,8 @@ export interface PromptStyleArgsOpts {
   newSessionId: string;
   /** 权限档位；缺省 discuss，保证旧调用方逐字不变 */
   permission?: ChatPermission;
+  /** 码盾 MCP 注入；缺省不注入 */
+  mcp?: { configPath: string | null; tier: McpTier };
 }
 
 /**
@@ -461,11 +487,19 @@ export function defineAgentChannel<S>(spec: {
   resolveBin?: () => string | Promise<string>;
   /** 追加给子进程的环境变量（如 Gemini 的 GEMINI_CLI_TRUST_WORKSPACE） */
   env?: Record<string, string>;
+  /**
+   * 按 run 的入参追加环境变量（MCP 注入口）。
+   *
+   * 与静态 `env` 分开：静态那份是「这家永远需要」的固定值，
+   * 这份要按本次档位与项目路径算出配置文件名，是动态的。
+   */
+  envFor?: (opts: ChannelRunOpts) => Record<string, string> | undefined;
   buildArgs: (opts: {
     prompt: string;
     model?: string;
     sessionId: string | null;
     permission: ChatPermission;
+    mcp?: { configPath: string | null; tier: McpTier };
   }) => string[];
   initState: (sessionId: string | null) => S;
   consumeLine: (line: string, state: S) => void;
@@ -499,10 +533,11 @@ export function defineAgentChannel<S>(spec: {
           model: opts.model,
           sessionId: opts.sessionId,
           permission: normalizeChatPermission(opts.permission),
+          mcp: opts.mcp,
         }),
         cwd: opts.cwd,
         signal: opts.signal,
-        env: spec.env,
+        env: mergeEnv(spec.env, spec.envFor?.(opts)),
         state: spec.initState(opts.sessionId),
         consumeLine: spec.consumeLine,
         readText: spec.readText,

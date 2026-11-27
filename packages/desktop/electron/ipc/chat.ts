@@ -28,7 +28,7 @@
  * 一轮讨论的执行细节在 `chat-round.ts`，组 CRUD 在 `chat-groups.ts`，
  * 参与者种子逻辑在 `chat-agents.ts`，本文件只管会话与发送的 IPC 注册与入参校验。
  */
-import { ipcMain, BrowserWindow } from 'electron';
+import { ipcMain, BrowserWindow, app } from 'electron';
 import {
   appendChatMessage,
   createChatSession,
@@ -58,6 +58,9 @@ import type {
 } from '../../src/agent-chat/chat-contract';
 import { probeAll } from '../agent-channels/registry';
 import { runRound } from './chat-round';
+import { prepareMcpConfigs, type PreparedMcp } from '../mcp-prepare';
+import { resolveMcpServerPath } from '../agent-channels/mcp-injection';
+import { normalizeMcpTier, type McpTier } from '../mcp-tier';
 import { ensureAgents, toChatAgent, toChatMessage } from './chat-agents';
 import { registerChatGroupIpc } from './chat-groups';
 import type { ChatEvent } from './chat-events-type';
@@ -234,12 +237,19 @@ interface SendContext {
   text: string;
   permission: ChatPermission;
   controller: AbortController;
+  /**
+   * 本轮已落盘的码盾 MCP 配置。
+   *
+   * 由 handler 层准备（这里才有 `app.getPath('temp')`），业务主体只负责往下传 ——
+   * 与 `chat-round.ts` 不碰 Electron API 的理由相同：那个模块被单测直接 import。
+   */
+  mcp: { prepared: PreparedMcp; tier: McpTier };
 }
 
 async function handleSend(
   ctx: SendContext,
 ): Promise<{ ok: true; userMessage: ChatMessage } | { ok: false; error: string }> {
-  const { db, win, payload, text, permission, controller } = ctx;
+  const { db, win, payload, text, permission, controller, mcp } = ctx;
   const session = getChatSession(db, payload.sessionId);
   const agents = await ensureAgents(db, payload.sessionId, session?.group_id ?? null);
   if (agents.length === 0) return { ok: false, error: '群里没有参与者' };
@@ -278,6 +288,7 @@ async function handleSend(
     signal: controller.signal,
     serial: payload.serial,
     permission,
+    mcp,
     emit,
   })
     .catch((err: unknown) => {
@@ -311,8 +322,20 @@ function registerSendIpc(): void {
     const controller = running.start(win.id);
     if (!controller) return { ok: false, error: '上一轮还在进行，请稍候或先停止' };
 
+    // 落盘 MCP 配置：失败时 prepared 的两项为 null，各通道据此降级为「无检测数据」。
+    // 这里绝不抛错 —— MCP 接不上不该让整轮讨论失败（用户宁可看到六家正常发言）。
+    const mcp = {
+      prepared: await prepareMcpConfigs({
+        tempRoot: app.getPath('temp'),
+        serverPath: resolveMcpServerPath(__dirname),
+        tier: normalizeMcpTier(permission),
+      }),
+      // 档位与权限档同名同义，故直接复用：一处定义，不会漂移成假开关
+      tier: normalizeMcpTier(permission),
+    };
+
     try {
-      return await handleSend({ db, win, payload, text, permission, controller });
+      return await handleSend({ db, win, payload, text, permission, controller, mcp });
     } catch (err) {
       // 落库或校验阶段抛错时必须释放登记，否则该窗口再也发不了言
       running.done(win.id);

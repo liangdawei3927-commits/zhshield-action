@@ -28,6 +28,7 @@ import {
   type ParsedStreamLine,
   type StreamingChannelState,
 } from './streaming-protocol';
+import { mcpArgs, mcpEnvFor } from './mcp-injection';
 
 /** 构造 Claude 调用参数（与 Gemini 共用「Claude 风格」基座） */
 export function buildClaudeArgs(opts: PromptStyleArgsOpts): string[] {
@@ -37,7 +38,14 @@ export function buildClaudeArgs(opts: PromptStyleArgsOpts): string[] {
   const formatIdx = args.indexOf('--output-format');
   args.splice(formatIdx + 2, 0, '--verbose');
   // 写档（docs / code / all）：本机 `claude --help` 确认 acceptEdits 合法。
-  // 只自动接受编辑，不放开全部权限，故不用 bypassPermissions / --allowedTools。
+  // 只自动接受编辑，不放开全部权限，故不用 bypassPermissions。
+  //
+  // `--allowedTools` 仅在注入 MCP 时使用，且**只列 MCP 工具名**（带
+  // `mcp__zhshield__` 前缀）。这与「放开文件写」是两件事，实测过：
+  // 只给 `--allowedTools mcp__zhshield__getIssues` 时要求改文件，
+  // 模型被真实拒绝、文件内容不变（2026-11-27）。反过来它也真实拦住了
+  // 未列出的 `runGuard` —— 比提示词约束强一档，故值得加。
+  if (opts.mcp?.configPath) args.push(...mcpArgs('claude', opts.mcp));
   if (canWriteFiles(opts.permission)) args.push('--permission-mode', 'acceptEdits');
   return args;
 }
@@ -93,6 +101,9 @@ export const claudeChannel: AgentChannel = defineAgentChannel<ClaudeState>({
   envVar: 'ZH_AGENT_BIN',
   fallbackBin: 'claude',
   buildArgs: (o) => buildClaudeArgs({ ...o, newSessionId: randomUUID() }),
+  // 档位必须同时进 env：MCP server 是 CLI 的孙进程，它读的是自己 env 里的
+  // ZH_SHIELD_MCP_TIER。只写参数不同步 env，服务端会回落到默认档，裁剪失效。
+  envFor: (o) => mcpEnvFor('claude', o.mcp),
   initState: (sessionId) => ({ accumulated: '', final: undefined, sessionId }),
   consumeLine: (line, s) => {
     const parsed = parseClaudeLine(line);

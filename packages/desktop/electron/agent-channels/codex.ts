@@ -33,6 +33,7 @@ import {
   type ChannelArgsOpts,
   type ChatPermission,
 } from './types';
+import { mcpArgs, mcpEnvFor } from './mcp-injection';
 
 /** 解析后的 codex 会话状态 */
 interface CodexState {
@@ -134,6 +135,10 @@ export function buildCodexArgs(opts: ChannelArgsOpts & {
     args.push('--sandbox', sandboxMode);
   }
 
+  // MCP 注入要在提示词之前：Codex 按位置参数收提示词，插在它后面会被当成
+  // 未知 flag 的取值。
+  args.push(...mcpArgs('codex', opts.mcp));
+
   return pushModelAndPrompt(args, opts);
 }
 
@@ -144,6 +149,7 @@ export const codexChannel: AgentChannel = defineAgentChannel<CodexState>({
   fallbackBin: 'codex',
   initState: (sessionId) => ({ threadId: sessionId, text: '', tokens: 0, error: null }),
   buildArgs: buildCodexArgs,
+  envFor: (o) => mcpEnvFor('codex', o.mcp),
   consumeLine: consumeCodexEvent,
   readText: (s) => s.text,
   read: (s) => ({

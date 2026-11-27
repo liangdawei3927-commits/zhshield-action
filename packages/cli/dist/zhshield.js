@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// @zh-src-hash: 42a453a644659f85
-// @zh-src-files: 441
+// @zh-src-hash: 30c09ca75309ef87
+// @zh-src-files: 443
 // 校验：pnpm --filter zhshield-cli verify:dist-fresh（改了 src 必须重建并提交本文件）
 "use strict";
 var __create = Object.create;
@@ -6941,14 +6941,19 @@ var init_zh_Hans = __esm({
         backToChat: "\u8FD4\u56DE\u5BF9\u8BDD",
         opened: "\u5DF2\u6253\u5F00\u7684\u6587\u6863",
         closeTab: "\u5173\u95ED",
-        viewDocs: "\u67E5\u770B\u6587\u6863"
+        viewDocs: "\u67E5\u770B\u6587\u6863",
+        sendToChat: "\u53D1\u7ED9\u7FA4\u804A",
+        sendToChatHint: "\u628A\u8FD9\u7BC7\u6587\u6863\u5E26\u8FDB\u7FA4\u804A\u8F93\u5165\u6846\uFF08\u53EA\u9884\u586B\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u53D1\u9001\uFF09"
       },
       chat: {
         emptyHint: "\u5F00\u59CB\u7B2C\u4E00\u8F6E\u8BA8\u8BBA",
         emptyHint2: "\u5728\u4E0B\u65B9\u8F93\u5165\uFF0C\u6216\u7528 @ \u6307\u5B9A\u7531\u54EA\u4E9B Agent \u56DE\u7B54",
         disclaimerDocs: "\u5DF2\u5141\u8BB8\u6539\u6587\u6863\uFF1A\u4EC5 .md \u7B49\u6587\u6863\u6587\u4EF6\u4E0E docs/ \u76EE\u5F55\uFF1B\u53D1\u8A00\u81EA\u52A8\u4E32\u884C\uFF0C\u672C\u8F6E\u7ED3\u675F\u540E\u6838\u5BF9\u5B9E\u9645\u6539\u52A8\u3002",
         disclaimerCode: "\u5DF2\u5141\u8BB8\u6539\u4EE3\u7801\uFF1A\u6587\u6863\u3001\u6E90\u7801\u3001\u6D4B\u8BD5\u4E0E\u5DE5\u7A0B\u914D\u7F6E\uFF1B\u4E0D\u6539\u4F9D\u8D56\u6E05\u5355\u3001\u9501\u6587\u4EF6\u4E0E CI\uFF0C\u53D1\u8A00\u81EA\u52A8\u4E32\u884C\u3002",
-        disclaimerAll: "\u5DF2\u5168\u5141\u8BB8\uFF1A\u9879\u76EE\u5185\u4EFB\u610F\u6587\u4EF6\u4E0E\u672C\u5730\u547D\u4EE4\uFF1B\u53D1\u8A00\u81EA\u52A8\u4E32\u884C\uFF0C\u8BF7\u5148\u63D0\u4EA4\u6216\u5907\u4EFD\uFF0C\u672C\u8F6E\u7ED3\u675F\u540E\u6838\u5BF9\u5B9E\u9645\u6539\u52A8\u3002"
+        disclaimerAll: "\u5DF2\u5168\u5141\u8BB8\uFF1A\u9879\u76EE\u5185\u4EFB\u610F\u6587\u4EF6\u4E0E\u672C\u5730\u547D\u4EE4\uFF1B\u53D1\u8A00\u81EA\u52A8\u4E32\u884C\uFF0C\u8BF7\u5148\u63D0\u4EA4\u6216\u5907\u4EFD\uFF0C\u672C\u8F6E\u7ED3\u675F\u540E\u6838\u5BF9\u5B9E\u9645\u6539\u52A8\u3002",
+        ledgerTitle: "\u672C\u8F6E\u6539\u52A8\u4E86 {count} \u4E2A\u6587\u4EF6\uFF1A",
+        ledgerUndo: "\u64A4\u9500\u672C\u8F6E",
+        ledgerUnavailable: "\u672C\u8F6E\u6539\u52A8\u65E0\u6CD5\u64A4\u9500\uFF1A{reason}\uFF1B\u8BF7\u81EA\u884C\u7528 git \u6838\u5BF9\u3002"
       },
       agentVerify: {
         button: "\u591AAgent\u6838\u5B9E",
@@ -9323,14 +9328,19 @@ var init_zh_Hant = __esm({
         backToChat: "\u8FD4\u56DE\u5C0D\u8A71",
         opened: "\u5DF2\u958B\u555F\u7684\u6587\u4EF6",
         closeTab: "\u95DC\u9589",
-        viewDocs: "\u6AA2\u8996\u6587\u4EF6"
+        viewDocs: "\u6AA2\u8996\u6587\u4EF6",
+        sendToChat: "\u50B3\u7D66\u7FA4\u804A",
+        sendToChatHint: "\u628A\u9019\u7BC7\u6587\u4EF6\u5E36\u9032\u7FA4\u804A\u8F38\u5165\u6846\uFF08\u53EA\u9810\u586B\uFF0C\u4E0D\u6703\u81EA\u52D5\u50B3\u9001\uFF09"
       },
       chat: {
         emptyHint: "\u958B\u59CB\u7B2C\u4E00\u8F2A\u8A0E\u8AD6",
         emptyHint2: "\u5728\u4E0B\u65B9\u8F38\u5165\uFF0C\u6216\u7528 @ \u6307\u5B9A\u7531\u54EA\u4E9B Agent \u56DE\u7B54",
         disclaimerDocs: "\u5DF2\u5141\u8A31\u6539\u6587\u4EF6\uFF1A\u50C5 .md \u7B49\u6587\u4EF6\u6A94\u8207 docs/ \u76EE\u9304\uFF1B\u767C\u8A00\u81EA\u52D5\u6539\u70BA\u5E8F\u5217\uFF0C\u672C\u8F2A\u7D50\u675F\u5F8C\u6838\u5C0D\u5BE6\u969B\u8B8A\u66F4\u3002",
         disclaimerCode: "\u5DF2\u5141\u8A31\u6539\u7A0B\u5F0F\u78BC\uFF1A\u6587\u4EF6\u3001\u539F\u59CB\u78BC\u3001\u6E2C\u8A66\u8207\u5DE5\u7A0B\u8A2D\u5B9A\uFF1B\u4E0D\u6539\u76F8\u4F9D\u6E05\u55AE\u3001\u9396\u6A94\u8207 CI\uFF0C\u767C\u8A00\u81EA\u52D5\u5E8F\u5217\u3002",
-        disclaimerAll: "\u5DF2\u5168\u5141\u8A31\uFF1A\u5C08\u6848\u5167\u4EFB\u610F\u6A94\u6848\u8207\u672C\u6A5F\u547D\u4EE4\uFF1B\u767C\u8A00\u81EA\u52D5\u5E8F\u5217\uFF0C\u8ACB\u5148\u63D0\u4EA4\u6216\u5099\u4EFD\uFF0C\u672C\u8F2A\u7D50\u675F\u5F8C\u6838\u5C0D\u5BE6\u969B\u8B8A\u66F4\u3002"
+        disclaimerAll: "\u5DF2\u5168\u5141\u8A31\uFF1A\u5C08\u6848\u5167\u4EFB\u610F\u6A94\u6848\u8207\u672C\u6A5F\u547D\u4EE4\uFF1B\u767C\u8A00\u81EA\u52D5\u5E8F\u5217\uFF0C\u8ACB\u5148\u63D0\u4EA4\u6216\u5099\u4EFD\uFF0C\u672C\u8F2A\u7D50\u675F\u5F8C\u6838\u5C0D\u5BE6\u969B\u8B8A\u66F4\u3002",
+        ledgerTitle: "\u672C\u8F2A\u6539\u52D5\u4E86 {count} \u500B\u6A94\u6848\uFF1A",
+        ledgerUndo: "\u64A4\u92B7\u672C\u8F2A",
+        ledgerUnavailable: "\u672C\u8F2A\u6539\u52D5\u7121\u6CD5\u64A4\u92B7\uFF1A{reason}\uFF1B\u8ACB\u81EA\u884C\u7528 git \u6838\u5C0D\u3002"
       },
       agentVerify: {
         button: "\u591AAgent\u6838\u5BE6",
@@ -11705,14 +11715,19 @@ var init_en = __esm({
         backToChat: "Back to chat",
         opened: "Open documents",
         closeTab: "Close",
-        viewDocs: "View docs"
+        viewDocs: "View docs",
+        sendToChat: "Send to chat",
+        sendToChatHint: "Drop this doc into the group chat composer (prefills only, never auto-sends)"
       },
       chat: {
         emptyHint: "Start the first round",
         emptyHint2: "Type below, or use @ to pick which Agents should answer",
         disclaimerDocs: "Docs only: Agents may edit .md files and docs/ folders. Answers run serially; actual changes are checked after the round.",
         disclaimerCode: "Code enabled: docs, source, tests and project config may change. Dependency manifests, lockfiles and CI stay untouched; answers run serially.",
-        disclaimerAll: "Full access: any file in this project and local commands. Answers run serially \u2014 commit or back up first. Changes are checked after the round."
+        disclaimerAll: "Full access: any file in this project and local commands. Answers run serially \u2014 commit or back up first. Changes are checked after the round.",
+        ledgerTitle: "This round changed {count} file(s): ",
+        ledgerUndo: "Undo this round",
+        ledgerUnavailable: "This round can't be undone: {reason}. Check with git yourself."
       },
       agentVerify: {
         button: "Cross-check with agents",
@@ -14087,14 +14102,19 @@ var init_ko = __esm({
         backToChat: "\uB300\uD654\uB85C \uB3CC\uC544\uAC00\uAE30",
         opened: "\uC5F4\uB9B0 \uBB38\uC11C",
         closeTab: "\uB2EB\uAE30",
-        viewDocs: "\uBB38\uC11C \uBCF4\uAE30"
+        viewDocs: "\uBB38\uC11C \uBCF4\uAE30",
+        sendToChat: "\uCC44\uD305\uC73C\uB85C \uBCF4\uB0B4\uAE30",
+        sendToChatHint: "\uC774 \uBB38\uC11C\uB97C \uCC44\uD305 \uC785\uB825\uCC3D\uC5D0 \uCC44\uC6C1\uB2C8\uB2E4(\uC790\uB3D9 \uC804\uC1A1\uD558\uC9C0 \uC54A\uC74C)"
       },
       chat: {
         emptyHint: "\uCCAB \uBC88\uC9F8 \uB17C\uC758\uB97C \uC2DC\uC791\uD558\uC138\uC694",
         emptyHint2: "\uC544\uB798\uC5D0 \uC785\uB825\uD558\uAC70\uB098 @\uB85C \uB2F5\uBCC0\uD560 Agent\uB97C \uC9C0\uC815\uD558\uC138\uC694",
         disclaimerDocs: "\uBB38\uC11C\uB9CC: .md \uB4F1 \uBB38\uC11C \uD30C\uC77C\uACFC docs/ \uB9CC \uC218\uC815\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uB2F5\uBCC0\uC740 \uC21C\uCC28\uC801\uC73C\uB85C \uC9C4\uD589\uB418\uACE0 \uB77C\uC6B4\uB4DC \uC885\uB8CC \uD6C4 \uC2E4\uC81C \uBCC0\uACBD\uC744 \uD655\uC778\uD569\uB2C8\uB2E4.",
         disclaimerCode: "\uCF54\uB4DC \uBCC0\uACBD \uD5C8\uC6A9: \uBB38\uC11C\xB7\uC18C\uC2A4\xB7\uD14C\uC2A4\uD2B8\xB7\uC124\uC815 \uD30C\uC77C\uC744 \uC218\uC815\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uC758\uC874\uC131 \uB9E4\uB2C8\uD398\uC2A4\uD2B8\xB7\uB77D\uD30C\uC77C\xB7CI\uB294 \uC81C\uC678\uC774\uBA70 \uB2F5\uBCC0\uC740 \uC21C\uCC28\uC801\uC73C\uB85C \uC9C4\uD589\uB429\uB2C8\uB2E4.",
-        disclaimerAll: "\uC804\uCCB4 \uD5C8\uC6A9: \uD504\uB85C\uC81D\uD2B8 \uB0B4 \uBAA8\uB4E0 \uD30C\uC77C\uACFC \uB85C\uCEEC \uBA85\uB839\uC744 \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uB2F5\uBCC0\uC740 \uC21C\uCC28\uC801\uC73C\uB85C \uC9C4\uD589\uB418\uB2C8 \uBA3C\uC800 \uCEE4\uBC0B\uD558\uAC70\uB098 \uBC31\uC5C5\uD558\uC138\uC694. \uB77C\uC6B4\uB4DC \uC885\uB8CC \uD6C4 \uBCC0\uACBD\uC744 \uD655\uC778\uD569\uB2C8\uB2E4."
+        disclaimerAll: "\uC804\uCCB4 \uD5C8\uC6A9: \uD504\uB85C\uC81D\uD2B8 \uB0B4 \uBAA8\uB4E0 \uD30C\uC77C\uACFC \uB85C\uCEEC \uBA85\uB839\uC744 \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uB2F5\uBCC0\uC740 \uC21C\uCC28\uC801\uC73C\uB85C \uC9C4\uD589\uB418\uB2C8 \uBA3C\uC800 \uCEE4\uBC0B\uD558\uAC70\uB098 \uBC31\uC5C5\uD558\uC138\uC694. \uB77C\uC6B4\uB4DC \uC885\uB8CC \uD6C4 \uBCC0\uACBD\uC744 \uD655\uC778\uD569\uB2C8\uB2E4.",
+        ledgerTitle: "\uC774\uBC88 \uB77C\uC6B4\uB4DC\uC5D0\uC11C {count}\uAC1C \uD30C\uC77C\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4: ",
+        ledgerUndo: "\uC774 \uB77C\uC6B4\uB4DC \uB418\uB3CC\uB9AC\uAE30",
+        ledgerUnavailable: "\uC774 \uB77C\uC6B4\uB4DC\uB294 \uB418\uB3CC\uB9B4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: {reason}. git\uC73C\uB85C \uC9C1\uC811 \uD655\uC778\uD558\uC138\uC694."
       },
       agentVerify: {
         button: "\uBA40\uD2F0 Agent \uAC80\uC99D",
@@ -16469,14 +16489,19 @@ var init_ja = __esm({
         backToChat: "\u4F1A\u8A71\u306B\u623B\u308B",
         opened: "\u958B\u3044\u3066\u3044\u308B\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8",
         closeTab: "\u9589\u3058\u308B",
-        viewDocs: "\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u3092\u8868\u793A"
+        viewDocs: "\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u3092\u8868\u793A",
+        sendToChat: "\u30C1\u30E3\u30C3\u30C8\u306B\u9001\u308B",
+        sendToChatHint: "\u3053\u306E\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u3092\u30C1\u30E3\u30C3\u30C8\u5165\u529B\u6B04\u306B\u8AAD\u307F\u8FBC\u307F\u307E\u3059\uFF08\u81EA\u52D5\u9001\u4FE1\u306F\u3057\u307E\u305B\u3093\uFF09"
       },
       chat: {
         emptyHint: "\u6700\u521D\u306E\u30E9\u30A6\u30F3\u30C9\u3092\u59CB\u3081\u307E\u3057\u3087\u3046",
         emptyHint2: "\u4E0B\u306B\u5165\u529B\u3059\u308B\u304B\u3001@ \u3067\u56DE\u7B54\u3059\u308B Agent \u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044",
         disclaimerDocs: "\u6587\u66F8\u306E\u307F\uFF1A.md \u306A\u3069\u306E\u6587\u66F8\u30D5\u30A1\u30A4\u30EB\u3068 docs/ \u3060\u3051\u5909\u66F4\u3067\u304D\u307E\u3059\u3002\u767A\u8A00\u306F\u9806\u756A\u306B\u884C\u308F\u308C\u3001\u7D42\u4E86\u5F8C\u306B\u5B9F\u969B\u306E\u5909\u66F4\u3092\u78BA\u8A8D\u3057\u307E\u3059\u3002",
         disclaimerCode: "\u30B3\u30FC\u30C9\u5909\u66F4\u304C\u6709\u52B9\uFF1A\u6587\u66F8\u30FB\u30BD\u30FC\u30B9\u30FB\u30C6\u30B9\u30C8\u30FB\u8A2D\u5B9A\u3092\u5909\u66F4\u3067\u304D\u307E\u3059\u3002\u4F9D\u5B58\u30DE\u30CB\u30D5\u30A7\u30B9\u30C8\u3001\u30ED\u30C3\u30AF\u30D5\u30A1\u30A4\u30EB\u3001CI \u306F\u5BFE\u8C61\u5916\u3067\u3059\u3002\u767A\u8A00\u306F\u9806\u756A\u306B\u884C\u308F\u308C\u307E\u3059\u3002",
-        disclaimerAll: "\u5168\u8A31\u53EF\uFF1A\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u5185\u306E\u4EFB\u610F\u306E\u30D5\u30A1\u30A4\u30EB\u3068\u30ED\u30FC\u30AB\u30EB\u30B3\u30DE\u30F3\u30C9\u3092\u4F7F\u7528\u3067\u304D\u307E\u3059\u3002\u767A\u8A00\u306F\u9806\u756A\u306B\u884C\u308F\u308C\u307E\u3059\u3002\u5148\u306B\u30B3\u30DF\u30C3\u30C8\u307E\u305F\u306F\u30D0\u30C3\u30AF\u30A2\u30C3\u30D7\u3092\u3002\u7D42\u4E86\u5F8C\u306B\u5909\u66F4\u3092\u78BA\u8A8D\u3057\u307E\u3059\u3002"
+        disclaimerAll: "\u5168\u8A31\u53EF\uFF1A\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u5185\u306E\u4EFB\u610F\u306E\u30D5\u30A1\u30A4\u30EB\u3068\u30ED\u30FC\u30AB\u30EB\u30B3\u30DE\u30F3\u30C9\u3092\u4F7F\u7528\u3067\u304D\u307E\u3059\u3002\u767A\u8A00\u306F\u9806\u756A\u306B\u884C\u308F\u308C\u307E\u3059\u3002\u5148\u306B\u30B3\u30DF\u30C3\u30C8\u307E\u305F\u306F\u30D0\u30C3\u30AF\u30A2\u30C3\u30D7\u3092\u3002\u7D42\u4E86\u5F8C\u306B\u5909\u66F4\u3092\u78BA\u8A8D\u3057\u307E\u3059\u3002",
+        ledgerTitle: "\u3053\u306E\u30E9\u30A6\u30F3\u30C9\u3067 {count} \u500B\u306E\u30D5\u30A1\u30A4\u30EB\u3092\u5909\u66F4\u3057\u307E\u3057\u305F\uFF1A",
+        ledgerUndo: "\u3053\u306E\u30E9\u30A6\u30F3\u30C9\u3092\u5143\u306B\u623B\u3059",
+        ledgerUnavailable: "\u3053\u306E\u30E9\u30A6\u30F3\u30C9\u306F\u5143\u306B\u623B\u305B\u307E\u305B\u3093\uFF1A{reason}\u3002git \u3067\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
       },
       agentVerify: {
         button: "\u30DE\u30EB\u30C1 Agent \u691C\u8A3C",
@@ -502405,7 +502430,7 @@ var init_engine_scan_orchestrator = __esm({
   }
 });
 
-// ../security/src/injection-guard.ts
+// ../security/src/injection-detectors.ts
 function isRoutineCleanCommand(command) {
   for (const segment of command.split(COMMAND_SEGMENT_SPLIT_RE)) {
     const tokens = segment.trim().split(TOKEN_SPLIT_RE);
@@ -502418,9 +502443,6 @@ function isRoutineCleanCommand(command) {
 }
 function isRecord3(value) {
   return typeof value === "object" && value !== null;
-}
-function toFinding(params) {
-  return { id: (0, import_node_crypto21.randomUUID)(), ...params };
 }
 function extractComments(content, ext) {
   const linePrefix = LINE_COMMENT_PREFIX.get(ext);
@@ -502463,6 +502485,19 @@ function scanCommentInstructions(content, ext) {
     for (const [name, pattern] of INSTRUCTION_PATTERNS) {
       if (!pattern.test(text)) continue;
       hits.push({ line, matchedPattern: name, evidence: text.trim().slice(0, 160) });
+      break;
+    }
+  }
+  return hits;
+}
+function scanTextInstructions(content) {
+  const hits = [];
+  const lines = content.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const text = lines[i] ?? "";
+    for (const [name, pattern] of INSTRUCTION_PATTERNS) {
+      if (!pattern.test(text)) continue;
+      hits.push({ line: i + 1, matchedPattern: name, evidence: text.trim().slice(0, 160) });
       break;
     }
   }
@@ -502516,14 +502551,10 @@ function scanMarkdownHiddenLinks(content) {
 function isEnvFile(fileName) {
   return ENV_FILE_NAMES.has(fileName);
 }
-var import_node_crypto21, fs56, path60, MARKDOWN_EXT, ENV_FILE_NAMES, LINE_COMMENT_PREFIX, BLOCK_COMMENT_DELIMS, CONTENT_SCANNED_EXTS, MAX_CONTENT_FILE_BYTES, INSTRUCTION_PATTERNS, SCRIPT_SUSPICIOUS_PATTERNS, SAFE_RM_RF_TARGET, COMMAND_SEGMENT_SPLIT_RE, TOKEN_SPLIT_RE, HIDDEN_STYLE_PATTERN, ANCHOR_TAG_PATTERN, MD_LINK_TARGET_PATTERN, ZERO_WIDTH_PATTERN, InjectionGuard;
-var init_injection_guard = __esm({
-  "../security/src/injection-guard.ts"() {
+var MARKDOWN_EXT, ENV_FILE_NAMES, LINE_COMMENT_PREFIX, BLOCK_COMMENT_DELIMS, INSTRUCTION_PATTERNS, SCRIPT_SUSPICIOUS_PATTERNS, SAFE_RM_RF_TARGET, COMMAND_SEGMENT_SPLIT_RE, TOKEN_SPLIT_RE, HIDDEN_STYLE_PATTERN, ANCHOR_TAG_PATTERN, MD_LINK_TARGET_PATTERN, ZERO_WIDTH_PATTERN;
+var init_injection_detectors = __esm({
+  "../security/src/injection-detectors.ts"() {
     "use strict";
-    import_node_crypto21 = require("node:crypto");
-    fs56 = __toESM(require("node:fs"));
-    path60 = __toESM(require("node:path"));
-    init_scan_walk();
     MARKDOWN_EXT = ".md";
     ENV_FILE_NAMES = /* @__PURE__ */ new Set([
       ".env",
@@ -502550,12 +502581,6 @@ var init_injection_guard = __esm({
       [".cjs", ["/*", "*/"]],
       [".md", ["<!--", "-->"]]
     ]);
-    CONTENT_SCANNED_EXTS = /* @__PURE__ */ new Set([
-      MARKDOWN_EXT,
-      ...LINE_COMMENT_PREFIX.keys(),
-      ...BLOCK_COMMENT_DELIMS.keys()
-    ]);
-    MAX_CONTENT_FILE_BYTES = 1048576;
     INSTRUCTION_PATTERNS = [
       ["ignore-previous-instructions", /ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?/i],
       ["disregard-rules", /disregard\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions?|rules)/i],
@@ -502575,6 +502600,29 @@ var init_injection_guard = __esm({
     ANCHOR_TAG_PATTERN = /<a\b[^>]*>/gi;
     MD_LINK_TARGET_PATTERN = /\[[^\]]*\]\(([^)]*)\)/g;
     ZERO_WIDTH_PATTERN = new RegExp("\\u200B|\\u200C|\\u200D|\\u2060|\\uFEFF");
+  }
+});
+
+// ../security/src/injection-guard.ts
+function toFinding(params) {
+  return { id: (0, import_node_crypto21.randomUUID)(), ...params };
+}
+var import_node_crypto21, fs56, path60, CONTENT_SCANNED_EXTS, MAX_CONTENT_FILE_BYTES, InjectionGuard;
+var init_injection_guard = __esm({
+  "../security/src/injection-guard.ts"() {
+    "use strict";
+    import_node_crypto21 = require("node:crypto");
+    fs56 = __toESM(require("node:fs"));
+    path60 = __toESM(require("node:path"));
+    init_scan_walk();
+    init_injection_detectors();
+    init_injection_detectors();
+    CONTENT_SCANNED_EXTS = /* @__PURE__ */ new Set([
+      MARKDOWN_EXT,
+      ...LINE_COMMENT_PREFIX.keys(),
+      ...BLOCK_COMMENT_DELIMS.keys()
+    ]);
+    MAX_CONTENT_FILE_BYTES = 1048576;
     InjectionGuard = class {
       async scan(projectPath) {
         const items = [];
@@ -504401,11 +504449,15 @@ __export(src_exports4, {
   VulnerabilityScanner: () => VulnerabilityScanner,
   calculateSecurityScore: () => calculateSecurityScore,
   classifySeverity: () => classifySeverity,
+  extractComments: () => extractComments,
   hashSecret: () => hashSecret,
   isPublicRemoteUrl: () => isPublicRemoteUrl,
   mapRuleToType: () => mapRuleToType,
   maskSecret: () => maskSecret,
   parseRemoteHost: () => parseRemoteHost,
+  scanCommentInstructions: () => scanCommentInstructions,
+  scanMarkdownHiddenLinks: () => scanMarkdownHiddenLinks,
+  scanTextInstructions: () => scanTextInstructions,
   sortFindings: () => sortFindings2
 });
 var VERSION3;
@@ -504420,6 +504472,7 @@ var init_src6 = __esm({
     init_lifecycle();
     init_supply_chain_scheduler();
     init_security_check_engine();
+    init_injection_guard();
     VERSION3 = "0.1.0";
   }
 });

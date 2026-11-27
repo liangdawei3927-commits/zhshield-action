@@ -116,6 +116,10 @@ export default defineConfig({
       // 同 kernel：@zh/shared 根入口会把 Node 专属实现（tool-exec 的 promisify 等）
       // 打进浏览器包，沙箱里初始化即抛错 → 整页白屏。渲染进程只能走 browser 入口。
       '@zh/shared': path.resolve(__dirname, '../shared/src/browser.ts'),
+      // 同 kernel / shared：@zh/security 根入口会连带 InjectionGuard 的 node:fs/path/crypto
+      // 一起进来，且它被 optimizeDeps.exclude 排除后浏览器拿到的是 CommonJS 原文 ——
+      // 命名导出不可见，`docs/doc-to-chat.ts` 一 import 就整页白屏（2026-11-27 实锤）。
+      '@zh/security': path.resolve(__dirname, '../security/src/browser.ts'),
       '@zh/reporter': path.resolve(__dirname, '../reporter/src/index.ts'),
       '@zh/fingerprint': path.resolve(__dirname, '../fingerprint/src/index.ts'),
     },

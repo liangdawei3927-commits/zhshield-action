@@ -26,14 +26,18 @@ const COMPOSER: ComposerProps = {
   mention: [],
   running: false,
   disabled: false,
-  serial: false,
+  mode: 'exchange',
   permission: 'discuss',
   disclaimer: '',
   onDraft: () => {},
   onMention: () => {},
-  onToggleSerial: () => {},
+  onMode: () => {},
   onPermission: () => {},
   onSend: () => {},
+  onStop: () => {},
+  onConclude: () => {},
+  onPickAttachment: () => {},
+  onRemoveAttachment: () => {},
 };
 
 const composerHtml = (over: Partial<ComposerProps> = {}) =>

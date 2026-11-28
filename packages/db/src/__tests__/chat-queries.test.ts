@@ -17,13 +17,18 @@ import {
   appendChatMessage,
   createChatSession,
   deleteChatSession,
+  getChatMessage,
   getChatSession,
+  getChatSessionRound,
   listChatAgents,
   listChatMessages,
   listChatSessions,
   nextChatSeq,
+  parseChatAttachments,
   renameChatSession,
+  serializeChatAttachments,
   setChatAgentSessionId,
+  setChatSessionRound,
   upsertChatAgent,
 } from '../queries-chat';
 
@@ -32,6 +37,8 @@ let db: Database.Database;
 
 const MIGRATION = join(__dirname, '../../migrations/015_chat_sessions.sql');
 const MIGRATION_016 = join(__dirname, '../../migrations/016_chat_groups.sql');
+const MIGRATION_019 = join(__dirname, '../../migrations/019_chat_message_attachments.sql');
+const MIGRATION_020 = join(__dirname, '../../migrations/020_chat_round_seq.sql');
 
 beforeEach(async () => {
   // mkdtemp 到子目录：AGENTS.md 记录过「往 tmpdir 根写夹具」导致用例恒红的坑
@@ -39,9 +46,13 @@ beforeEach(async () => {
   db = new Database(join(dir, 'test.db'));
   const { readFileSync } = await import('node:fs');
   // 015 + 016 是当前真实库形态：createChatSession 会写 group_id 列，
-  // 只跑 015 的夹具已不合法（会 no column named group_id）
+  // 只跑 015 的夹具已不合法（会 no column named group_id）。
+  // 019 加了 chat_message.attachments，appendChatMessage 会写这一列。
   db.exec(readFileSync(MIGRATION, 'utf-8'));
   db.exec(readFileSync(MIGRATION_016, 'utf-8'));
+  db.exec(readFileSync(MIGRATION_019, 'utf-8'));
+  // 020 加了 chat_session.round_seq，自动续跑靠它判上限
+  db.exec(readFileSync(MIGRATION_020, 'utf-8'));
 });
 
 afterEach(() => {
@@ -83,7 +94,11 @@ describe('会话', () => {
     createChatSession(db, { id: 's1', title: 'A', projectId: '/p1' });
     createChatSession(db, { id: 's2', title: 'B', projectId: '/p2' });
     expect(listChatSessions(db, '/p1').map((s) => s.id)).toEqual(['s1']);
-    expect(listChatSessions(db).map((s) => s.id).sort()).toEqual(['s1', 's2']);
+    expect(
+      listChatSessions(db)
+        .map((s) => s.id)
+        .sort(),
+    ).toEqual(['s1', 's2']);
   });
 
   it('花费用 SQL 自增累加（读改写会丢更新）', () => {
@@ -103,7 +118,14 @@ describe('会话', () => {
     // better-sqlite3 默认不开 foreign_keys pragma，故实现里显式删
     createChatSession(db, { id: 's1', title: 'T' });
     appendChatMessage(db, { sessionId: 's1', authorKind: 'user', content: 'hi' });
-    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: 'A', duty: '', systemPrompt: 'x' });
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'a',
+      provider: 'claude',
+      name: 'A',
+      duty: '',
+      systemPrompt: 'x',
+    });
     deleteChatSession(db, 's1');
     expect(listChatMessages(db, 's1')).toEqual([]);
     expect(listChatAgents(db, 's1')).toEqual([]);
@@ -115,7 +137,12 @@ describe('消息', () => {
   it('seq 自增，顺序稳定（不依赖 created_at 的秒级精度）', () => {
     createChatSession(db, { id: 's1', title: 'T' });
     const a = appendChatMessage(db, { sessionId: 's1', authorKind: 'user', content: '第一句' });
-    const b = appendChatMessage(db, { sessionId: 's1', authorKind: 'agent', authorKey: 'x', content: '第二句' });
+    const b = appendChatMessage(db, {
+      sessionId: 's1',
+      authorKind: 'agent',
+      authorKey: 'x',
+      content: '第二句',
+    });
     expect(b.seq).toBe(a.seq + 1);
     expect(listChatMessages(db, 's1').map((m) => m.content)).toEqual(['第一句', '第二句']);
   });
@@ -162,16 +189,46 @@ describe('消息', () => {
 describe('角色', () => {
   it('写入后按 sort_order 返回', () => {
     createChatSession(db, { id: 's1', title: 'T' });
-    upsertChatAgent(db, { sessionId: 's1', agentKey: 'b', provider: 'codex', name: 'B', duty: '', systemPrompt: 'p', sortOrder: 1 });
-    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: 'A', duty: '', systemPrompt: 'p', sortOrder: 0 });
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'b',
+      provider: 'codex',
+      name: 'B',
+      duty: '',
+      systemPrompt: 'p',
+      sortOrder: 1,
+    });
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'a',
+      provider: 'claude',
+      name: 'A',
+      duty: '',
+      systemPrompt: 'p',
+      sortOrder: 0,
+    });
     expect(listChatAgents(db, 's1').map((x) => x.agent_key)).toEqual(['a', 'b']);
   });
 
   it('同 key 重复写入是原地更新，不会变成两个角色', () => {
     // 插成两条会让群里出现两个同名 Agent 各自持有半份上下文
     createChatSession(db, { id: 's1', title: 'T' });
-    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: '旧名', duty: '', systemPrompt: 'p1' });
-    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: '新名', duty: 'd2', systemPrompt: 'p2' });
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'a',
+      provider: 'claude',
+      name: '旧名',
+      duty: '',
+      systemPrompt: 'p1',
+    });
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'a',
+      provider: 'claude',
+      name: '新名',
+      duty: 'd2',
+      systemPrompt: 'p2',
+    });
     const rows = listChatAgents(db, 's1');
     expect(rows).toHaveLength(1);
     expect(rows[0]?.name).toBe('新名');
@@ -180,10 +237,24 @@ describe('角色', () => {
 
   it('更新角色不会覆盖已有的会话 id（续聊钥匙不能被改名冲掉）', () => {
     createChatSession(db, { id: 's1', title: 'T' });
-    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: 'A', duty: '', systemPrompt: 'p' });
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'a',
+      provider: 'claude',
+      name: 'A',
+      duty: '',
+      systemPrompt: 'p',
+    });
     setChatAgentSessionId(db, 's1', 'a', 'claude-uuid-9');
     // 用户此时改了角色名
-    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: 'A2', duty: '', systemPrompt: 'p' });
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'a',
+      provider: 'claude',
+      name: 'A2',
+      duty: '',
+      systemPrompt: 'p',
+    });
     const row = listChatAgents(db, 's1')[0];
     expect(row?.name).toBe('A2');
     expect(row?.agent_session_id).toBe('claude-uuid-9');
@@ -191,7 +262,14 @@ describe('角色', () => {
 
   it('setChatAgentSessionId 落库后能读回（重启不失忆）', () => {
     createChatSession(db, { id: 's1', title: 'T' });
-    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: 'A', duty: '', systemPrompt: 'p' });
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'a',
+      provider: 'claude',
+      name: 'A',
+      duty: '',
+      systemPrompt: 'p',
+    });
     setChatAgentSessionId(db, 's1', 'a', 'uuid-persist');
     expect(listChatAgents(db, 's1')[0]?.agent_session_id).toBe('uuid-persist');
   });
@@ -199,8 +277,22 @@ describe('角色', () => {
   it('不同会话的同名角色互不影响', () => {
     createChatSession(db, { id: 's1', title: 'T1' });
     createChatSession(db, { id: 's2', title: 'T2' });
-    upsertChatAgent(db, { sessionId: 's1', agentKey: 'a', provider: 'claude', name: '会话1的A', duty: '', systemPrompt: 'p' });
-    upsertChatAgent(db, { sessionId: 's2', agentKey: 'a', provider: 'codex', name: '会话2的A', duty: '', systemPrompt: 'p' });
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'a',
+      provider: 'claude',
+      name: '会话1的A',
+      duty: '',
+      systemPrompt: 'p',
+    });
+    upsertChatAgent(db, {
+      sessionId: 's2',
+      agentKey: 'a',
+      provider: 'codex',
+      name: '会话2的A',
+      duty: '',
+      systemPrompt: 'p',
+    });
     expect(listChatAgents(db, 's1')[0]?.name).toBe('会话1的A');
     expect(listChatAgents(db, 's2')[0]?.name).toBe('会话2的A');
   });
@@ -250,11 +342,7 @@ describe('参与者：跨厂商字段', () => {
         sortOrder: i,
       });
     });
-    expect(listChatAgents(db, 's1').map((a) => a.provider)).toEqual([
-      'claude',
-      'codex',
-      'gemini',
-    ]);
+    expect(listChatAgents(db, 's1').map((a) => a.provider)).toEqual(['claude', 'codex', 'gemini']);
   });
 
   it('更新已有参与者时不改动 provider（换了会让续聊钥匙指向别家）', () => {
@@ -283,5 +371,72 @@ describe('参与者：跨厂商字段', () => {
     // provider 保持原值：ON CONFLICT 只更新 name/duty/prompt/sort
     expect(row?.provider).toBe('claude');
     expect(row?.agent_session_id).toBe('claude-uuid-1');
+  });
+});
+
+/**
+ * 迁移 019：发言的附件列。
+ *
+ * 这一列最容易出的两种错都不会报错，只会静默丢材料：
+ * - 空列表写成 `'[]'`，而读侧只判 `''` ⇒ 附件的「有/无」漏判一半
+ * - 腐坏的 JSON 直接 `JSON.parse` 抛错 ⇒ 整个话题打不开（一条坏记录全盘白屏）
+ */
+describe('迁移 019：发言附件', () => {
+  const REF = {
+    name: '设计稿.png',
+    path: '/data/chat-attachments/s1/abc.png',
+    size: 2048,
+    kind: 'image' as const,
+  };
+
+  it('没有附件时只有一种「空」：空串（与 DEFAULT 同口径）', () => {
+    expect(serializeChatAttachments(undefined)).toBe('');
+    expect(serializeChatAttachments([])).toBe('');
+    expect(parseChatAttachments('')).toEqual([]);
+  });
+
+  it('落库后原样读回（名称 / 路径 / 尺寸 / 类型都不丢）', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    const row = appendChatMessage(db, {
+      sessionId: 's1',
+      authorKind: 'user',
+      content: '看这张图',
+      attachments: [REF],
+    });
+    const read = getChatMessage(db, row.id)!;
+    expect(parseChatAttachments(read.attachments)).toEqual([REF]);
+  });
+
+  it('没带附件的老消息读出来是空数组而不是 undefined', () => {
+    createChatSession(db, { id: 's2', title: 'T' });
+    const row = appendChatMessage(db, { sessionId: 's2', authorKind: 'user', content: '老消息' });
+    expect(parseChatAttachments(getChatMessage(db, row.id)!.attachments)).toEqual([]);
+  });
+
+  it('腐坏的 JSON 退化成「没有附件」，不让会话打不开', () => {
+    expect(parseChatAttachments('{不是 json')).toEqual([]);
+    expect(parseChatAttachments('"字符串"')).toEqual([]);
+    // 缺 path 的条目被过滤，合法条目照常留下
+    expect(parseChatAttachments(JSON.stringify([{ name: 'a' }, REF]))).toEqual([REF]);
+  });
+});
+
+describe('迁移 020：轮次计数', () => {
+  it('新会话从 0 开始；写入后读回同一个值', () => {
+    createChatSession(db, { id: 'round-1', title: '轮次' });
+    expect(getChatSessionRound(db, 'round-1')).toBe(0);
+    setChatSessionRound(db, 'round-1', 3);
+    expect(getChatSessionRound(db, 'round-1')).toBe(3);
+  });
+
+  it('会话不存在时读 0 而不抛错：调用方据此决定能否再续一轮', () => {
+    expect(getChatSessionRound(db, 'missing')).toBe(0);
+  });
+
+  it('绝对赋值是幂等的：同一轮重复写不会把 10 轮上限数穿', () => {
+    createChatSession(db, { id: 'round-2', title: '幂等' });
+    setChatSessionRound(db, 'round-2', 4);
+    setChatSessionRound(db, 'round-2', 4);
+    expect(getChatSessionRound(db, 'round-2')).toBe(4);
   });
 });

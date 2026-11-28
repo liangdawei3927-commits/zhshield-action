@@ -24,6 +24,7 @@ import {
   appendChatMessage,
   insertChatWriteRound,
   setChatAgentSessionId,
+  type ChatAttachmentRef,
 } from '@zh/db';
 import {
   buildChatPrompt,
@@ -32,10 +33,12 @@ import {
   type ChatAgent,
   type ChatMessage,
   type ChatPermission,
+  type TurnShape,
 } from '../../src/agent-chat/chat-core';
+import { chatModeSerial, type ChatSessionMode } from '../../src/agent-chat/chat-session-mode';
 import { canWriteFiles } from '../../src/agent-chat/chat-permission';
 import { getChannel, providerLabel, verifyCommand } from '../agent-channels/registry';
-import type { ChannelRunResult } from '../agent-channels/types';
+import type { ChannelRunResult, ToolCall, TodoItem } from '../agent-channels/types';
 import { mcpConfigPathFor, type PreparedMcp } from '../mcp-prepare';
 import { mcpPromptNote } from '../agent-channels/mcp-injection';
 import type { McpTier } from '../mcp-tier';
@@ -47,6 +50,7 @@ import {
   type RoundCapture,
 } from './chat-write-ledger';
 import type { ChatEvent } from './chat-events-type';
+import { makeRoundSinks, type RoundSinks } from './chat-round-sinks';
 import { toChatMessage } from './chat-agents';
 
 export { toChatMessage };
@@ -75,6 +79,44 @@ export function failedContent(
   return `${body}\n${placeholder}`;
 }
 
+/**
+ * 一轮跑完后的结果摘要（自动续跑策略的入参）。
+ *
+ * 只回传策略需要的三件事：费用与 token（记账与预算）、是否全员失败。
+ * 具体每条发言已通过事件推给界面并落库，不需要在这里再带一份。
+ */
+export interface RoundSummary {
+  costUsd: number;
+  tokens: number;
+  /** 全员失败：续跑只会重复失败、照样烧钱，策略必须据此收手 */
+  allFailed: boolean;
+  /** 本轮落库的发言（收敛判定的输入；失败轮为空数组） */
+  messages: ChatMessage[];
+  /**
+   * 本轮实际改动的文件数（写账本的条目数）。
+   *
+   * 执行档的「无进展刹车」靠它：连续几步一个文件都没改，说明模型在打转
+   * （读文件、复述计划、说「我将要改…」），再跑只是烧钱。
+   */
+  changedFiles: number;
+}
+
+/** 超时判定：认我们自己产出的文案，也认底层 ETIMEDOUT */
+function isTimeoutFailure(error: string | undefined): boolean {
+  if (typeof error !== 'string') return false;
+  return error.includes('响应超时') || error.includes('ETIMEDOUT');
+}
+
+/**
+ * 超时续跑时追加的一句。
+ *
+ * 必须同时说两件事：**不要重做**（否则会把已改的文件再改一遍，
+ * 改动账本里出现重复条目）、**先说现状再继续**（否则模型可能重新规划，
+ * 把已经做对的部分推翻）。
+ */
+const TIMEOUT_RESUME_NOTE =
+  '（上一次调用因超时被中断，会话与已改的文件都还在。先简述当前进度，再从中断处继续；不要重做已完成的部分。）';
+
 /** 某参与者的一次发言结果（含落库后的消息） */
 export interface SpokenResult {
   agent: ChatAgent;
@@ -88,7 +130,13 @@ export interface SpokenResult {
  *
  * 失败也返回而不抛错 —— 单个参与者超时不该中断整轮，其他人还有话要说。
  */
-export async function speakOnce(opts: {
+/**
+ * 一次发言的入参（`speakOnce` 的具名类型）。
+ *
+ * 拆出来是因为原来的 inline 类型让函数体在阅读时几乎全身都是参数声明，
+ * 真正的编排逻辑被挤到屏幕之外。
+ */
+export interface SpeakOpts {
   db: NonNullable<Parameters<typeof appendChatMessage>[0]>;
   sessionId: string;
   agent: ChatAgent;
@@ -105,26 +153,37 @@ export async function speakOnce(opts: {
    */
   mcp?: { prepared: PreparedMcp; tier: McpTier };
   onStream: (agentKey: string, name: string, text: string) => void;
-}): Promise<SpokenResult> {
-  const { db, sessionId, agent } = opts;
+  /** 工具调用进度：执行档的「做了什么」就靠这条通道 */
+  onTool: (agentKey: string, name: string, call: ToolCall) => void;
+  /** 待办清单快照：执行者自报的 todo 列表 */
+  onTodo: (agentKey: string, name: string, todos: readonly TodoItem[]) => void;
+}
 
-  const channel = getChannel(agent.provider);
-  let result: ChannelRunResult;
+/** 不认识 provider 时的失败结果：明确说是哪一家不支持，而不是静默空台词 */
+function unsupportedChannel(agent: ChatAgent): ChannelRunResult {
+  return {
+    ok: false,
+    text: '',
+    sessionId: agent.sessionId,
+    costUsd: 0,
+    error: `不支持的厂商通道：${agent.provider}`,
+  };
+}
 
-  if (!channel) {
-    // 未知 provider：明确说清是哪一家不支持，而不是静默空台词
-    result = {
-      ok: false,
-      text: '',
-      sessionId: agent.sessionId,
-      costUsd: 0,
-      error: `不支持的厂商通道：${agent.provider}`,
-    };
-  } else {
-    result = await channel.run({
-      prompt: opts.prompt,
+/**
+ * 真正调用一次通道，并在超时后按同一会话续跑一次。
+ *
+ * 超时续跑的理由：会话与已改的文件都还在，重开新会话等于把进度丢掉。
+ * 只在拿到 sessionId 且不是用户主动中止时重试 —— 前者保证续得上，
+ * 后者保证点了「中止」就真的停，不会偷偷再跑一轮。
+ */
+async function invokeChannel(opts: SpeakOpts, channel: NonNullable<ReturnType<typeof getChannel>>): Promise<ChannelRunResult> {
+  const { agent } = opts;
+  const call = (prompt: string, sid: string | null): Promise<ChannelRunResult> =>
+    channel.run({
+      prompt,
       model: agent.model ?? undefined,
-      sessionId: agent.sessionId,
+      sessionId: sid,
       cwd: opts.projectPath ?? undefined,
       signal: opts.signal,
       permission: normalizeChatPermission(opts.permission),
@@ -135,8 +194,29 @@ export async function speakOnce(opts: {
           }
         : undefined,
       onStream: (accumulated) => opts.onStream(agent.key, agent.name, accumulated),
+      onTool: (c) => opts.onTool(agent.key, agent.name, c),
+      onTodo: (todos) => opts.onTodo(agent.key, agent.name, todos),
     });
+
+  const result = await call(opts.prompt, agent.sessionId);
+  if (!result.ok && !opts.signal.aborted && isTimeoutFailure(result.error) && result.sessionId) {
+    return call(`${opts.prompt}\n\n${TIMEOUT_RESUME_NOTE}`, result.sessionId);
   }
+  return result;
+}
+
+/**
+ * 让一个参与者发言并落库。
+ *
+ * 失败也返回而不抛错 —— 单个参与者超时不该中断整轮，其他人还有话要说。
+ */
+export async function speakOnce(opts: SpeakOpts): Promise<SpokenResult> {
+  const { db, sessionId, agent } = opts;
+
+  const channel = getChannel(agent.provider);
+  const result: ChannelRunResult = channel
+    ? await invokeChannel(opts, channel)
+    : unsupportedChannel(agent);
 
   // 首次发言后拿到会话 id：续聊靠它，丢了就失忆
   if (result.sessionId && result.sessionId !== agent.sessionId) {
@@ -167,7 +247,7 @@ export async function speakOnce(opts: {
   };
 }
 
-export interface RoundOpts {
+export interface RoundOpts extends TurnShape {
   win: BrowserWindow;
   db: NonNullable<Parameters<typeof appendChatMessage>[0]>;
   sessionId: string;
@@ -175,8 +255,10 @@ export interface RoundOpts {
   speakers: readonly ChatAgent[];
   history: readonly ChatMessage[];
   userInput: string;
+  /** 用户本轮随发言带来的附件（只在提示词里给路径，见 chat-attachments.ts） */
+  attachments?: readonly ChatAttachmentRef[];
   signal: AbortSignal;
-  /** 串行模式：后者能看到前者。默认 false（并发） */
+  /** @deprecated 请改用 `mode`；仅在没有 `mode` 时生效 */
   serial?: boolean;
   /** 任何写档都会强制串行，故这里只存用户选的档位，不存最终调度方式 */
   permission?: ChatPermission;
@@ -193,10 +275,14 @@ export interface RoundOpts {
 }
 
 /** 并发模式：同时开跑，各自基于「本轮之前的历史 + 用户原话」独立回答 */
+
+/** 提示词构造器：串行时要把本轮已发言者带进去 */
+type PromptBuilder = (agent: ChatAgent, roundSoFar: readonly ChatMessage[]) => string;
+
 async function runConcurrent(
   opts: RoundOpts,
-  buildPrompt: (agent: ChatAgent, roundSoFar: readonly ChatMessage[]) => string,
-  onStream: (agentKey: string, name: string, text: string) => void,
+  buildPrompt: PromptBuilder,
+  sinks: RoundSinks,
 ): Promise<SpokenResult[]> {
   const { win, db, sessionId, speakers, emit } = opts;
 
@@ -221,7 +307,9 @@ async function runConcurrent(
         signal: opts.signal,
         permission: opts.permission,
         mcp: opts.mcp,
-        onStream,
+        onStream: sinks.stream,
+        onTool: sinks.tool,
+        onTodo: sinks.todo,
       }),
     ),
   );
@@ -233,8 +321,8 @@ async function runConcurrent(
 /** 串行模式：逐个发言，后者能看到前者并反驳 */
 async function runSerial(
   opts: RoundOpts,
-  buildPrompt: (agent: ChatAgent, roundSoFar: readonly ChatMessage[]) => string,
-  onStream: (agentKey: string, name: string, text: string) => void,
+  buildPrompt: PromptBuilder,
+  sinks: RoundSinks,
 ): Promise<SpokenResult[]> {
   const { win, db, sessionId, speakers, emit } = opts;
   const done: SpokenResult[] = [];
@@ -262,7 +350,9 @@ async function runSerial(
       signal: opts.signal,
       permission: opts.permission,
       mcp: opts.mcp,
-      onStream,
+      onStream: sinks.stream,
+      onTool: sinks.tool,
+      onTodo: sinks.todo,
     });
     done.push(r);
   }
@@ -342,12 +432,12 @@ function recordWriteLedger(opts: {
   after: WorkspaceSnapshot | null;
   emit: (win: BrowserWindow, e: ChatEvent) => void;
   win: BrowserWindow;
-}): void {
+}): number {
   const { capture, after } = opts;
-  if (!capture) return;
+  if (!capture) return 0;
 
   const entries = after?.ok ? collectLedgerEntries(capture, after.stamps) : [];
-  if (!shouldRecordRound(capture, entries)) return;
+  if (!shouldRecordRound(capture, entries)) return entries.length;
 
   try {
     insertChatWriteRound(
@@ -368,8 +458,8 @@ function recordWriteLedger(opts: {
       })),
     );
   } catch {
-    // 见函数头：账本落不上不该拖垮一轮讨论
-    return;
+    // 见函数头：账本落不上不该拖垮一轮讨论；改动仍然发生了，条数照实返回
+    return entries.length;
   }
 
   opts.emit(opts.win, {
@@ -378,6 +468,7 @@ function recordWriteLedger(opts: {
     files: entries.map((e) => ({ path: e.path, changeKind: e.changeKind })),
     unavailableReason: capture.unavailableReason ?? undefined,
   });
+  return entries.length;
 }
 
 /**
@@ -423,9 +514,15 @@ function makePromptBuilder(
       history: opts.history,
       roundSoFar,
       userInput: opts.userInput,
+      attachments: opts.attachments,
       firstTime: agent.sessionId === null,
       peers,
       permission: opts.permission,
+      mode: opts.mode,
+      round: opts.round,
+      autoTurn: opts.autoTurn,
+      closing: opts.closing,
+      taskNextStep: opts.taskNextStep,
     });
     if (!opts.mcp) return base;
     const configPath = mcpConfigPathFor(opts.mcp.prepared, agent.provider);
@@ -433,20 +530,10 @@ function makePromptBuilder(
   };
 }
 
-/** 增量推送器：浮标与 provider 都要跟着 agentKey 补齐，缺了界面上就是空名 */
-function makeStreamEmitter(opts: RoundOpts): (agentKey: string, name: string, text: string) => void {
-  return (agentKey, name, text) => {
-    const agent = opts.speakers.find((a) => a.key === agentKey);
-    opts.emit(opts.win, {
-      type: 'agent-delta',
-      agentKey,
-      name,
-      provider: agent?.provider ?? '',
-      providerLabel: providerLabel(agent?.provider ?? ''),
-      text,
-    });
-  };
-}
+/**
+ * 工具调用推送器与待办推送器已抽到 `chat-round-sinks.ts` —— 那个文件只关心
+ * 「事件长什么样」，与轮次调度无关。
+ */
 
 /**
  * 收尾：轮后核对 + 记账 + 落库推送。
@@ -458,45 +545,59 @@ async function closeRound(
   opts: RoundOpts,
   ctx: { before: WorkspaceSnapshot | null; capture: RoundCapture | null },
   results: SpokenResult[],
-): Promise<void> {
+): Promise<RoundSummary> {
   const { win, db, sessionId, emit } = opts;
   const { before, capture } = ctx;
 
   if (opts.signal.aborted) {
     // 用户主动停止：这一轮本来就没跑完，不拿半截状态去核对范围
     emit(win, { type: 'error', message: '已停止' });
-    return;
+    return { costUsd: 0, tokens: 0, allFailed: false, messages: [], changedFiles: 0 };
   }
 
   const after = before !== null ? await snapshotWorkspace(opts.projectPath as string) : null;
   const warning = await finishWriteAudit(opts.projectPath, opts.permission, before, after);
-  recordWriteLedger({ db, sessionId, capture, after, emit, win });
+  const changedFiles = recordWriteLedger({ db, sessionId, capture, after, emit, win });
 
   // 统一落库并推送：两种模式的收尾逻辑不分叉
   emitDone(opts, results);
-  if (reportAllFailed(opts, results, warning)) return;
-
   const totalCost = results.reduce((s, d) => s + d.costUsd, 0);
   const totalTokens = results.reduce((s, d) => s + (d.tokens ?? 0), 0);
   if (totalCost > 0) addChatSessionCost(db, sessionId, totalCost);
+
+  const messages = results.map((r) => r.message);
+  if (reportAllFailed(opts, results, warning)) {
+    return { costUsd: totalCost, tokens: totalTokens, allFailed: true, messages, changedFiles };
+  }
+
   emit(win, {
     type: 'round-done',
     totalCostUsd: totalCost,
     totalTokens,
     warning: warning ?? undefined,
   });
+  return { costUsd: totalCost, tokens: totalTokens, allFailed: false, messages, changedFiles };
 }
 
-export async function runRound(opts: RoundOpts): Promise<void> {
+/**
+ * 跑完一轮，返回是否值得自动续跑所依据的摘要。
+ *
+ * 调用方（`runAutoDiscussion`）用 `allFailed` 收手：全员失败时继续开轮
+ * 只会把同一批报错再烧一遍钱，且用户看到的是一串重复的失败占位。
+ */
+export async function runRound(opts: RoundOpts): Promise<RoundSummary> {
   const { speakers } = opts;
 
   const ctx = await openRound(opts);
   // 群里其他人的名字：让每家知道自己不是在独白
   const peers = speakers.map((a) => `${a.name}(${providerLabel(a.provider)})`);
 
-  const results = shouldRunSerial(opts.serial, opts.permission)
-    ? await runSerial(opts, makePromptBuilder(opts, peers), makeStreamEmitter(opts))
-    : await runConcurrent(opts, makePromptBuilder(opts, peers), makeStreamEmitter(opts));
-
-  await closeRound(opts, ctx, results);
+  // 调度由模式推导：辩论要看到同轮前者才能挑漏洞，故串行；写档一律强制串行
+  const serial =
+    opts.mode === undefined ? opts.serial === true : chatModeSerial(opts.mode);
+  const sinks = makeRoundSinks({ win: opts.win, speakers, emit: opts.emit });
+  const results = shouldRunSerial(serial, opts.permission)
+    ? await runSerial(opts, makePromptBuilder(opts, peers), sinks)
+    : await runConcurrent(opts, makePromptBuilder(opts, peers), sinks);
+  return closeRound(opts, ctx, results);
 }

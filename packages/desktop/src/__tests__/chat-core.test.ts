@@ -16,6 +16,7 @@ import {
   makeCustomAgentKey,
   parseMentions,
   pickSpeakers,
+  pickSpeakersForMode,
   providerUsage,
   type ChatAgent,
   type ChatMessage,
@@ -42,6 +43,7 @@ function msg(kind: 'user' | 'agent', name: string, content: string): ChatMessage
     content,
     failed: false,
     createdAt: 0,
+    attachments: [],
   };
 }
 
@@ -67,6 +69,30 @@ describe('pickSpeakers：谁来说话', () => {
 
   it('群里没有参与者时返回空（调用方据此禁用发送）', () => {
     expect(pickSpeakers([], [])).toEqual([]);
+  });
+});
+
+describe('pickSpeakersForMode：执行档只有一个执行者', () => {
+  const agents = [agent('a'), agent('b'), agent('c')];
+
+  it('讨论档沿用原行为：没 @ 就全员', () => {
+    expect(pickSpeakersForMode('debate', agents, []).map((x) => x.key)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('执行档没 @ 时只交给第一个参与者（用户定的默认）', () => {
+    expect(pickSpeakersForMode('execute', agents, []).map((x) => x.key)).toEqual(['a']);
+  });
+
+  it('执行档 @ 了多个也只留第一个：多人同时改同一工作区会互相覆盖', () => {
+    expect(pickSpeakersForMode('execute', agents, ['b', 'c']).map((x) => x.key)).toEqual(['b']);
+  });
+
+  it('执行档 @ 到已删除的参与者时退化为第一个，而不是全员', () => {
+    expect(pickSpeakersForMode('execute', agents, ['gone']).map((x) => x.key)).toEqual(['a']);
+  });
+
+  it('未选模式（旧调用方）不受影响', () => {
+    expect(pickSpeakersForMode(undefined, agents, []).map((x) => x.key)).toEqual(['a', 'b', 'c']);
   });
 });
 

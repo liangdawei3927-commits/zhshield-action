@@ -32,6 +32,7 @@ import {
   type AgentChannel,
   type ChannelArgsOpts,
   type ChatPermission,
+  type ToolCall,
 } from './types';
 import { mcpArgs, mcpEnvFor } from './mcp-injection';
 
@@ -41,6 +42,8 @@ interface CodexState {
   text: string;
   tokens: number;
   error: string | null;
+  /** 本轮工具调用（界面进度时间线）；Codex 的 item 事件天然一条一次，不需要去重 */
+  tools: ToolCall[];
 }
 
 /**
@@ -53,8 +56,33 @@ interface CodexState {
  *
  * 其余（`turn.started` / `turn.completed` 等）忽略。
  */
+/**
+ * `item.completed` 里的工具类 item → 进度条目。
+ *
+ * 实测的 item 类型（codex exec，2026-11-25）：
+ * - `command_execution`：`item.command` + `item.exit_code`
+ * - `file_change`：`item.changes[]`，每项 `path` + `kind`
+ * 其余类型（`reasoning` / `agent_message` / `error`）不是「做了什么」，
+ * 不进时间线 —— 把思考过程混进去会让进度条变成噪声。
+ */
+function collectCodexTool(item: Record<string, unknown>, state: CodexState): void {
+  if (item.type === 'command_execution' && typeof item.command === 'string') {
+    state.tools.push({ kind: 'run', detail: item.command, raw: 'command_execution' });
+    return;
+  }
+  if (item.type === 'file_change') {
+    const changes = item.changes;
+    const first = Array.isArray(changes)
+      ? (changes[0] as Record<string, unknown> | undefined)
+      : undefined;
+    const path = typeof first?.path === 'string' ? first.path : '';
+    state.tools.push({ kind: 'edit', detail: path, raw: 'file_change' });
+  }
+}
+
 /** 处理 `item.completed`：取正文或记录告警 */
 function consumeItemCompleted(item: Record<string, unknown>, state: CodexState): void {
+  collectCodexTool(item, state);
   if (item.type === 'agent_message' && typeof item.text === 'string') {
     // 多条 agent_message 按出现顺序拼接：Codex 可能分段输出
     state.text += (state.text ? '\n\n' : '') + item.text;
@@ -147,11 +175,18 @@ export const codexChannel: AgentChannel = defineAgentChannel<CodexState>({
   label: 'Codex',
   envVar: 'ZH_CODEX_BIN',
   fallbackBin: 'codex',
-  initState: (sessionId) => ({ threadId: sessionId, text: '', tokens: 0, error: null }),
+  initState: (sessionId) => ({
+    threadId: sessionId,
+    text: '',
+    tokens: 0,
+    error: null,
+    tools: [],
+  }),
   buildArgs: buildCodexArgs,
   envFor: (o) => mcpEnvFor('codex', o.mcp),
   consumeLine: consumeCodexEvent,
   readText: (s) => s.text,
+  readTools: (s) => s.tools,
   read: (s) => ({
     text: s.text,
     sessionId: s.threadId,

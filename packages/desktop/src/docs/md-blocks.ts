@@ -258,6 +258,7 @@ export function stripFrontMatter(source: string): string {
  */
 export function parseMarkdown(source: string): BlockNode[] {
   const stripped = stripFrontMatter(source.replace(/\r\n?/g, '\n'));
-  const tokens = marked.lexer(stripped) as unknown as AnyToken[];
+  // marked 的 `Token` 联合每个成员都带 `type`，收窄成 `AnyToken` 是按 type 分派的前提
+  const tokens = marked.lexer(stripped) as AnyToken[];
   return mapBlock(tokens);
 }

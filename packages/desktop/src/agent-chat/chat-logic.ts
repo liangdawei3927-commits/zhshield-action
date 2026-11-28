@@ -12,7 +12,11 @@
  */
 import { useCallback, useEffect } from 'react';
 import type { ChatAgent, ChatMessage, ChatPermission } from './chat-core';
+import type { TodoItemView, ToolProgressItem } from './chat-contract';
+import type { PendingAttachment } from './chat-attachments';
+import type { ChatSessionMode } from './chat-session-mode';
 import { upsertAgentList } from './chat-events';
+import { useChatActions } from './chat-actions';
 import { getBridge, getGroupsBridge, type ChatBridge } from './chat-bridge-types';
 
 // 保持对外入口不变：既有调用方（chat-groups-logic 等）仍从本文件取群聊桥
@@ -157,196 +161,6 @@ function useSessionMutate(opts: {
   return { createSession, removeSession, clearSession };
 }
 
-/**
- * 取「当前可用的 bridge 与话题 id」。
- *
- * 四个动作（发送 / 停止 / 保存参与者 / 移除参与者）都以这一段开场，
- * 抽出来的同时把「拿不到就当无事发生」这条语义固定在一处。
- */
-function currentSession(ctx: {
-  activeIdRef: React.MutableRefObject<string | null>;
-}): { bridge: NonNullable<ReturnType<typeof getBridge>>; sessionId: string } | null {
-  const bridge = getBridge();
-  const sessionId = ctx.activeIdRef.current;
-  if (!bridge || !sessionId) return null;
-  return { bridge, sessionId };
-}
-
-/** `useChatActions` 的入参（显式声明，避免辅助函数引用后定义的函数） */
-interface ChatActionsOpts {
-  projectPath: string;
-  serial: boolean;
-  permission: ChatPermission;
-  activeIdRef: React.MutableRefObject<string | null>;
-  agentsRef: React.MutableRefObject<ChatAgent[]>;
-  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
-  setAgents: React.Dispatch<React.SetStateAction<ChatAgent[]>>;
-  setRunning: (v: boolean) => void;
-  setThinking: (v: { key: string; name: string } | null) => void;
-  setStreaming: (v: StreamingMap) => void;
-  setError: (v: string | null) => void;
-  /** 撤销成功后清掉「可撤销」提示；null 表示当前没有待撤销的轮次 */
-  setWriteLedger: (v: WriteLedgerState | null) => void;
-}
-
-/** 保存（新增或更新）一名参与者 */
-async function persistAgent(
-  opts: ChatActionsOpts,
-  refs: {
-    activeIdRef: React.MutableRefObject<string | null>;
-    agentsRef: React.MutableRefObject<ChatAgent[]>;
-  },
-  agent: ChatAgent,
-): Promise<boolean> {
-  const live = currentSession(refs);
-  if (!live) return false;
-
-  const res = await live.bridge.upsertAgent({
-    sessionId: live.sessionId,
-    agentKey: agent.key,
-    provider: agent.provider,
-    model: agent.model ?? null,
-    name: agent.name,
-    duty: agent.duty,
-    systemPrompt: agent.systemPrompt,
-    sortOrder: refs.agentsRef.current.findIndex((a) => a.key === agent.key),
-  });
-  if (!res.ok) {
-    opts.setError(res.error ?? '保存参与者失败');
-    return false;
-  }
-  opts.setAgents((prev) => upsertAgentList(prev, agent));
-  return true;
-}
-
-/**
- * 移除当前话题里的参与者。只删会话侧这一行；组配置由页面层用
- * `groups.removeMember` 同步删，两者合成一个不可分的动作。
- * 失败时不改本地状态，避免「界面上人没了、库里还在」。
- */
-async function persistRemoveAgent(
-  opts: ChatActionsOpts,
-  refs: { activeIdRef: React.MutableRefObject<string | null> },
-  agentKey: string,
-): Promise<boolean> {
-  const live = currentSession(refs);
-  if (!live) return false;
-  const res = await live.bridge.removeAgent({ sessionId: live.sessionId, agentKey });
-  if (!res.ok) {
-    opts.setError(res.error ?? '移除参与者失败');
-    return false;
-  }
-  opts.setAgents((prev) => prev.filter((a) => a.key !== agentKey));
-  return true;
-}
-
-/** 发言与角色保存（从 useChat 拆出，压缩 hook 体量） */
-/**
- * 把撤销结果落到界面上。
- *
- * ## 为什么只有「全部退回」才清掉提示
- *
- * 部分成功时（某个文件在轮后被外部改过，或备份已缺失）如果把提示清掉，
- * 界面就变成「什么都没发生」，而用户去 `git status` 仍会看到残留 ——
- * 那正是本仓反复拒绝的假开关。所以只有 `skipped` 为空才清，否则用
- * 横幅逐条说明哪几个没退成、为什么。
- */
-function applyUndoResult(opts: ChatActionsOpts, res: UndoRoundReply): void {
-  const done = res.restored.length + res.removed.length;
-  if (done === 0) {
-    opts.setError(res.error ?? '撤销未成功：没有任何文件被退回');
-    return;
-  }
-  if (res.skipped.length > 0) {
-    opts.setError(
-      `已退回 ${done} 个文件，但以下未能退回：${formatSkipped(res.skipped)}。请手动核对。`,
-    );
-    return;
-  }
-  // 全退回：清掉提示与横幅，界面回到「没有待撤销改动」
-  opts.setWriteLedger(null);
-  opts.setError(null);
-}
-
-/** 未退成的文件清单；最多列 5 个，其余折成计数（横幅只有一行，列全了反而看不清） */
-function formatSkipped(skipped: UndoRoundReply['skipped']): string {
-  const rows = skipped
-    .slice(0, 5)
-    .map((s) => `${s.path}（${s.reason}）`)
-    .join('、');
-  return skipped.length > 5 ? `${rows} 等 ${skipped.length} 个` : rows;
-}
-
-function useChatActions(opts: ChatActionsOpts) {
-  const { projectPath, serial, permission, activeIdRef, agentsRef } = opts;
-
-  const send = useCallback(
-    async (text: string, mention: string[]) => {
-      const bridge = getBridge();
-      const sessionId = activeIdRef.current;
-      if (!bridge || !sessionId) return;
-
-      opts.setError(null);
-      opts.setRunning(true);
-      const res = await bridge.send({
-        sessionId,
-        text,
-        mention,
-        projectPath: projectPath || null,
-        serial,
-        permission,
-      });
-      if (!res.ok) {
-        opts.setRunning(false);
-        opts.setError(res.error ?? '发送失败');
-        return;
-      }
-      if (res.userMessage) {
-        opts.setMessages((prev) => [...prev, res.userMessage as ChatMessage]);
-      }
-    },
-    [projectPath, serial, permission, activeIdRef, opts],
-  );
-
-  const stop = useCallback(async () => {
-    await getBridge()?.stop();
-    opts.setRunning(false);
-    opts.setThinking(null);
-    opts.setStreaming({});
-  }, [opts]);
-
-  /** 写入 / 更新参与者（自定义厂商或改提示词） */
-  const saveAgent = useCallback(
-    async (agent: ChatAgent) => persistAgent(opts, { activeIdRef, agentsRef }, agent),
-    [activeIdRef, agentsRef, opts],
-  );
-
-  const removeAgent = useCallback(
-    async (agentKey: string) => persistRemoveAgent(opts, { activeIdRef }, agentKey),
-    [activeIdRef, opts],
-  );
-
-  /**
-   * 整轮撤销改动账本。结果如何呈现交给 {@link applyUndoResult}。
-   *
-   * 失败不重试：失败原因（备份缺失 / 路径越界 / 磁盘被外部改动）重试也是同样
-   * 的结果，而自动重试会变成反复写盘。把话说明白，让用户自己判断。
-   */
-  const undoRound = useCallback(
-    async (roundId: string) => {
-      const bridge = getBridge();
-      if (!bridge) {
-        opts.setError('当前版本未启用群聊接口，请重启应用。');
-        return;
-      }
-      applyUndoResult(opts, await bridge.undoWriteRound(roundId));
-    },
-    [opts],
-  );
-
-  return { send, stop, saveAgent, removeAgent, undoRound };
-}
-
 /** 三个订阅型副作用：拉列表 / 探测通道 / 事件推送 */
 function useChatEffects(store: ChatStore, loadSessions: () => Promise<void>): void {
   const {
@@ -360,6 +174,9 @@ function useChatEffects(store: ChatStore, loadSessions: () => Promise<void>): vo
     setRunning,
     setError,
     setWriteLedger,
+    setRoundInfo,
+    setToolProgress,
+    setTodos,
   } = store;
 
   useEffect(() => {
@@ -379,6 +196,9 @@ function useChatEffects(store: ChatStore, loadSessions: () => Promise<void>): vo
     setRunning,
     setError,
     setWriteLedger,
+    setRoundInfo,
+    setToolProgress,
+    setTodos,
     loadSessions,
   });
 }
@@ -402,13 +222,16 @@ function pickChatView(store: ChatStore) {
     running: store.running,
     error: store.error,
     writeLedger: store.writeLedger,
+    roundInfo: store.roundInfo,
+    toolProgress: store.toolProgress,
+    todos: store.todos,
     totalCost: store.totalCost,
     totalTokens: store.totalTokens,
     loading: store.loading,
-    serial: store.serial,
+    mode: store.mode,
     channels: store.channels,
     permission: store.permission,
-    setSerial: store.setSerial,
+    setMode: store.setMode,
     setPermission: store.setPermission,
     setError: store.setError,
   };
@@ -430,7 +253,9 @@ export function useChat(projectPath: string) {
     setThinking,
     setStreaming,
     setWriteLedger,
-    serial,
+    setToolProgress,
+    setTodos,
+    mode,
     permission,
   } = store;
 
@@ -454,9 +279,9 @@ export function useChat(projectPath: string) {
 
   useChatEffects(store, loadSessions);
 
-  const { send, stop, saveAgent, removeAgent, undoRound } = useChatActions({
+  const { send, stop, conclude, saveAgent, removeAgent, undoRound } = useChatActions({
     projectPath,
-    serial,
+    mode,
     permission,
     activeIdRef,
     agentsRef,
@@ -467,6 +292,8 @@ export function useChat(projectPath: string) {
     setStreaming,
     setError,
     setWriteLedger,
+    setToolProgress,
+    setTodos,
   });
 
   return {
@@ -478,6 +305,7 @@ export function useChat(projectPath: string) {
     clearSession,
     send,
     stop,
+    conclude,
     saveAgent,
     removeAgent,
     undoRound,

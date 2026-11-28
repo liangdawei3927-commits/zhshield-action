@@ -25,6 +25,13 @@ export interface PickerMenuProps {
   label: string;
   /** 展开方向与宽度：输入区上方的选择器用 `up`，表单内嵌的用 `down` */
   placement?: 'up' | 'down';
+  /**
+   * 水平锚定：默认左缘贴触发器（`left-0`）。
+   *
+   * 触发器贴着窗口右缘时（如输入行最右的「会话模式」），左对齐会让菜单朝右
+   * 溢出、被窗口裁掉文字 —— 这种情况传 `right`，右缘贴触发器、向左展开。
+   */
+  align?: 'left' | 'right';
   /** 覆盖默认宽度，各选择器文案长度不同 */
   widthClass?: string;
   /** 额外的容器样式（如限高滚动、右对齐） */
@@ -36,17 +43,18 @@ export interface PickerMenuProps {
 export function PickerMenu({
   label,
   placement = 'up',
+  align = 'left',
   widthClass = 'min-w-[180px]',
   extraClass = '',
   children,
 }: PickerMenuProps) {
-  const placementClass =
-    placement === 'up' ? 'bottom-full left-0 mb-1.5' : 'top-full left-0 mt-1';
+  const vertical = placement === 'up' ? 'bottom-full mb-1.5' : 'top-full mt-1';
+  const horizontal = align === 'right' ? 'right-0' : 'left-0';
   return (
     <span
       role="menu"
       aria-label={label}
-      className={`${MENU_BASE} ${placementClass} ${widthClass} ${extraClass}`.trim()}
+      className={`${MENU_BASE} ${vertical} ${horizontal} ${widthClass} ${extraClass}`.trim()}
     >
       {children}
     </span>

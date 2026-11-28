@@ -1,0 +1,65 @@
+/**
+ * 自动续跑策略的确定性用例。
+ *
+ * 这里锁的是「什么时候停」：任何一条判错，用户要么被偷偷烧掉十轮的钱，
+ * 要么一场没收敛的辩论在第 2 轮被掐断。策略是纯函数，所以不碰 IPC / DB。
+ */
+import { describe, expect, it } from 'vitest';
+import { autoRoundNote, nextAutoRound, type AutoRoundState } from '../agent-chat/chat-autorun';
+import { CHAT_EXECUTE_MAX_STEPS, CHAT_MAX_ROUNDS } from '../agent-chat/chat-session-mode';
+
+const base: AutoRoundState = {
+  mode: 'debate',
+  rounds: 1,
+  aborted: false,
+  allFailed: false,
+};
+
+describe('自动续跑：何时停', () => {
+  it('未选模式（旧调用方）一律不续跑，保持旧行为', () => {
+    expect(nextAutoRound({ ...base, mode: undefined })).toBe('stop');
+  });
+
+  it('交流一轮即满，不自动续跑', () => {
+    expect(nextAutoRound({ ...base, mode: 'exchange' })).toBe('stop');
+  });
+
+  it('辩论与反驳在硬顶之前继续', () => {
+    expect(nextAutoRound(base)).toBe('continue');
+    expect(nextAutoRound({ ...base, mode: 'rebut' })).toBe('continue');
+    expect(nextAutoRound({ ...base, rounds: CHAT_MAX_ROUNDS - 1 })).toBe('continue');
+  });
+
+  it('到达硬顶 10 轮立即停（第 10 轮本身就是收束轮）', () => {
+    expect(nextAutoRound({ ...base, rounds: CHAT_MAX_ROUNDS })).toBe('stop');
+  });
+
+  it('用户停止、或上一轮全员失败，都停', () => {
+    expect(nextAutoRound({ ...base, aborted: true })).toBe('stop');
+    expect(nextAutoRound({ ...base, allFailed: true })).toBe('stop');
+  });
+});
+
+describe('自动续轮提示词', () => {
+  it('明说「没有新的用户发言」并带上轮次，避免退化成反问', () => {
+    const note = autoRoundNote('debate', 3);
+    expect(note).toContain('没有新的用户发言');
+    expect(note).toContain('第 3/');
+    expect(note).toContain('本轮无新增');
+  });
+
+  it('两档的续跑方向不同：辩论挑漏洞，反驳补证伪路径', () => {
+    expect(autoRoundNote('debate', 2)).toContain('反例');
+    expect(autoRoundNote('rebut', 2)).toContain('证伪路径');
+  });
+});
+
+describe('自动续跑：执行档不受讨论轮次限制', () => {
+  it('超过 10 轮仍继续：任务是干完才算完，不是吵完才算完', () => {
+    expect(nextAutoRound({ mode: 'execute', rounds: CHAT_MAX_ROUNDS + 1, aborted: false, allFailed: false })).toBe('continue');
+  });
+
+  it('步数保险（40 步）仍然兜底：打转的任务不能无限烧钱', () => {
+    expect(nextAutoRound({ mode: 'execute', rounds: CHAT_EXECUTE_MAX_STEPS, aborted: false, allFailed: false })).toBe('stop');
+  });
+});

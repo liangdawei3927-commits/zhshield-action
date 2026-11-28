@@ -38,6 +38,7 @@ describe('厂商目录：一级侧边栏的数据源', () => {
       'opencode',
       'cursor',
       'workbuddy',
+      'deepseek',
     ]);
   });
 

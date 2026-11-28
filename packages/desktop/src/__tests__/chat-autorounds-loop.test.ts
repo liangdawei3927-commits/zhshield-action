@@ -1,0 +1,240 @@
+/**
+ * 自动续跑**循环**的行为（`chat-autorounds.ts`）。
+ *
+ * 与 `chat-autorun.test.ts` 的分工：那份文件锁的是纯策略函数「这一轮之后该不该续」，
+ * 这份文件锁的是**循环真的按策略跑**——开几轮、何时补收束轮、轮次怎么写库。
+ * 两者的区别是实测过的：策略函数全绿而循环把收束轮也写进 `round_seq` 时，
+ * 10 轮封顶会被悄悄提前耗尽两轮，纯函数测试一点也看不出来。
+ *
+ * `runRound` 与判定者换成桩：前者要真调各家 CLI，后者要真花钱。
+ * `@zh/db` 也整体替换成内存假实现 —— 本机 better-sqlite3 的原生模块在
+ * 当前 Node 下加载即 SIGSEGV（exit 139），而这里要验证的是「轮次被写了几次、
+ * 写成什么」，不是 SQL 本身，用一个记录调用的假库更贴题也更稳。
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RoundOpts, RoundSummary } from '../../electron/ipc/chat-round';
+import type { ChatMessage } from '../agent-chat/chat-core';
+import type { ChatEventPayload } from '../agent-chat/chat-contract';
+import { CHAT_MAX_ROUNDS } from '../agent-chat/chat-session-mode';
+
+const hoisted = vi.hoisted(() => ({
+  /** 每次 runRound 收到的入参：顺序与次数就是「跑了几轮、第几轮」的证据 */
+  calls: [] as never[],
+  /** 每轮的产出，由各用例自己定义 */
+  produce: (_opts: unknown): unknown => null,
+  /** 判定者每轮的结论队列；队列空了返回 null（= 没有中立模型可用） */
+  verdicts: [] as ({ hasNewEvidence: boolean; reason: string } | null)[],
+  /** 每次 setChatSessionRound 写入的轮次；收束轮不该出现在这里 */
+  roundWrites: [] as number[],
+  /** 假库里的 round_seq */
+  storedRound: 0,
+}));
+
+const emptySummary: RoundSummary = {
+  costUsd: 0,
+  tokens: 0,
+  allFailed: false,
+  messages: [],
+  changedFiles: 0,
+};
+
+vi.mock('../../electron/ipc/chat-round', () => ({
+  runRound: async (opts: RoundOpts) => {
+    hoisted.calls.push(opts as never);
+    return hoisted.produce(opts) as RoundSummary;
+  },
+}));
+
+vi.mock('../../electron/ipc/chat-judge', () => ({
+  runVerdict: async () => hoisted.verdicts.shift() ?? null,
+}));
+
+vi.mock('@zh/db', () => ({
+  setChatSessionRound: (_db: unknown, _sessionId: string, round: number) => {
+    hoisted.roundWrites.push(round);
+    hoisted.storedRound = round;
+  },
+}));
+
+import { runAutoDiscussion, type AutoDiscussionOpts } from '../../electron/ipc/chat-autorounds';
+
+/** 一条正常的模型发言（失败占位另用 failed: true） */
+function msg(content: string, failed = false): ChatMessage {
+  return {
+    id: `${Math.random()}`,
+    kind: 'agent',
+    agentKey: 'claude',
+    name: 'Claude',
+    content,
+    failed,
+    createdAt: Date.now(),
+    attachments: [],
+  };
+}
+
+/** 一轮的总结：默认只说了一句、没改文件 */
+function summaryOf(messages: ChatMessage[], changedFiles = 0): RoundSummary {
+  return { ...emptySummary, messages, changedFiles };
+}
+
+function makeOpts(
+  mode: RoundOpts['mode'],
+  over: { conclude?: () => boolean } = {},
+): { arg: AutoDiscussionOpts; events: ChatEventPayload[]; controller: AbortController } {
+  const events: ChatEventPayload[] = [];
+  const controller = new AbortController();
+  const arg: AutoDiscussionOpts = {
+    win: {} as RoundOpts['win'],
+    db: {} as RoundOpts['db'],
+    sessionId: 's1',
+    projectPath: null,
+    speakers: [
+      {
+        key: 'claude',
+        name: 'Claude',
+        provider: 'claude',
+        duty: '',
+        systemPrompt: '',
+        sessionId: null,
+      },
+    ],
+    history: [],
+    userInput: '开始',
+    signal: controller.signal,
+    mode,
+    startingRound: 1,
+    shouldConclude: over.conclude ?? (() => false),
+    emit: (_w: unknown, e: ChatEventPayload) => events.push(e),
+  };
+  return { arg, events, controller };
+}
+
+beforeEach(() => {
+  hoisted.calls = [];
+  hoisted.roundWrites = [];
+  hoisted.storedRound = 0;
+  hoisted.verdicts = [];
+  hoisted.produce = () => summaryOf([msg('结论一')]);
+});
+
+describe('自动续跑循环：交流档', () => {
+  it('只跑一轮就停，不续跑也不补收束轮', async () => {
+    const { arg } = makeOpts('exchange');
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls).toHaveLength(1);
+    expect(calls[0].round).toBe(1);
+    expect(hoisted.roundWrites).toEqual([1]);
+    expect(hoisted.storedRound).toBe(1);
+  });
+});
+
+describe('自动续跑循环：辩论档的硬顶', () => {
+  it('跑满 10 轮即停，不会续出第 11 轮', async () => {
+    const { arg } = makeOpts('debate');
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls.map((c) => c.round)).toEqual(
+      Array.from({ length: CHAT_MAX_ROUNDS }, (_, i) => i + 1),
+    );
+    expect(hoisted.storedRound).toBe(CHAT_MAX_ROUNDS);
+  });
+
+  it('首轮不是自动轮，续轮标记 autoTurn 且不再带用户原话', async () => {
+    const { arg } = makeOpts('debate');
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls[0].autoTurn).toBe(false);
+    expect(calls[0].userInput).toBe('开始');
+    expect(calls[1].autoTurn).toBe(true);
+    expect(calls[1].userInput).toBe('');
+  });
+});
+
+describe('自动续跑循环：连续两轮无新增即提前收束', () => {
+  it('连续两轮无新增后补一轮收束轮，且收束轮不占用户轮次', async () => {
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '只是换措辞' },
+      { hasNewEvidence: false, reason: '仍然重复' },
+    ];
+    const { arg } = makeOpts('debate');
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    // 第 1、2 轮判定无新增 → 第 3 次调用是收束轮
+    expect(calls).toHaveLength(3);
+    expect(calls[2].closing).toBe(true);
+    expect(calls[2].autoTurn).toBe(true);
+    // 只有前两轮算用户轮次：收束轮写进 round_seq 会提前耗尽 10 轮封顶
+    expect(hoisted.roundWrites).toEqual([1, 2]);
+  });
+
+  it('单轮无新增不算收：第二轮又有新论据就继续跑到硬顶', async () => {
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '无' },
+      ...Array.from({ length: 20 }, () => ({ hasNewEvidence: true, reason: '有' })),
+    ];
+    const { arg } = makeOpts('debate');
+    await runAutoDiscussion(arg);
+    expect(hoisted.calls).toHaveLength(CHAT_MAX_ROUNDS);
+  });
+
+  it('判定者不可用（返回 null）时不提前停，跑到硬顶兜底', async () => {
+    hoisted.verdicts = [];
+    const { arg, events } = makeOpts('debate');
+    await runAutoDiscussion(arg);
+    expect(hoisted.calls).toHaveLength(CHAT_MAX_ROUNDS);
+    // 「没做判定」要说给用户看，否则「为什么跑满 10 轮」无从解释
+    const notes = events.filter((e) => e.type === 'round-phase' && e.note);
+    expect(notes.some((e) => e.type === 'round-phase' && e.note?.includes('未做收敛判定'))).toBe(
+      true,
+    );
+  });
+});
+
+describe('自动续跑循环：用户收束', () => {
+  it('用户点收束后补一轮只出三项的收束轮，不占轮次', async () => {
+    let done = false;
+    const { arg, events } = makeOpts('debate', { conclude: () => done });
+    hoisted.produce = () => {
+      done = true;
+      return summaryOf([msg('论据')]);
+    };
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls).toHaveLength(2);
+    expect(calls[1].closing).toBe(true);
+    expect(hoisted.roundWrites).toEqual([1]);
+    const phases = events.filter((e) => e.type === 'round-phase');
+    expect(phases.some((e) => e.type === 'round-phase' && e.phase === 'closing')).toBe(true);
+  });
+});
+
+describe('自动续跑循环：执行档', () => {
+  it('执行者自报 DONE 即停，不再补收束轮', async () => {
+    hoisted.produce = () => summaryOf([msg('改好了\nTASK: DONE')], 2);
+    const { arg } = makeOpts('execute');
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls).toHaveLength(1);
+    expect(calls[0].closing).toBeUndefined();
+  });
+
+  it('连续两步一个文件都没改就停（打转刹车）', async () => {
+    hoisted.produce = () => summaryOf([msg('我打算这样改……\nTASK: CONTINUE 下一步')], 0);
+    const { arg, events } = makeOpts('execute');
+    await runAutoDiscussion(arg);
+    // 第 1 步已无改动（计数 1），第 2 步仍无改动（计数 2）→ 停
+    expect(hoisted.calls).toHaveLength(2);
+    const notes = events.filter((e) => e.type === 'round-phase' && e.note);
+    expect(notes.some((e) => e.type === 'round-phase' && e.note?.includes('拆小'))).toBe(true);
+  });
+
+  it('有改动就继续跑，超过 10 步也不收束（任务干完才算完）', async () => {
+    hoisted.produce = () => summaryOf([msg('继续\nTASK: CONTINUE 下一步')], 1);
+    const { arg } = makeOpts('execute');
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls.length).toBeGreaterThan(CHAT_MAX_ROUNDS);
+    expect(calls.every((c) => c.closing !== true)).toBe(true);
+  });
+});

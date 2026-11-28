@@ -85,6 +85,10 @@ const BUILTIN_MODELS: Readonly<Record<string, readonly ModelOption[]>> = {
     { value: 'claude-sonnet-4', label: 'Claude Sonnet', hint: 'CodeBuddy 常用档位' },
     { value: 'gpt-5', label: 'GPT-5', hint: 'OpenAI 档位' },
   ],
+  // DeepSeek 只有「跟随 CLI 默认」：`dsh headless` 没有 `--model` 参数
+  // （实测直接报 unknown option），模型属于 profile 里的 agent-default-model。
+  // 列出其他档位等于给一个按下去必然无效的按钮。
+  deepseek: [CLI_DEFAULT],
 };
 
 /** 取某厂商的配套模型；未知厂商至少给「跟随 CLI 默认」，不让菜单空白 */

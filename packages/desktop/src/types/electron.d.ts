@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { InspectRuleReport } from '@zh/pipeline';
+import type { ChatBridge, ChatGroupsBridge } from '../agent-chat/chat-bridge-types';
 
 /**
  * 同步健康度快照（主进程 SopSyncScheduler 产出）
@@ -1360,6 +1361,8 @@ export interface ElectronAPI {
     filters: Array<{ name: string; extensions: string[] }>;
   }) => Promise<SaveDialogResult>;
   writeFile: (filePath: string, content: string) => Promise<void>;
+  /** 打开外部链接或已注册 URL scheme（如 trae://）；返回是否成功唤起 */
+  openExternal?: (url: string) => Promise<boolean>;
   ai?: AiAPI;
   sop: SopAPI;
   sync: SyncAPI;
@@ -1374,6 +1377,9 @@ export interface ElectronAPI {
   feedback?: FeedbackAPI;
   scheduler?: SchedulerAPI;
   docs?: DocsAPI;
+  /** 群聊 Agent 桥（preload 无条件注册，类型见 agent-chat/chat-bridge-types） */
+  chat?: ChatBridge;
+  chatGroups?: ChatGroupsBridge;
   /** 测试专用观测（仅 e2e 门控注册，生产不暴露；供删除全链用例观测主进程内存态） */
   e2e?: E2eObservationAPI;
 }

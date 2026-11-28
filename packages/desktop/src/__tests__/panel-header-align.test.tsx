@@ -20,7 +20,7 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const HEADER_FILES = [
   'agent-chat/ProviderRail.tsx',
   'agent-chat/GroupSidebar.tsx',
-  'agent-chat/ChatViews.tsx', // TopicHeader
+  'agent-chat/AgentBar.tsx', // TopicHeader 里的栏头实体（2026-11 从 ChatViews 拆出）
   'docs/DocsSidebar.tsx',
   'docs/DocReader.tsx',
 ];

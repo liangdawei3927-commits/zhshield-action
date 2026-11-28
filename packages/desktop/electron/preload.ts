@@ -317,6 +317,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     removeAgent: (payload: RemoveAgentPayload) => ipcRenderer.invoke('chat:removeAgent', payload),
     send: (payload: SendPayload) => ipcRenderer.invoke('chat:send', payload),
     stop: () => ipcRenderer.invoke('chat:stop'),
+    conclude: () => ipcRenderer.invoke('chat:conclude'),
+    // 附件：选文件走主进程的原生对话框（渲染层拿不到可用的绝对路径）
+    pickAttachments: () => ipcRenderer.invoke('chat:pickAttachments'),
+    // 图片缩略图按需读（主进程限定「本应用管理的附件路径」才返回）
+    attachmentPreview: (payload: { path: string }) =>
+      ipcRenderer.invoke('chat:attachmentPreview', payload),
+    // 在系统默认应用里打开附件
+    openAttachment: (payload: { path: string }) =>
+      ipcRenderer.invoke('chat:openAttachment', payload),
     builtinAgents: () => ipcRenderer.invoke('chat:builtinAgents'),
     // 探测各家 CLI 是否可用（只查可执行文件，不发真实请求）
     probeChannels: () => ipcRenderer.invoke('chat:probeChannels'),

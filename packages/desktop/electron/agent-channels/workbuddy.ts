@@ -45,7 +45,6 @@ import {
   type StreamingChannelState,
 } from './streaming-protocol';
 import { runChild } from '../agent-spawn';
-import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, promises as fsp } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -93,9 +92,11 @@ function standaloneBinCandidates(): string[] {
  */
 const LITE_BUNDLE_ENV: Record<string, string> = { CODEBUDDY_FORCE_LITE_WB_BUNDLE: '1' };
 
-/** 构造 WorkBuddy 调用参数 */
-export function buildWorkBuddyArgs(opts: ChannelArgsOpts): string[] {
-  const args = buildPromptStyleArgs({ ...opts, newSessionId: randomUUID() });
+/** 构造 WorkBuddy 调用参数（newSessionId 由通道工厂预生成，见 types.ts） */
+export function buildWorkBuddyArgs(
+  opts: ChannelArgsOpts & { newSessionId: string },
+): string[] {
+  const args = buildPromptStyleArgs(opts);
   // 讨论档压成只读；写档放开编辑。
   // `--permission-mode plan` 实测被 init 行回显为 `"permissionMode":"plan"`，确认生效。
   args.push(
@@ -320,6 +321,7 @@ export const workbuddyChannel = defineAgentChannel<WorkBuddyState>({
   // 与 probe 共用同一次挑选：否则会出现「显示可用但一发就报未登录」
   resolveBin: pickBin,
   env: LITE_BUNDLE_ENV,
+  presetSessionId: true,
   buildArgs: (o) => buildWorkBuddyArgs(o),
   initState: (sessionId) => emptyWorkBuddyState(sessionId),
   consumeLine: consumeWorkBuddyLine,

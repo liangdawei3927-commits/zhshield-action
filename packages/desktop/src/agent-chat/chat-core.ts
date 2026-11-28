@@ -21,7 +21,15 @@
  * 2. **每个参与者独立会话**。共享会话会让各家上下文趋同，聊几轮就开始互相附和。
  * 3. **人类是群成员**。用户发言广播进所有参与者的上下文。
  */
+import type { ChatAttachmentRef } from '@zh/db';
 import { canWriteFiles, permissionGrantText, type ChatPermission } from './chat-permission';
+import { buildAttachmentPromptBlock } from './chat-attachments';
+import {
+  chatModeClosingBlock,
+  chatModePromptBlock,
+  type ChatSessionMode,
+} from './chat-session-mode';
+import { autoRoundNote } from './chat-autorun';
 
 /** 一个群聊参与者：真实厂商 + 可选人格 */
 export interface ChatAgent {
@@ -51,6 +59,14 @@ export interface ChatMessage {
   /** 该条是否失败占位（空台词 ≠ 没说话） */
   failed: boolean;
   createdAt: number;
+  /**
+   * 随这条发言发出的附件（图片 / 文件）；空数组 = 没有附件。
+   *
+   * **必填**而不是可选：渲染层要分别处理 `undefined` 与 `[]` 的话，
+   * 每个消费方都得写一遍 `?? []`，漏一处就是一个运行时炸点。
+   * 主进程的 `toChatMessage` 统一保证这一项存在。
+   */
+  attachments: ChatAttachmentRef[];
 }
 
 /**
@@ -169,6 +185,19 @@ export const BUILTIN_AGENTS: readonly ChatAgent[] = [
       '不要分点罗列。控制在 200 字以内。',
     sessionId: null,
   },
+  {
+    key: 'deepseek',
+    name: 'DeepSeek',
+    provider: 'deepseek',
+    model: null,
+    duty: 'DeepSeek Harness CLI，偏推理深度与成本效率',
+    systemPrompt:
+      '你正在一个多模型群聊里，和另外几个不同厂商的 AI 模型、以及一位人类工程师讨论技术方案。' +
+      '这是聊天，不是写文档：像同事在群里那样自然地讲，可以提问、可以承认不确定、可以改变判断。' +
+      '你偏重推理链条是否站得住：看到别人跳过了关键验证步骤，或者结论比证据走得更远，就直接说。' +
+      '不要分点罗列。控制在 200 字以内。',
+    sessionId: null,
+  },
 ] as const;
 
 /**
@@ -195,6 +224,24 @@ export function pickSpeakers(
 }
 
 /**
+ * 按模式挑发言人：执行档只允许**一个**执行者。
+ *
+ * 执行档和其他三档有一个根本差别：它会改文件。多人同时改同一工作区必然
+ * 互相覆盖（写档本来就被主进程强制串行，但串行也不等于安全 —— 后一个
+ * 会在前一个的半成品上继续改）。所以执行档只交给人挑的那一个；没挑就交给
+ * 群里第一个 —— 用户说「不 @ 就用第一个参与者」。
+ */
+export function pickSpeakersForMode(
+  mode: ChatSessionMode | undefined,
+  agents: readonly ChatAgent[],
+  mention: readonly string[],
+): ChatAgent[] {
+  const picked = pickSpeakers(agents, mention);
+  if (mode !== 'execute') return picked;
+  return picked.slice(0, 1);
+}
+
+/**
  * 构造某个参与者本轮看到的提示词。
  *
  * ## 并发模式下的关键取舍
@@ -209,7 +256,36 @@ export function pickSpeakers(
  * 因为该参与者自己的 CLI 会话已持有它看过的一切，重复塞既费 token
  * 又会让模型以为被重复提问而敷衍。
  */
-export function buildChatPrompt(opts: {
+/**
+ * 一轮「形态」的公共字段：模式、轮次、自动续轮、收束、执行档下一步。
+ *
+ * 提示词构造（`BuildPromptOpts`）与主进程开轮参数（`RoundOpts`）都需要这一组。
+ * 曾经两边各抄一份带注释的字段，结果既触发 duplicated-code 门禁，又容易
+ * 改一边漏一边 —— 收敛到这里，改定义就是改所有调用方。
+ */
+export interface TurnShape {
+  /**
+   * 会话模式（交流 / 辩论 / 反驳 / 执行）。给出的情况下**调度与提示词都由它推导**，
+   * `serial` 不再生效；缺省时保持旧的二档开关行为（旧调用方逐字不变）。
+   */
+  mode?: ChatSessionMode;
+  /** 本轮序号：模式提示词据此判断「正常 / 超建议轮次 / 收束轮」 */
+  round?: number;
+  /**
+   * 自动续轮：本轮不是用户触发，没有新的用户发言。
+   *
+   * 必须用一个明确的说明代替「你（人类）刚说」——否则模型会把空白输入
+   * 当成用户沉默，转而反问「你想让我做什么」，自动续跑就退化成一串反问。
+   */
+  autoTurn?: boolean;
+  /** 用户提前要求收束：本轮只出三项产出，不再开新论证 */
+  closing?: boolean;
+  /** 执行档续轮：上一轮执行者自报的「下一步」 */
+  taskNextStep?: string;
+}
+
+/** `buildChatPrompt` 的入参：拆成具名类型，免得签名里挂着一整段 inline 类型 */
+export interface BuildPromptOpts extends TurnShape {
   agent: ChatAgent;
   /** 会话全部消息（按时间序） */
   history: readonly ChatMessage[];
@@ -217,14 +293,79 @@ export function buildChatPrompt(opts: {
   roundSoFar: readonly ChatMessage[];
   /** 用户本轮的原话 */
   userInput: string;
+  /**
+   * 用户本轮随发言带来的附件。
+   *
+   * 只作为**路径清单**进提示词（内容由 Agent 自己去读），
+   * 理由与「文档一键进群」同一套，见 `chat-attachments.ts` 文件头。
+   */
+  attachments?: readonly ChatAttachmentRef[];
   /** 是否是该参与者的第一次发言 */
   firstTime: boolean;
   /** 群里其他人的名字（让模型知道自己不是在独白） */
   peers?: readonly string[];
   /** 权限档位；缺省按 discuss 处理，保证旧调用方行为不变 */
   permission?: ChatPermission;
-}): string {
-  const { agent, history, roundSoFar, userInput, firstTime, peers } = opts;
+}
+
+/**
+ * 一句话说明「本轮是什么情况」：接话 / 自动续轮 / 用户刚说了什么。
+ *
+ * 三种情况互斥且只在续聊与首聊里各用一次，抽出来是为了让 `buildChatPrompt`
+ * 只剩结构（谁、看到什么、该干什么），不再背着三层嵌套三元。
+ */
+function incomingLine(
+  opts: BuildPromptOpts,
+  autoMode: ChatSessionMode | undefined,
+  peerHint: string,
+  incoming: string,
+): string {
+  const { userInput } = opts;
+  if (incoming) {
+    return (
+      `请针对以上发言继续讨论。你可以同意、反驳、补充，或提出新问题。` +
+      `如果你改变了之前的判断，说清是被什么说服的。`
+    );
+  }
+  if (autoMode !== undefined) {
+    // 末尾两个换行是原样保留的：后面紧跟授权段，少了它两段会黏在一行
+    return `${peerHint}${autoRoundNote(autoMode, opts.round ?? 1, opts.taskNextStep)}\n\n`;
+  }
+  return `${peerHint}你（人类）刚说：「${userInput}」\n\n请回应。`;
+}
+
+/**
+ * 首次发言时对用户原话的交代：写档档直接授权落地，只读档强调「像同事说话」。
+ *
+ * 只读档这段措辞是刻意的：不写文档、不分点罗列 —— 否则讨论会退化成一堆
+ * 模板化清单，用户读到的不是观点而是目录。
+ */
+function openingAsk(opts: BuildPromptOpts, peerHint: string, autoMode: ChatSessionMode | undefined): string {
+  if (autoMode !== undefined) {
+    return `${peerHint}${autoRoundNote(autoMode, opts.round ?? 1, opts.taskNextStep)}`;
+  }
+  const ask = canWriteFiles(opts.permission)
+    ? `你刚加入这个群聊。请发表意见；涉及落地时按末尾的执行授权直接修改文件。`
+    : `你刚加入这个群聊。请发表意见 —— 像同事在群里说话那样，` +
+      `可以提问、可以反驳上面的人、可以说你不确定。不要写文档，不要分点罗列。`;
+  return `${peerHint}你（人类）说：「${opts.userInput}」\n\n${ask}`;
+}
+
+export function buildChatPrompt(opts: BuildPromptOpts): string {
+  const { agent, history, roundSoFar, firstTime, peers } = opts;
+  // 模式段放在最前：先定「这轮在干什么」，再看人格与历史
+  const modeBlock =
+    opts.mode === undefined
+      ? ''
+      : opts.closing === true
+        ? chatModeClosingBlock(opts.mode, opts.round ?? 1)
+        : chatModePromptBlock(opts.mode, opts.round ?? 1);
+  // 空串时后续拼接逐字不变；非空时与人格段之间留一个空行
+  const modeHead = modeBlock === '' ? '' : `${modeBlock}\n\n`;
+  // 自动续轮必须同时有模式：没有模式的旧调用方不会走到这条路径
+  const autoMode = opts.autoTurn === true ? opts.mode : undefined;
+  // 附件段落为空串时后续拼接**逐字不变**（旧行为不受影响）
+  const attachBlock = buildAttachmentPromptBlock(opts.attachments ?? []);
 
   // 只讨论档返回空串：CLI 侧的 plan / read-only 已是硬约束，
   // 保持默认提示词逐字不变。三档写档由 chat-permission.ts 统一生成，
@@ -232,27 +373,17 @@ export function buildChatPrompt(opts: {
   const grant = permissionGrantText(opts.permission);
 
   const incoming =
-    roundSoFar.length > 0
-      ? roundSoFar
-          .map((m) =>
-            m.kind === 'user' ? `【你（人类）】${m.content}` : `【${m.name}】${m.content}`,
-          )
-          .join('\n\n')
-      : '';
+    roundSoFar.length > 0 ? roundSoFar.map(messageLine).join('\n\n') : '';
 
   const roleBlock = agent.systemPrompt.trim() ? `${agent.systemPrompt}\n\n` : '';
 
   const peerHint = peers && peers.length > 0 ? `（群里还有：${peers.join('、')}）\n\n` : '';
 
   if (!firstTime) {
-    const parts = [roleBlock];
+    const parts = [modeHead, roleBlock];
     if (incoming) parts.push(`本轮其他人的发言：\n\n${incoming}\n\n`);
-    parts.push(
-      incoming
-        ? `请针对以上发言继续讨论。你可以同意、反驳、补充，或提出新问题。` +
-            `如果你改变了之前的判断，说清是被什么说服的。`
-        : `${peerHint}你（人类）刚说：「${userInput}」\n\n请回应。`,
-    );
+    parts.push(incomingLine(opts, autoMode, peerHint, incoming));
+    if (attachBlock) parts.push(`\n\n${attachBlock}\n\n`);
     parts.push(grant);
     return parts.join('');
   }
@@ -260,21 +391,30 @@ export function buildChatPrompt(opts: {
   // 首次发言：给出会话背景，让它知道自己加入的是什么讨论
   const prior = history
     .filter((m) => !m.failed)
-    .map((m) => (m.kind === 'user' ? `【你（人类）】${m.content}` : `【${m.name}】${m.content}`))
+    .map(messageLine)
     .join('\n\n');
 
-  const parts = [roleBlock];
+  const parts = [modeHead, roleBlock];
   if (prior) parts.push(`群聊此前的记录：\n\n${prior}\n\n`);
   if (incoming) parts.push(`本轮其他人的发言：\n\n${incoming}\n\n`);
-  parts.push(
-    `${peerHint}你（人类）说：「${userInput}」\n\n` +
-      (canWriteFiles(opts.permission)
-        ? `你刚加入这个群聊。请发表意见；涉及落地时按末尾的执行授权直接修改文件。`
-        : `你刚加入这个群聊。请发表意见 —— 像同事在群里说话那样，` +
-          `可以提问、可以反驳上面的人、可以说你不确定。不要写文档，不要分点罗列。`),
-  );
+  parts.push(openingAsk(opts, peerHint, autoMode));
+  if (attachBlock) parts.push(`\n\n${attachBlock}\n\n`);
   parts.push(grant);
   return parts.join('');
+}
+
+/**
+ * 一条历史发言在提示词里的样子。
+ *
+ * 附件**只列文件名**（不列路径）：历史里的附件早已落在应用数据目录，
+ * 而一段长路径在上下文里除了占位没有别的用处；模型真要读，本轮提示词
+ * 末尾的附件段落给的是绝对路径。这里写下文件名是为了让首次加入的参与者
+ * 知道「那句话还带了什么材料」，不至于把上下文里的空白当成没发过附件。
+ */
+function messageLine(m: ChatMessage): string {
+  const head = m.kind === 'user' ? `【你（人类）】${m.content}` : `【${m.name}】${m.content}`;
+  if (m.attachments.length === 0) return head;
+  return `${head}\n（附件：${m.attachments.map((a) => a.name).join('、')}）`;
 }
 
 /**

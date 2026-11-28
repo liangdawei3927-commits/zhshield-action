@@ -37,16 +37,48 @@
  * 连「全允许」档也不放开，它放开的是文件类型与本地命令范围，不是审批绕过。
  * 写档仍由主进程强制串行：多家并发写同一工作区必然互相覆盖。
  */
+import { randomUUID } from 'node:crypto';
 import { runChild } from '../agent-spawn';
-import type { ChannelProbeResult } from '../../src/agent-chat/chat-contract';
-import { normalizeChatPermission, type ChatPermission } from '../../src/agent-chat/chat-permission';
+import type { ChannelProbeResult, TodoStatus } from '../../src/agent-chat/chat-contract';
+import {
+  canWriteFiles,
+  normalizeChatPermission,
+  type ChatPermission,
+} from '../../src/agent-chat/chat-permission';
 import type { McpTier } from '../mcp-tier';
 
 /** 通道层统一从这里取档位类型与判据，避免五家各写一遍长相对路径 */
 export { canWriteFiles, type ChatPermission } from '../../src/agent-chat/chat-permission';
 
 /** 可接入的厂商 */
-export type AgentProvider = 'claude' | 'codex' | 'gemini' | 'opencode' | 'cursor' | 'workbuddy';
+export type AgentProvider =
+  | 'claude'
+  | 'codex'
+  | 'gemini'
+  | 'opencode'
+  | 'cursor'
+  | 'workbuddy'
+  | 'deepseek';
+
+/**
+ * 一次工具调用的归一化描述（界面上的进度时间线就靠它）。
+ *
+ * 五家的工具名五花八门（Read / Bash / command_execution / shell …），
+ * 界面只需要五类。归一化放在各通道的解析器里，因为只有那一层知道原生名字。
+ */
+export interface ToolCall {
+  kind: 'read' | 'edit' | 'run' | 'search' | 'other';
+  /** 具体对象：文件路径 / 命令 / 网址；界面上直接展示 */
+  detail: string;
+  /** 原生工具名（排查「它到底调了什么」时要看原始值） */
+  raw?: string;
+}
+
+/** 执行者自己维护的一条待办（界面按 status 打勾） */
+export interface TodoItem {
+  content: string;
+  status: TodoStatus;
+}
 
 /** 一次发言的入参 */
 export interface ChannelRunOpts {
@@ -61,6 +93,21 @@ export interface ChannelRunOpts {
   permission?: ChatPermission;
   /** 每收到一段新文本回调一次，参数是**累计**全文 */
   onStream?: (accumulated: string) => void;
+  /**
+   * 每出现一次新的工具调用回调一次（只报**新增**，不重复报旧的）。
+   *
+   * 界面靠它显示「读哪个文件 / 跑了什么命令」。没有它就只剩一段最终文字，
+   * 用户看不出这十分钟里到底做了什么 —— 执行档最需要的恰恰是这个。
+   */
+  onTool?: (call: ToolCall) => void;
+  /**
+   * 待办清单的最新快照（不是增量）。
+   *
+   * 执行者每次调用 todo 工具都会**整体重写**这份清单（Claude 的 TodoWrite
+   * 就是这么工作的），所以推送全量；若在界面侧按追加处理，被它自己删掉的
+   * 旧条目会留在界面上变成勾不掉的僵尸待办。
+   */
+  onTodo?: (todos: readonly TodoItem[]) => void;
   /**
    * 码盾 MCP 注入；缺省表示不注入（外部调用方行为逐字不变）。
    *
@@ -140,8 +187,29 @@ export function tryParseJsonObject(line: string): Record<string, unknown> | null
   }
 }
 
-/** 群聊单次发言的超时上限；三家共用，避免各自硬编码漂移 */
+/** 讨论档单次发言的超时上限；三家共用，避免各自硬编码漂移 */
 export const CALL_TIMEOUT_MS = 180_000;
+
+/**
+ * 写档（docs / code / all）的单次发言超时。
+ *
+ * 写代码 / 写文档要读多个文件、改多处、跑自检，实测 180s 必然撞线 ——
+ * 用户报的就是「让 Agent 写文档，会话超时断掉，后面就接不上了」。
+ * 10 分钟是「一个文件写完并自检」的量级；再长应该拆任务，而不是让用户干等。
+ */
+export const WRITE_CALL_TIMEOUT_MS = 600_000;
+
+/**
+ * 按权限档位选单次发言超时。
+ *
+ * 讨论档不给宽限：讨论一轮的价值随时间衰减，卡住 10 分钟不如让用户
+ * 换个问法。写档必须给宽限：文件写一半被 SIGKILL 是最坏的中间态。
+ */
+export function callTimeoutMs(permission?: ChatPermission): number {
+  return permission !== undefined && canWriteFiles(permission)
+    ? WRITE_CALL_TIMEOUT_MS
+    : CALL_TIMEOUT_MS;
+}
 
 /** 各家探测版本的超时（`--version` 应当秒回，15s 已是极宽松） */
 export const PROBE_TIMEOUT_MS = 15_000;
@@ -208,7 +276,7 @@ function mergeEnv(
  */
 export function describeProcessFailure(
   raw: { spawnError?: Error; timedOut: boolean },
-  opts: { bin: string; label: string; envVar: string },
+  opts: { bin: string; label: string; envVar: string; timeoutMs?: number },
 ): string | null {
   if (raw.spawnError) {
     return (
@@ -216,7 +284,8 @@ export function describeProcessFailure(
     );
   }
   if (raw.timedOut) {
-    return `${opts.label} 响应超时（${CALL_TIMEOUT_MS / 1000}s）`;
+    const secs = Math.round((opts.timeoutMs ?? CALL_TIMEOUT_MS) / 1000);
+    return `${opts.label} 响应超时（${secs}s）`;
   }
   return null;
 }
@@ -318,6 +387,52 @@ export async function probeByVersion(bin: string, label: string): Promise<Channe
  * - `readText`：从 state 读出「当前可见正文」，用于判断要不要推流
  * - 其余同 {@link finishChannelRun}
  */
+/**
+ * 每读到一行，判断要不要推流 / 推工具 / 推待办。
+ *
+ * 三件事都是同一套「先取快照、与上一轮比、变了才推」的差分：
+ * 对比不在这里做，而是集中在 `makeLinePusher` 返回的闭包里，
+ * 免得 `runChannelLines` 同时背着进程启动与三条推送口径。
+ */
+function makeLinePusher<S>(opts: {
+  state: S;
+  consumeLine: (line: string, state: S) => void;
+  readText: (state: S) => string;
+  onStream?: (accumulated: string) => void;
+  onTool?: (call: ToolCall) => void;
+  readTools?: (state: S) => readonly ToolCall[];
+  onTodo?: (todos: readonly TodoItem[]) => void;
+  readTodos?: (state: S) => readonly TodoItem[] | undefined;
+}): (line: string) => void {
+  // 已报过多少条工具调用：state 里可能已经有历史（续聊），从当前长度起算
+  let toolsBefore = opts.readTools ? opts.readTools(opts.state).length : 0;
+  let todosJson = '';
+
+  return (line: string) => {
+    const before = opts.readText(opts.state);
+    opts.consumeLine(line, opts.state);
+    const after = opts.readText(opts.state);
+    // 只在正文真的变了才推流：空增量会让渲染层每帧重算整个消息列表
+    if (after !== before) opts.onStream?.(after);
+    if (opts.onTool && opts.readTools) {
+      const tools = opts.readTools(opts.state);
+      for (let i = toolsBefore; i < tools.length; i += 1) opts.onTool(tools[i]);
+      toolsBefore = tools.length;
+    }
+    if (opts.onTodo && opts.readTodos) {
+      const todos = opts.readTodos(opts.state);
+      if (todos) {
+        const json = JSON.stringify(todos);
+        // 全量快照，只在真的变了才推：同一个清单重复发会让界面闪
+        if (json !== todosJson) {
+          todosJson = json;
+          opts.onTodo(todos);
+        }
+      }
+    }
+  };
+}
+
 export async function runChannelLines<S>(opts: SpawnBase & {
   /** 追加给子进程的环境变量（如 Gemini 的 GEMINI_CLI_TRUST_WORKSPACE） */
   env?: Record<string, string>;
@@ -339,14 +454,32 @@ export async function runChannelLines<S>(opts: SpawnBase & {
   };
   authHint?: (haystack: string, bin: string) => string | null | Promise<string | null>;
   forceFail?: (state: S) => string | null;
+  /** 单次发言超时；缺省按讨论档（180s）。写档由调用方放宽到 10 分钟 */
+  timeoutMs?: number;
+  onTool?: (call: ToolCall) => void;
+  /**
+   * 从状态里读「到目前为止的全部工具调用」。
+   *
+   * 与 `readText` 同一套差分思路：解析器只管往 state 里追加，推流由这里
+   * 比对前后长度、只报新增 —— 各家不必自己记住「报过哪些」。
+   */
+  readTools?: (state: S) => readonly ToolCall[];
+  /** 从状态里读待办清单；没有 todo 概念的厂商不实现即可 */
+  readTodos?: (state: S) => readonly TodoItem[] | undefined;
+  onTodo?: (todos: readonly TodoItem[]) => void;
 }): Promise<ChannelRunResult> {
-  const push = createLineSplitter((line) => {
-    const before = opts.readText(opts.state);
-    opts.consumeLine(line, opts.state);
-    const after = opts.readText(opts.state);
-    // 只在正文真的变了才推流：空增量会让渲染层每帧重算整个消息列表
-    if (after !== before) opts.onStream?.(after);
-  });
+  const push = createLineSplitter(
+    makeLinePusher({
+      state: opts.state,
+      consumeLine: opts.consumeLine,
+      readText: opts.readText,
+      onStream: opts.onStream,
+      onTool: opts.onTool,
+      readTools: opts.readTools,
+      onTodo: opts.onTodo,
+      readTodos: opts.readTodos,
+    }),
+  );
 
   const raw = await runChild({
     bin: opts.bin,
@@ -354,7 +487,7 @@ export async function runChannelLines<S>(opts: SpawnBase & {
     cwd: opts.cwd,
     signal: opts.signal,
     env: opts.env,
-    timeoutMs: CALL_TIMEOUT_MS,
+    timeoutMs: opts.timeoutMs ?? CALL_TIMEOUT_MS,
     onStdout: push,
   });
   // 最后一行可能没有换行符：不补这一下会丢掉模型说的最后一句话
@@ -367,6 +500,7 @@ export async function runChannelLines<S>(opts: SpawnBase & {
     bin: opts.bin,
     label: opts.label,
     envVar: opts.envVar,
+    timeoutMs: opts.timeoutMs ?? CALL_TIMEOUT_MS,
     authHint: opts.authHint,
     forceFail: opts.forceFail,
   });
@@ -426,18 +560,29 @@ export async function finishChannelRun<S>(opts: {
    * 两种文案与用户该做的事完全不同，混成一个回调会逼着实现里写分支。
    */
   forceFail?: (state: S) => string | null;
+  /** 本次调用的超时上限：只用来把「超时了多少秒」说准 */
+  timeoutMs?: number;
 }): Promise<ChannelRunResult> {
   const { raw, state, read, bin, label, envVar } = opts;
   const m = read(state);
   const text = m.text.trim();
   const base = {
-    sessionId: m.sessionId,
+    // spawn 失败 = 进程根本没起来，那个会话 id 不存在，不能落库去续
+    sessionId: raw.spawnError ? null : m.sessionId,
     costUsd: m.costUsd ?? 0,
     tokens: m.tokens,
   };
 
-  const procErr = describeProcessFailure(raw, { bin, label, envVar });
-  if (procErr) return failedResult({ ...base, text, error: procErr });
+  const procErr = describeProcessFailure(raw, { bin, label, envVar, timeoutMs: opts.timeoutMs });
+  if (procErr) {
+    // 超时不该只说「超时」：会话钥匙通常还在（`--session-id` 是我们生成的），
+    // 用户看到一句干巴巴的超时只会以为整轮白跑，然后放弃这个任务。
+    const tip =
+      raw.timedOut && base.sessionId !== null
+        ? `${procErr}。本轮已中止，会话仍在 —— 回复「继续」可从断点接着做`
+        : procErr;
+    return failedResult({ ...base, text, error: tip });
+  }
 
   // 认证问题优先于「正文为空」：未登录时正文必然为空，
   // 此时说「无输出」会让用户去查安装，而真正该做的是去登录
@@ -456,6 +601,75 @@ export async function finishChannelRun<S>(opts: {
   const stderr = raw.stderr.trim();
   const reason = m.error ?? (stderr !== '' ? stderr : `${label} 退出码 ${raw.code}`);
   return failedResult({ ...base, error: reason });
+}
+/**
+ * 通道规格（`defineAgentChannel` 的入参）。
+ *
+ * 拆成具名类型而不是留一大段 inline：工厂体里的 `callOf` 也要引用它，
+ * 内联的话两处都得写一遍同样的形状。
+ */
+export interface ChannelSpec<S> {
+  provider: AgentProvider;
+  label: string;
+  /** 覆盖可执行文件名的环境变量；未设置时用 fallbackBin */
+  envVar: string;
+  fallbackBin: string;
+  /** 部分通道（Cursor）要先在多个候选名里挑，故允许整体覆盖；可以异步（挑名字要试跑） */
+  resolveBin?: () => string | Promise<string>;
+  /** 追加给子进程的环境变量（如 Gemini 的 GEMINI_CLI_TRUST_WORKSPACE） */
+  env?: Record<string, string>;
+  /**
+   * 按 run 的入参追加环境变量（MCP 注入口）。
+   *
+   * 与静态 `env` 分开：静态那份是「这家永远需要」的固定值，
+   * 这份要按本次档位与项目路径算出配置文件名，是动态的。
+   */
+  envFor?: (opts: ChannelRunOpts) => Record<string, string> | undefined;
+  buildArgs: (opts: BuildArgsOpts) => string[];
+  /**
+   * 该通道的会话 id 由**我们**指定（`--session-id` / `--resume` 同一套 uuid）。
+   *
+   * 为 true 时工厂把预生成的 id 塞进 `initState`，超时也能落库；
+   * 为 false（Codex / OpenCode / Cursor 自生成 id）时不能预填 —— 填了就是
+   * 一个 CLI 不认识的假 id，下一轮 resume 会失败。
+   */
+  presetSessionId?: boolean;
+  initState: (sessionId: string | null) => S;
+  /** 从解析状态读全部工具调用（配合 `runChannelLines` 的差分推流） */
+  readTools?: (state: S) => readonly ToolCall[];
+  /** 从解析状态读待办清单；只有支持 todo 工具的厂商实现 */
+  readTodos?: (state: S) => readonly TodoItem[] | undefined;
+  consumeLine: (line: string, state: S) => void;
+  readText: (state: S) => string;
+  read: (state: S) => {
+    text: string;
+    sessionId: string | null;
+    costUsd?: number;
+    tokens?: number;
+    error?: string | null;
+  };
+  authHint?: (haystack: string, bin: string) => string | null | Promise<string | null>;
+  forceFail?: (state: S) => string | null;
+  /** 自定义探测（默认跑 `--version`） */
+  probe?: () => Promise<ChannelProbe>;
+}
+
+/** `buildArgs` 的入参：各家的差异全在这里构造 */
+export interface BuildArgsOpts {
+  prompt: string;
+  model?: string;
+  sessionId: string | null;
+  /**
+   * 首轮会话 id：由通道工厂**在起进程之前**生成，同时交给 `buildArgs`
+   * 与 `initState`。
+   *
+   * 以前是各通道在 buildArgs 里 `randomUUID()`，id 只进了命令行、没进 state；
+   * 首轮若超时/被中止，没有 result 行 → 读到的 sessionId 是 null → 不落库，
+   * 下一轮只能开新会话，用户看到的就是「写文档写到一半，会话断了接不上」。
+   */
+  newSessionId: string;
+  permission: ChatPermission;
+  mcp?: { configPath: string | null; tier: McpTier };
 }
 
 /**
@@ -477,77 +691,53 @@ export async function finishChannelRun<S>(opts: {
  * 以及 `sessionId` 必须从 `opts` 初始化进 state（忘了就每轮失忆）。
  * 工厂把这两件事收进一处，通道文件只剩「怎么构造参数、怎么解析一行」。
  */
-export function defineAgentChannel<S>(spec: {
-  provider: AgentProvider;
-  label: string;
-  /** 覆盖可执行文件名的环境变量；未设置时用 fallbackBin */
-  envVar: string;
-  fallbackBin: string;
-  /** 部分通道（Cursor）要先在多个候选名里挑，故允许整体覆盖；可以异步（挑名字要试跑） */
-  resolveBin?: () => string | Promise<string>;
-  /** 追加给子进程的环境变量（如 Gemini 的 GEMINI_CLI_TRUST_WORKSPACE） */
-  env?: Record<string, string>;
-  /**
-   * 按 run 的入参追加环境变量（MCP 注入口）。
-   *
-   * 与静态 `env` 分开：静态那份是「这家永远需要」的固定值，
-   * 这份要按本次档位与项目路径算出配置文件名，是动态的。
-   */
-  envFor?: (opts: ChannelRunOpts) => Record<string, string> | undefined;
-  buildArgs: (opts: {
-    prompt: string;
-    model?: string;
-    sessionId: string | null;
-    permission: ChatPermission;
-    mcp?: { configPath: string | null; tier: McpTier };
-  }) => string[];
-  initState: (sessionId: string | null) => S;
-  consumeLine: (line: string, state: S) => void;
-  readText: (state: S) => string;
-  read: (state: S) => {
-    text: string;
-    sessionId: string | null;
-    costUsd?: number;
-    tokens?: number;
-    error?: string | null;
-  };
-  authHint?: (haystack: string, bin: string) => string | null | Promise<string | null>;
-  forceFail?: (state: S) => string | null;
-  /** 自定义探测（默认跑 `--version`） */
-  probe?: () => Promise<ChannelProbe>;
-}): AgentChannel {
+export function defineAgentChannel<S>(spec: ChannelSpec<S>): AgentChannel {
   const binOf = async (): Promise<string> =>
     spec.resolveBin
       ? await spec.resolveBin()
       : process.env[spec.envVar]?.trim() || spec.fallbackBin;
+
+  /** 一次调用的完整入参：把 spec 与本次 opts 合成 `runChannelLines` 要的形状 */
+  function callOf(opts: ChannelRunOpts, bin: string, newSessionId: string): Parameters<typeof runChannelLines<S>>[0] {
+    return {
+      bin,
+      onTool: opts.onTool,
+      onTodo: opts.onTodo,
+      args: spec.buildArgs({
+        prompt: opts.prompt,
+        model: opts.model,
+        sessionId: opts.sessionId,
+        newSessionId,
+        permission: normalizeChatPermission(opts.permission),
+        mcp: opts.mcp,
+      }),
+      cwd: opts.cwd,
+      signal: opts.signal,
+      // 写档放宽超时：写代码/写文档 180s 必然撞线（见 callTimeoutMs）
+      timeoutMs: callTimeoutMs(opts.permission),
+      env: mergeEnv(spec.env, spec.envFor?.(opts)),
+      state: spec.initState(spec.presetSessionId ? newSessionId : opts.sessionId),
+      readTools: spec.readTools,
+      readTodos: spec.readTodos,
+      consumeLine: spec.consumeLine,
+      readText: spec.readText,
+      onStream: opts.onStream,
+      label: spec.label,
+      envVar: spec.envVar,
+      read: spec.read,
+      authHint: spec.authHint,
+      forceFail: spec.forceFail,
+    };
+  }
 
   return {
     provider: spec.provider,
     label: spec.label,
 
     async run(opts: ChannelRunOpts): Promise<ChannelRunResult> {
-      return runChannelLines({
-        bin: await binOf(),
-        args: spec.buildArgs({
-          prompt: opts.prompt,
-          model: opts.model,
-          sessionId: opts.sessionId,
-          permission: normalizeChatPermission(opts.permission),
-          mcp: opts.mcp,
-        }),
-        cwd: opts.cwd,
-        signal: opts.signal,
-        env: mergeEnv(spec.env, spec.envFor?.(opts)),
-        state: spec.initState(opts.sessionId),
-        consumeLine: spec.consumeLine,
-        readText: spec.readText,
-        onStream: opts.onStream,
-        label: spec.label,
-        envVar: spec.envVar,
-        read: spec.read,
-        authHint: spec.authHint,
-        forceFail: spec.forceFail,
-      });
+      // 首轮 id 在这里生成一次，两条路径（参数 / state）用同一个值
+      const newSessionId = opts.sessionId ?? randomUUID();
+      return runChannelLines(callOf(opts, await binOf(), newSessionId));
     },
 
     async probe(): Promise<ChannelProbe> {

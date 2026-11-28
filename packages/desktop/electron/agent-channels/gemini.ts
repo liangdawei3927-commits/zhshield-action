@@ -50,7 +50,6 @@
  *
  * 不给美元金额（costUsd 恒为 0，不编数）；`result.stats.output_tokens` 给 token 数。
  */
-import { randomUUID } from 'node:crypto';
 import {
   canWriteFiles,
   buildPromptStyleArgs,
@@ -231,7 +230,9 @@ export const geminiChannel: AgentChannel = defineAgentChannel<GeminiState>({
   envVar: 'ZH_GEMINI_BIN',
   fallbackBin: 'gemini',
   env: TRUST_ENV,
-  buildArgs: (o) => buildGeminiArgs({ ...o, newSessionId: randomUUID() }),
+  // 与 Claude 同构：id 由工厂预生成，首轮超时也能落库续聊
+  presetSessionId: true,
+  buildArgs: (o) => buildGeminiArgs(o),
   initState: (sessionId) => ({
     accumulated: '',
     sessionId,

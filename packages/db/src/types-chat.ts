@@ -46,6 +46,13 @@ export interface ChatSessionRow {
   title: string;
   /** 累计花费（美元）；用户要求「看得到但不设上限」 */
   total_cost_usd: number;
+  /**
+   * 已经跑完的轮次数（迁移 020）。
+   *
+   * 自动续跑的轮次没有用户发言，不能从消息表推，必须落库；
+   * 语义是「本轮全员发言均已落库」的次数，用户触发与自动续跑都算。
+   */
+  round_seq: number;
   created_at: string;
   updated_at: string;
 }
@@ -65,7 +72,42 @@ export interface ChatMessageRow {
   failed: number;
   /** 发言顺序稳定排序键 */
   seq: number;
+  /**
+   * 附件的 JSON 数组（迁移 019）；`''` = 没有附件。
+   *
+   * 存 JSON 字符串而不是另开一张表：附件永远跟着某一条发言走，
+   * 不存在「单独查全部附件 / 跨消息复用」的用法（详见迁移文件头注释）。
+   * 读的时候一律过 `parseChatAttachments`，腐坏的 JSON 按「没有附件」处理。
+   */
+  attachments: string;
   created_at: string;
+}
+
+/**
+ * 一条发言的附件引用（**只存路径，不存内容**）。
+ *
+ * ## 为什么只存路径
+ *
+ * 与「文档一键进群」同一条纪律：正文贴进 `content` 会让历史一次性膨胀，
+ * 而且之后每一轮六家都要重读一遍（token 乘六），讨论会被稀释成复述。
+ * 六家 CLI 都带读文件能力，给路径让它自己去看即可 —— 这也让「只讨论其中一段」
+ * 变得自然。
+ *
+ * ## 为什么带 size
+ *
+ * 界面上要显示「1.2 MB」，而每次渲染都去 stat 一次磁盘等于把纯展示变成 IO；
+ * 尺寸在**落盘那一刻**就定死了（附件是拷贝出来的副本，不会被外部改动），
+ * 存下来是安全的。
+ */
+export interface ChatAttachmentRef {
+  /** 展示名（原始文件名；落盘名可能被加前缀去重，界面认原名的） */
+  name: string;
+  /** 附件实体在应用数据目录里的绝对路径 */
+  path: string;
+  /** 字节数 */
+  size: number;
+  /** image = 图片（界面出缩略图）；file = 其它文件 */
+  kind: 'image' | 'file';
 }
 
 /** chat_agent 表行：会话内的一个参与者（真实厂商的模型 + 可选人格） */
@@ -105,8 +147,10 @@ export interface CreateChatGroupParams {
 }
 
 /** 写入 / 更新组成员入参（与会话内参与者同形状，但无会话钥匙） */
-export interface UpsertChatGroupMemberParams
-  extends Omit<UpsertChatAgentParams, 'sessionId' | 'agentSessionId'> {
+export interface UpsertChatGroupMemberParams extends Omit<
+  UpsertChatAgentParams,
+  'sessionId' | 'agentSessionId'
+> {
   groupId: string;
 }
 
@@ -121,6 +165,8 @@ export interface AppendChatMessageParams {
   failed?: boolean;
   /** 省略时自动取 nextChatSeq */
   seq?: number;
+  /** 随这条发言发出的附件（图片 / 文件）；省略 = 没有附件 */
+  attachments?: readonly ChatAttachmentRef[];
 }
 
 /** 写入 / 更新参与者入参 */

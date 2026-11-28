@@ -22,8 +22,12 @@ import {
   missingFromTopic,
   unusedBuiltinProviders,
 } from './group-member-logic';
+import type { GroupMember } from './chat-contract';
+import type { ChatGroupSummary } from './chat-contract';
 import { parseMentions } from './chat-core';
 import { resolveGroupSession } from './chat-session-sync';
+import { getBridge } from './chat-bridge-types';
+import { attachmentLimitError, mergeAttachments, type PendingAttachment } from './chat-attachments';
 
 /**
  * 默认的「没有核实任务」标记。抽成模块级常量而不是每次渲染 `useRef(false)`：
@@ -198,10 +202,22 @@ export function useChatPageDerived(opts: {
   chat: ReturnType<typeof useChat>;
   draft: string;
   mention: string[];
+  /**
+   * 待发附件（草稿态）。
+   *
+   * 它的状态住在 `usePageState` 而不是这里：输入框、附件条、发送回调三处都要读它，
+   * 而本 hook 只算派生值。清空发生在**发送成功之后**（见 `send` 的注释）。
+   */
+  attachments: PendingAttachment[];
   setDraft: (v: string) => void;
   setMention: (v: string[]) => void;
-}) {
-  const { groups, chat, draft, mention, setDraft, setMention } = opts;
+  setAttachments: (v: PendingAttachment[]) => void;
+}): {
+  activeGroup: ChatGroupSummary | null;
+  missing: GroupMember[];
+  send: () => void;
+} {
+  const { groups, chat, draft, mention, attachments, setDraft, setAttachments } = opts;
 
   const activeGroup = useMemo(
     () => groups.groups.find((g) => g.id === groups.activeGroupId) ?? null,
@@ -214,17 +230,104 @@ export function useChatPageDerived(opts: {
     [groups.members, chat.agents],
   );
 
+  /**
+   * 发送。
+   *
+   * ## 为什么草稿清得**早于**服务端确认
+   *
+   * 与「文档一键进群」的取舍一致：输入框是用户的草稿区，点了发送就该空掉 ——
+   * 留着不清会让人觉得没发出去而再点一次（那就是两条一样的消息）。
+   * 失败时主进程会在消息区顶上给出错误条，用户能看见，也留着自己刚打的字
+   * 在聊天记录里（落库先于讨论，正文不会丢）。
+   *
+   * ## 为什么允许「只有附件、没有正文」
+   *
+   * 「拍张图问这是什么」「这段日志你看看」是真实用法，此时打一句正文是多余的。
+   *
+   * ## 为什么 @ 选人**不**跟着清空
+   *
+   * 草稿是「这一条写什么」，发完就该空；而「只问某一家」是用户对这一段的偏好
+   * （2026-11-28 反馈：每发一条都要重选一次很麻烦）。所以正文与附件清空、
+   * @ 选人保留 —— 想改回「所有Agent」点一下下拉即可，且它会随 `chat-prefs` 记住。
+   */
   const send = useCallback(() => {
     const text = draft.trim();
-    if (text === '' || chat.running) return;
+    if (chat.running) return;
+    if (text === '' && attachments.length === 0) return;
     // @ 既可能来自成员条多选，也可能来自正文里的 @名字，两者合并
     const all = [...new Set([...mention, ...parseMentions(text, chat.agents)])];
-    void chat.send(text, all);
+    void chat.send(text, all, attachments);
     setDraft('');
-    setMention([]);
-  }, [draft, chat, mention, setDraft, setMention]);
+    setAttachments([]);
+  }, [draft, chat, mention, attachments, setDraft, setAttachments]);
 
   return { activeGroup, missing, send };
+}
+
+/**
+ * 选附件与移除附件（输入框的两个动作）。
+ *
+ * ## 为什么「选中」这一步不落盘
+ *
+ * 用户挑了 5 张图、最后只发了 1 张，剩下 4 张不该在磁盘上留副本；
+ * 真正的拷贝发生在发送时（`chat:send` 里做）。所以这里只是把
+ * 「源文件路径 + 预览」放进草稿。
+ *
+ * ## 为什么被拒的文件要说出来
+ *
+ * 原生对话框一次可选多个，其中超限的会被跳过。静默跳过时用户只会看到
+ * 「我选了 3 个，进来 2 个」，然后怀疑是程序坏了。
+ */
+export function useAttachmentDraft(opts: {
+  attachments: PendingAttachment[];
+  setAttachments: (v: PendingAttachment[]) => void;
+  setError: (msg: string | null) => void;
+}): {
+  picking: boolean;
+  pick: () => void;
+  remove: (path: string) => void;
+} {
+  const { attachments, setAttachments, setError } = opts;
+  const [picking, setPicking] = useState(false);
+  // 读 ref 而不是把 attachments 写进依赖：`pick` 会被传给深层控件，
+  // 身份每渲一次都变会让那个按钮每次都重建（并让 SSR 断言抓到不同的闭包）
+  const latest = useRef(attachments);
+  latest.current = attachments;
+
+  const pick = useCallback(() => {
+    const bridge = getBridge();
+    if (!bridge || picking) return;
+    setPicking(true);
+    void bridge
+      .pickAttachments()
+      .then((res) => {
+        if (!res.ok) {
+          setError(res.error ?? '选择文件失败');
+          return;
+        }
+        const picked = res.attachments ?? [];
+        if (picked.length > 0) {
+          const merged = mergeAttachments(latest.current, picked);
+          const overflow = attachmentLimitError(latest.current.length + picked.length);
+          setAttachments(merged);
+          if (overflow) setError(overflow);
+        }
+        // 被跳过的文件（太大 / 不可读）逐个说明，不静默吞掉
+        if (res.rejected && res.rejected.length > 0) {
+          setError(`以下文件没有加进来：${res.rejected.join('；')}`);
+        }
+      })
+      .finally(() => setPicking(false));
+  }, [picking, setAttachments, setError]);
+
+  const remove = useCallback(
+    (path: string) => {
+      setAttachments(latest.current.filter((a) => a.path !== path));
+    },
+    [setAttachments],
+  );
+
+  return { picking, pick, remove };
 }
 
 /**

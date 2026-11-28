@@ -6,6 +6,7 @@
 import { claudeChannel } from './claude';
 import { codexChannel } from './codex';
 import { cursorChannel } from './cursor';
+import { deepseekChannel } from './deepseek';
 import { geminiChannel } from './gemini';
 import { opencodeChannel } from './opencode';
 import { workbuddyChannel } from './workbuddy';
@@ -19,6 +20,7 @@ export const CHANNELS: Record<AgentProvider, AgentChannel> = {
   opencode: opencodeChannel,
   cursor: cursorChannel,
   workbuddy: workbuddyChannel,
+  deepseek: deepseekChannel,
 };
 
 /**
@@ -27,6 +29,9 @@ export const CHANNELS: Record<AgentProvider, AgentChannel> = {
  * 顺序即「默认拉谁进群」的优先级：前三家是经过实测验证的，
  * OpenCode / Cursor 排后面 —— 不是歧视，而是前者只读沙箱与续聊都实测过，
  * 后者一个（Cursor）本机还没装过，让新用户先把稳的用起来。
+ * DeepSeek Harness 排在末位：本机刚接入（2026-11-27），
+ * 会话续聊与权限档都实测过，但它的模型来自用户自己的 profile 配置，
+ * 别人装好后未必先跑通，不宜排进默认群。
  */
 export const PROVIDER_ORDER: readonly AgentProvider[] = [
   'claude',
@@ -35,6 +40,7 @@ export const PROVIDER_ORDER: readonly AgentProvider[] = [
   'opencode',
   'cursor',
   'workbuddy',
+  'deepseek',
 ];
 
 export function getChannel(provider: string): AgentChannel | null {
@@ -72,6 +78,8 @@ export function verifyCommand(provider: string): string | null {
       return 'cursor-agent -p "hi"';
     case 'workbuddy':
       return 'codebuddy -p "hi"';
+    case 'deepseek':
+      return 'dsh headless "hi"';
     default:
       return null;
   }

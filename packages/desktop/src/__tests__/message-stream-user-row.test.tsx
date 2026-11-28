@@ -28,6 +28,7 @@ const USER_MSG: ChatMessage = {
   content: '把输入框上面的分割线删了',
   failed: false,
   createdAt: new Date(2026, 10, 25, 23, 43).getTime(),
+  attachments: [],
 };
 
 const AGENT_MSG: ChatMessage = {
@@ -38,6 +39,7 @@ const AGENT_MSG: ChatMessage = {
   content: '好，已删除',
   failed: false,
   createdAt: new Date(2026, 10, 25, 23, 44).getTime(),
+  attachments: [],
 };
 
 function render(messages: readonly ChatMessage[]): string {

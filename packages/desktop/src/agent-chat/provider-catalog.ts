@@ -90,6 +90,14 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     color: '#01C886',
     glyph: 'W',
   },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    duty: '深度求索 · DeepSeek Harness CLI，模型由本地 profile 决定',
+    // 官方品牌蓝 #4D6BFE；与其余六家都无撞色
+    color: '#4d6bfe',
+    glyph: 'D',
+  },
 ];
 
 /** 按 id 取目录条目；未知 id 返回 undefined（调用方据此回落到中性显示） */

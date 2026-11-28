@@ -15,24 +15,14 @@
  * 显式点击。这里只预先展开一级目录，让文件在树里可见。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { DocEntryData } from '../types/electron';
+import type { DocEntryData, DocsAPI } from '../types/electron';
 import { buildDocTree, ancestorDirs, countTree, type DocTreeNode } from './doc-tree';
 import { closeDoc, openDoc } from './doc-tabs-logic';
 import { parseMarkdown, type BlockNode } from './md-blocks';
 
 /** 文档 API（preload 注入；缺省视为能力未启用） */
-interface DocsApi {
-  list: (projectPath: string) => Promise<DocEntryData[]>;
-  read: (projectPath: string, relPath: string) => Promise<{
-    path: string;
-    content: string;
-    updatedAt: number;
-    size: number;
-  }>;
-}
-
-function getDocsApi(): DocsApi | undefined {
-  return (window.electronAPI as unknown as { docs?: DocsApi } | undefined)?.docs;
+function getDocsApi(): DocsAPI | undefined {
+  return window.electronAPI?.docs;
 }
 
 /** 页面状态机：列表加载 / 选中文件 / 内容加载 各自独立，互不覆盖错误 */

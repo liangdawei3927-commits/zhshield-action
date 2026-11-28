@@ -18,8 +18,36 @@ export interface AgentEventBase {
   providerLabel: string;
 }
 
+/** 一次工具调用的五类归一化：界面只按这五类打标签与配色 */
+export type ToolProgressKind = 'read' | 'edit' | 'run' | 'search' | 'other';
+
 export type ChatEvent =
   | ({ type: 'agent-start' } & AgentEventBase)
+  | ({
+      /**
+       * 一条工具调用进度：读哪个文件、改哪个文件、跑了什么命令。
+       *
+       * 执行档的核心可见性就在这里 —— 用户要能看着它一路做下去，
+       * 而不是等十分钟后拿到一段「我改完了」。
+       */
+      type: 'tool-progress';
+      kind: ToolProgressKind;
+      /** 具体对象：文件路径 / 命令 / 查询词 */
+      detail: string;
+      /** 原生工具名，排查用 */
+      raw?: string;
+    } & AgentEventBase)
+  | ({
+      /**
+       * 待办清单快照：执行者自己维护的 todo 列表。
+       *
+       * 全量覆盖，不是追加 —— 执行者每次重写整份清单（Claude 的 TodoWrite
+       * 就是这么工作的）。界面必须按「替换」处理，否则删掉的条目会留在
+       * 界面上变成勾不掉的僵尸待办。
+       */
+      type: 'todo-list';
+      todos: Array<{ content: string; status: 'pending' | 'in_progress' | 'completed' }>;
+    } & AgentEventBase)
   | ({ type: 'agent-delta'; text: string } & AgentEventBase)
   | ({
       type: 'agent-done';
@@ -30,6 +58,30 @@ export type ChatEvent =
       failed: boolean;
       error?: string;
     } & AgentEventBase)
+  | {
+      /**
+       * 一轮开始：界面据此显示「第 N/10 轮」与阶段。
+       *
+       * 自动续跑时用户没有输入，如果界面只有流的文字而看不出「还在自己跑」，
+       * 会以为系统卡住或在偷跑。这条事件是自动续跑的可见性凭据。
+       */
+      type: 'round-phase';
+      /** 本轮序号（第几条完成轮，1 起） */
+      round: number;
+      /** 总轮次硬顶 */
+      cap: number;
+      /** 正常 / 超出本档建议轮次 / 收束轮 */
+      phase: 'normal' | 'overdue' | 'closing';
+      /** 当前模式（交流 / 辩论 / 反驳 / 执行） */
+      mode: 'exchange' | 'debate' | 'rebut' | 'execute';
+      /**
+       * 本轮的附加说明（收敛判定结论 / 没有中立模型可判定）。
+       *
+       * 走这里而不是 `error`：判定结论是**过程信息**，不是故障。
+       * 用红色错误条显示「本轮无新增」，用户会以为出问题了。
+       */
+      note?: string;
+    }
   | {
       type: 'round-done';
       /** 本轮美元花费（只有 Claude 提供，其余记为 0） */

@@ -7,7 +7,20 @@
  */
 import type { ReactNode } from 'react';
 
-export type ComposerGlyphKind = 'at' | 'all' | 'send' | 'info' | 'chevron' | 'check';
+export type ComposerGlyphKind =
+  | 'at'
+  | 'all'
+  | 'send'
+  /** 讨论进行中的「暂停」：与 send 同尺寸同笔画，只换形状（同一颗按钮的两个状态） */
+  | 'pause'
+  | 'info'
+  | 'chevron'
+  | 'check'
+  /** 附件入口的「+」、附件 chip 上的「✕」，以及缩略图/文件条目用的两个图标 */
+  | 'plus'
+  | 'image'
+  | 'file'
+  | 'close';
 
 /**
  * 13px 线性图标的公共外壳（`viewBox 16`、随 currentColor 变色）。
@@ -66,6 +79,41 @@ export function ComposerGlyph({ kind }: { kind: ComposerGlyphKind }) {
       )}
       {kind === 'chevron' && <path d="M4 6.5 8 10.5 12 6.5" />}
       {kind === 'check' && <path d="M3.2 8.6 6.4 11.8 12.8 4.6" />}
+      {kind === 'image' && (
+        <>
+          <rect x="2.4" y="3.2" width="11.2" height="9.6" rx="1.4" />
+          <circle cx="6.2" cy="6.6" r="1.1" />
+          <path d="M3.2 11.6 6.8 8.9 9.4 10.6 11.2 9.2 13 10.8" />
+        </>
+      )}
+      {kind === 'file' && (
+        <>
+          <path d="M9.2 2.6H4.6a1.2 1.2 0 0 0-1.2 1.2v8.4a1.2 1.2 0 0 0 1.2 1.2h6.8a1.2 1.2 0 0 0 1.2-1.2V5.4Z" />
+          <path d="M9.2 2.6v2.8h2.8" />
+        </>
+      )}
+      {kind === 'close' && <path d="M4.2 4.2 11.8 11.8M11.8 4.2 4.2 11.8" />}
+      {kind === 'plus' && (
+        <>
+          <path d="M8 3.4v9.2" />
+          <path d="M3.4 8h9.2" />
+        </>
+      )}
+      {/* 暂停：两根竖条，实心 —— 它是「现在停下」的动作，比线框更笃定 */}
+      {kind === 'pause' && (
+        <>
+          <rect x="5" y="3.4" width="2.2" height="9.2" rx="0.8" fill="currentColor" stroke="none" />
+          <rect
+            x="8.8"
+            y="3.4"
+            width="2.2"
+            height="9.2"
+            rx="0.8"
+            fill="currentColor"
+            stroke="none"
+          />
+        </>
+      )}
     </GlyphFrame>
   );
 }

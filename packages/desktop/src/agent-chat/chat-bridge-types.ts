@@ -6,6 +6,7 @@
  * 各写一份 `window.electronAPI as unknown as ...` 的断言。
  */
 import type { ChatAgent, ChatMessage } from './chat-core';
+import type { PendingAttachment } from './chat-attachments';
 import type {
   BuiltinAgentTemplate,
   ChannelProbeInfo,
@@ -53,6 +54,31 @@ export interface ChatBridge {
   removeAgent: (p: RemoveAgentPayload) => Promise<{ ok: boolean; error?: string }>;
   send: (p: SendPayload) => Promise<{ ok: boolean; userMessage?: ChatMessage; error?: string }>;
   stop: () => Promise<{ ok: boolean; error?: string }>;
+  /**
+   * 收束：停下论证并产出三项结论，**不打断当前轮**。
+   *
+   * 与 `stop` 分成两个方法：前者保内容、后者丢半截，混成一个带 flag 的方法
+   * 会让某次忘传参数静默走成另一种语义。
+   */
+  conclude: () => Promise<{ ok: boolean; error?: string }>;
+  /**
+   * 打开原生文件选择框。
+   *
+   * 返回的是**用户选中的源文件**（绝对路径 + 预览图），尚未落盘 ——
+   * 落盘发生在发送时（主进程把副本拷进应用数据目录），
+   * 这样用户选了又删掉的附件不会在磁盘上留下残渣。
+   */
+  pickAttachments: () => Promise<{
+    ok: boolean;
+    attachments?: PendingAttachment[];
+    /** 被跳过的文件及原因（太大 / 不是普通文件 / 读不到） */
+    rejected?: string[];
+    error?: string;
+  }>;
+  /** 读图片为 data URL；非图片 / 太大 / 不在附件目录内时为 null */
+  attachmentPreview: (p: { path: string }) => Promise<string | null>;
+  /** 用系统默认应用打开附件 */
+  openAttachment: (p: { path: string }) => Promise<{ ok: boolean; error?: string }>;
   builtinAgents: () => Promise<BuiltinAgentTemplate[]>;
   probeChannels: () => Promise<{ ok: boolean; channels?: ChannelProbeInfo[] }>;
   /** 列出该会话最近几轮的改动账本（新→旧） */
@@ -103,12 +129,10 @@ export interface ChatGroupsBridge {
 }
 
 export function getBridge(): ChatBridge | null {
-  const api = window.electronAPI as unknown as { chat?: ChatBridge };
-  return api.chat ?? null;
+  return window.electronAPI?.chat ?? null;
 }
 
 /** 取群聊组桥；未启用时返回 null（调用方给出可操作提示） */
 export function getGroupsBridge(): ChatGroupsBridge | null {
-  const api = window.electronAPI as unknown as { chatGroups?: ChatGroupsBridge };
-  return api.chatGroups ?? null;
+  return window.electronAPI?.chatGroups ?? null;
 }

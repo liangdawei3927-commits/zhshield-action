@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AgentBar } from '../agent-chat/ChatViews';
+import { AgentBar } from '../agent-chat/AgentBar';
 import type { ChatAgent } from '../agent-chat/chat-core';
 import type { ChannelProbeInfo } from '../agent-chat/chat-contract';
 
@@ -49,7 +49,6 @@ function renderBar(streaming: Record<string, unknown> = {}): string {
       streaming={streaming}
       running={false}
       onToggleManage={() => {}}
-      onStop={() => {}}
     />,
   );
 }

@@ -6,8 +6,15 @@
  * 拆出来后每类事件的处理规则独立可读，也便于单独断言。
  */
 import type { ChatAgent, ChatMessage } from './chat-core';
-import type { ChatEventPayload, WriteLedgerState } from './chat-contract';
+import type {
+  ChatEventPayload,
+  RoundInfo,
+  TodoItemView,
+  ToolProgressItem,
+  WriteLedgerState,
+} from './chat-contract';
 import type { StreamingMap } from './chat-logic';
+import { CHAT_MAX_ROUNDS } from './chat-session-mode';
 
 /** 事件处理所需的状态写入器 */
 export interface EventSink {
@@ -21,7 +28,27 @@ export interface EventSink {
   reloadSessions: () => void;
   /** 本轮改动账本；null 表示当前没有可撤销的轮次 */
   setWriteLedger: (v: WriteLedgerState | null) => void;
+  /** 轮次指示：第 N/10 轮与阶段 */
+  setRoundInfo: (v: RoundInfo | null) => void;
+  /** 工具调用进度：执行档的「做了什么」 */
+  setToolProgress: (fn: (prev: ProgressMap) => ProgressMap) => void;
+  /** 待办清单快照（全量覆盖） */
+  setTodos: (fn: (prev: TodoMap) => TodoMap) => void;
 }
+
+/** 每名执行者的待办清单；键是 agentKey */
+export type TodoMap = Record<string, TodoItemView[]>;
+
+/** 每名参与者本轮的工具调用时间线；键是 agentKey */
+export type ProgressMap = Record<string, ToolProgressItem[]>;
+
+/**
+ * 时间线上限：超过就丢最早的一条。
+ *
+ * 必须封顶。一个执行档任务可能跑几十步、几百次工具调用，
+ * 不封顶的话每次事件都要复制整个数组，界面会越用越卡。
+ */
+const PROGRESS_CAP = 200;
 
 /** 清掉某个角色的流式临时内容 */
 function dropStreaming(prev: StreamingMap, key: string): StreamingMap {
@@ -36,71 +63,141 @@ function dropStreaming(prev: StreamingMap, key: string): StreamingMap {
  * 关键：**流式内容与正式消息是两套状态**。
  * 一条正在生成的消息每个增量都会变，塞进 messages 会让整列表每帧重算；
  * 等 agent-done 才合并成正式消息，并清掉临时态（否则界面上会出现两条一样的）。
+ *
+ * 各分支主体在下面的 `handle*` 里：这里只留分派表，扫一眼就能看完「有哪些事件、
+ * 各归哪个处理函数」，不必在长 switch 里翻找某条事件到底改了哪些状态。
  */
 export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
   switch (e.type) {
     case 'agent-start':
-      sink.setThinking({ key: e.agentKey ?? '', name: e.name ?? '' });
-      sink.setStreaming((prev) => ({ ...prev, [e.agentKey ?? '']: '' }));
+      handleAgentStart(e, sink);
       return;
-
     case 'agent-delta':
       sink.setStreaming((prev) => ({ ...prev, [e.agentKey ?? '']: e.text ?? '' }));
       return;
-
-    case 'agent-done': {
-      const key = e.agentKey ?? '';
-      sink.setThinking(null);
-      sink.setStreaming((prev) => dropStreaming(prev, key));
-      sink.appendMessage({
-        id: `live_${key}_${Date.now()}`,
-        kind: 'agent',
-        agentKey: key,
-        name: e.name ?? key,
-        content: e.text ?? '',
-        failed: e.failed === true,
-        createdAt: Date.now(),
-      });
-      if (e.costUsd) sink.addCost(e.costUsd);
-      if (e.tokens) sink.addTokens(e.tokens);
+    case 'agent-done':
+      handleAgentDone(e, sink);
       return;
-    }
-
+    case 'tool-progress':
+      handleToolProgress(e, sink);
+      return;
+    case 'todo-list':
+      // 全量替换：执行者重写清单，谁被删掉就该从界面上消失
+      sink.setTodos((prev) => ({ ...prev, [e.agentKey ?? '']: e.todos ?? [] }));
+      return;
+    case 'round-phase':
+      handleRoundPhase(e, sink);
+      return;
     case 'round-done':
-      sink.setThinking(null);
-      sink.setRunning(false);
-      sink.setStreaming(() => ({}));
-      // round-done 带的是本轮汇总；逐条的 agent-done 已经累加过，
-      // 这里只用来兜底与刷新会话列表
-      sink.reloadSessions();
-      // 写档的范围核对结论走这里：不冒充「讨论失败」，但必须让用户看见
-      if (e.warning) sink.setError(e.warning);
+      handleRoundDone(e, sink);
       return;
-
     case 'write-ledger':
-      // 只讨论档与「没动文件」的轮次主进程根本不发这条，故这里不必再判空。
-      // 单独一条状态而不是塞进 error：可撤销提示不是错误，混进错误横幅会让
-      // 用户以为这轮讨论失败了。
-      sink.setWriteLedger({
-        roundId: e.roundId ?? '',
-        files: (e.files ?? []).map((f) => ({
-          path: f.path,
-          changeKind: f.changeKind ?? 'modified',
-        })),
-        unavailableReason: e.unavailableReason ?? null,
-      });
+      handleWriteLedger(e, sink);
       return;
-
     case 'error':
-      sink.setThinking(null);
-      sink.setRunning(false);
-      sink.setStreaming(() => ({}));
-      sink.setError(e.message ?? '群聊异常');
+      handleError(e, sink);
       return;
-
     default:
       return;
   }
+}
+
+/** 某家开口了：挂上「正在思考」的气泡，并给它开一个空的流式缓冲 */
+function handleAgentStart(e: ChatEventPayload, sink: EventSink): void {
+  sink.setThinking({ key: e.agentKey ?? '', name: e.name ?? '' });
+  sink.setStreaming((prev) => ({ ...prev, [e.agentKey ?? '']: '' }));
+}
+
+/** 某家说完了：流式缓冲合并成正式消息并清掉临时态，顺带记账 */
+function handleAgentDone(e: ChatEventPayload, sink: EventSink): void {
+  const key = e.agentKey ?? '';
+  sink.setThinking(null);
+  sink.setStreaming((prev) => dropStreaming(prev, key));
+  sink.appendMessage({
+    id: `live_${key}_${Date.now()}`,
+    kind: 'agent',
+    agentKey: key,
+    name: e.name ?? key,
+    content: e.text ?? '',
+    failed: e.failed === true,
+    createdAt: Date.now(),
+    // AI 的发言不带附件：附件是用户随本轮消息发出的材料
+    attachments: [],
+  });
+  if (e.costUsd) sink.addCost(e.costUsd);
+  if (e.tokens) sink.addTokens(e.tokens);
+}
+
+/** 工具调用进度：每家的列表各自封顶，避免长任务把内存与渲染都拖垮 */
+function handleToolProgress(e: ChatEventPayload, sink: EventSink): void {
+  const key = e.agentKey ?? '';
+  const item: ToolProgressItem = {
+    agentKey: key,
+    name: e.name ?? key,
+    provider: e.provider ?? '',
+    providerLabel: e.providerLabel ?? '',
+    kind: e.kind ?? 'other',
+    detail: e.detail ?? '',
+    // 时刻在渲染层打：主进程发事件时打时间戳会跨进程时钟偏差，
+    // 而且这里就是用户看到它出现的时刻，语义更准
+    at: Date.now(),
+  };
+  sink.setToolProgress((prev) => {
+    const list = [...(prev[key] ?? []), item];
+    return { ...prev, [key]: list.slice(-PROGRESS_CAP) };
+  });
+}
+
+/** 轮次指示：缺字段一律兜底，IPC 是 any，少了轮次不该让界面显示 NaN */
+function handleRoundPhase(e: ChatEventPayload, sink: EventSink): void {
+  sink.setRoundInfo({
+    round: e.round ?? 1,
+    cap: e.cap ?? CHAT_MAX_ROUNDS,
+    phase: e.phase ?? 'normal',
+    mode: e.mode ?? 'exchange',
+    note: e.note,
+  });
+}
+
+/**
+ * 一轮结束。
+ *
+ * `round-done` 带的是本轮汇总；逐条的 `agent-done` 已经累加过，
+ * 这里只用来兜底与刷新会话列表。
+ */
+function handleRoundDone(e: ChatEventPayload, sink: EventSink): void {
+  sink.setThinking(null);
+  sink.setRunning(false);
+  sink.setStreaming(() => ({}));
+  sink.reloadSessions();
+  // 写档的范围核对结论走这里：不冒充「讨论失败」，但必须让用户看见
+  if (e.warning) sink.setError(e.warning);
+}
+
+/**
+ * 本轮改动账本。
+ *
+ * 只讨论档与「没动文件」的轮次主进程根本不发这条，故这里不必再判空。
+ * 单独一条状态而不是塞进 error：可撤销提示不是错误，混进错误横幅会让
+ * 用户以为这轮讨论失败了。
+ */
+function handleWriteLedger(e: ChatEventPayload, sink: EventSink): void {
+  sink.setWriteLedger({
+    roundId: e.roundId ?? '',
+    files: (e.files ?? []).map((f) => ({
+      path: f.path,
+      changeKind: f.changeKind ?? 'modified',
+    })),
+    unavailableReason: e.unavailableReason ?? null,
+  });
+}
+
+/** 整体故障：清干净流式态，别让半截气泡留在界面上 */
+function handleError(e: ChatEventPayload, sink: EventSink): void {
+  sink.setThinking(null);
+  sink.setRunning(false);
+  sink.setStreaming(() => ({}));
+  sink.setError(e.message ?? '群聊异常');
 }
 
 /** 把「角色列表更新」统一成 upsert 语义：同 key 原地改，不新增 */

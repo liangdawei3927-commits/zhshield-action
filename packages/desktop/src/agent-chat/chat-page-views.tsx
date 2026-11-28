@@ -11,14 +11,17 @@
 import type { useChat } from '../agent-chat/chat-logic';
 import type { useChatGroups } from '../agent-chat/chat-groups-logic';
 import type { ChatGroupSummary, GroupMember, WriteLedgerState } from '../agent-chat/chat-contract';
-import { pickChatDisclaimer } from '../agent-chat/chat-core';
+import type { PendingAttachment } from '../agent-chat/chat-attachments';
 import type { ChatPermission } from '../agent-chat/chat-permission';
 import { memberToAgent } from '../agent-chat/group-member-logic';
 import { AgentEditor } from '../agent-chat/AgentEditor';
 import { MessageStream } from '../agent-chat/MessageStream';
 import { MessageNavigator } from '../agent-chat/MessageNavigator';
 import { hasNavigator } from '../agent-chat/message-nav-logic';
-import { AgentBar, ChatComposer } from '../agent-chat/ChatViews';
+import { ChatComposer } from '../agent-chat/ChatViews';
+import { AgentBar } from '../agent-chat/AgentBar';
+import { ExecuteWorkbench, TodoPanel, ToolTrace } from '../agent-chat/ExecWorkbench';
+import { ChatErrorBanner, WriteLedgerBanner, composerDisclaimer } from '../agent-chat/TopicBanners';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import type { useT } from '../i18n';
 
@@ -167,10 +170,10 @@ function TopicHeader({
         thinkKey={chat.thinking?.key ?? null}
         streaming={chat.streaming}
         running={chat.running}
+        roundInfo={chat.roundInfo}
         openDocs={docsEntry.count}
         onOpenDocs={docsEntry.open}
         onToggleManage={onToggleManage}
-        onStop={() => void chat.stop()}
       />
       <MissingMembersBar missing={missing} onAdd={onAddMissing} />
     </>
@@ -184,6 +187,28 @@ function TopicHeader({
  * 外层 `flex-1` + 空态自身 `flex-1 justify-center` 才是真正的垂直居中，
  * 窗口高度变化也不会跑偏。成员编辑面板打开时不居中，提示留在面板下方。
  */
+/**
+ * 消息区空态提示。
+ *
+ * 要落在消息区正中，而不是顶部往下垫一段 padding：用户看到的第一屏
+ * 应该就是「这里能干什么」，而不是一片空白加一句贴顶的话。
+ * 成员编辑面板打开时不居中，提示留在面板下方（面板才是此刻的主角）。
+ */
+function MessageEmptyHint({ centered, t }: { centered: boolean; t: T }) {
+  return (
+    <div
+      className={
+        centered
+          ? 'flex-1 flex flex-col items-center justify-center text-center'
+          : 'text-center py-12'
+      }
+    >
+      <p className="text-[15px] font-medium text-zh-ink m-0 mb-2">{t('chat.emptyHint')}</p>
+      <p className="text-[12px] text-zh-ink-2 m-0">{t('chat.emptyHint2')}</p>
+    </div>
+  );
+}
+
 export function MessageArea({
   chat,
   showAgents,
@@ -227,19 +252,16 @@ export function MessageArea({
             />
           )}
 
-          {empty && (
-            <div
-              className={
-                centered
-                  ? 'flex-1 flex flex-col items-center justify-center text-center'
-                  : 'text-center py-12'
-              }
-            >
-              <p className="text-[15px] font-medium text-zh-ink m-0 mb-2">{t('chat.emptyHint')}</p>
-              <p className="text-[12px] text-zh-ink-2 m-0">{t('chat.emptyHint2')}</p>
-            </div>
-          )}
+          {empty && <MessageEmptyHint centered={centered} t={t} />}
 
+          {/* 只给讨论档：执行档的信息已经在栏头那块工作台里了，
+              这里再画一遍就是同一批调用出现两次（2026-11-28 截图中确认） */}
+          {chat.mode !== 'execute' && (
+            <>
+              <TodoPanel todos={chat.todos} running={chat.running} />
+              <ToolTrace progress={chat.toolProgress} running={chat.running} />
+            </>
+          )}
           <MessageStream
             messages={chat.messages}
             streaming={chat.streaming}
@@ -260,79 +282,6 @@ export function MessageArea({
   );
 }
 
-/** 主区顶部的错误条：会话或群操作失败时贴在这里（不弹窗，不打断正在输入的字） */
-function ChatErrorBanner({ text }: { text: string }) {
-  return (
-    <div
-      className="px-4 py-2 text-[12px] shrink-0"
-      style={{ background: 'rgb(var(--zh-danger-100))', color: 'rgb(var(--zh-danger-700))' }}
-    >
-      {text}
-    </div>
-  );
-}
-
-/**
- * 本轮改动账本横幅：写档跑完后，把「改了哪几个文件」摆出来并给一枚撤销。
- *
- * ## 为什么不是弹窗
- *
- * 撤销是**可选的收尾**，不是必须打断的确认。弹窗会逼用户当场决定，
- * 而多数时候他想先 diff 看一眼再定 —— 横幅挂在顶部可以一直等到他决定。
- *
- * ## 为什么 `unavailableReason` 非空时不渲染按钮
- *
- * 那种情况下这一轮压根没留成底（不是 git 仓库 / 轮前脏文件过多 / 备份写失败），
- * 给一个点不动的按钮就是假开关。只说清原因，让用户自己用 git 处理。
- */
-function WriteLedgerBanner({
-  ledger,
-  onUndo,
-  t,
-}: {
-  ledger: WriteLedgerState;
-  onUndo: () => void;
-  t: T;
-}) {
-  const unavailable = ledger.unavailableReason !== null;
-  const shown = ledger.files.slice(0, 3).map((f) => f.path);
-  const more = ledger.files.length > 3 ? ` 等 ${ledger.files.length} 个文件` : '';
-
-  return (
-    <div
-      className="px-4 py-2 text-[12px] shrink-0 flex items-center gap-3"
-      style={
-        unavailable
-          ? { background: 'rgb(var(--zh-warning-100))', color: 'rgb(var(--zh-warning-700))' }
-          : { background: 'rgb(var(--zh-bg-tertiary))', color: 'rgb(var(--zh-ink-2))' }
-      }
-    >
-      <span className="flex-1 min-w-0 truncate">
-        {unavailable
-          ? t('chat.ledgerUnavailable').replace('{reason}', ledger.unavailableReason as string)
-          : `${t('chat.ledgerTitle').replace('{count}', String(ledger.files.length))}${shown.join('、')}${more}`}
-      </span>
-      {!unavailable && (
-        <button
-          onClick={onUndo}
-          className="shrink-0 px-2 h-6 rounded-md border border-zh-line bg-zh-bg text-zh-ink text-[12px] cursor-pointer hover:bg-zh-hover transition-colors"
-        >
-          {t('chat.ledgerUndo')}
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** 输入区底部的范围提示：档位 → 一句警示（只讨论档为空串，整行不占位） */
-function composerDisclaimer(permission: ChatPermission | undefined, t: T): string {
-  return pickChatDisclaimer(permission, {
-    discuss: '',
-    docs: t('chat.disclaimerDocs'),
-    code: t('chat.disclaimerCode'),
-    all: t('chat.disclaimerAll'),
-  });
-}
 
 /** 主区完整内容（群名 + 成员条 + 消息 + 输入区） */
 export interface TopicPaneProps {
@@ -346,11 +295,19 @@ export interface TopicPaneProps {
   docsEntry: DocsEntry;
   draft: string;
   mention: string[];
+  /** 已选附件（草稿态）：与正文同属这一条待发消息 */
+  attachments: readonly PendingAttachment[];
+  /** 原生对话框打开中（两颗附件入口一起置灰） */
+  picking: boolean;
+  /** 光标项目目录：只用于「这个附件在项目外」的提示 */
+  projectPath?: string | null;
   showAgents: boolean;
   bottomRef: React.RefObject<HTMLDivElement>;
   setDraft: (v: string) => void;
   setMention: (v: string[]) => void;
   setShowAgents: (v: boolean) => void;
+  onPickAttachment: () => void;
+  onRemoveAttachment: (path: string) => void;
   onRemoveAgent: (agentKey: string) => Promise<boolean>;
   onAddProvider: (provider: string) => Promise<void>;
   unusedProviders: readonly { provider: string; label: string }[];
@@ -358,9 +315,108 @@ export interface TopicPaneProps {
   t: T;
 }
 
+/**
+ * 执行档工作台的挂载位：钉在消息区之上、输入框之下的固定位置。
+ *
+ * 放进可滚动的消息流里，自动滚动会把它推出视野 —— 而它存在的意义恰恰是
+ * 「任何时候都看得见它在干什么」。抽成独立组件是为了让 `TopicPane` 只剩下
+ * 各块之间的拼接，不再背着工作台标签文案的推导。
+ */
+function ExecuteWorkbenchSlot({ chat }: { chat: ReturnType<typeof useChat> }) {
+  if (chat.mode !== 'execute') return null;
+  const label = chat.roundInfo
+    ? `第 ${chat.roundInfo.round} 步${chat.running ? '' : ' · 已结束'}`
+    : undefined;
+  return (
+    <div className="shrink-0 px-5 pt-2">
+      <ExecuteWorkbench
+        progress={chat.toolProgress}
+        todos={chat.todos}
+        running={chat.running}
+        roundLabel={label}
+      />
+    </div>
+  );
+}
+
+/** 顶部一条条：知识账本 → 错误 → 执行工作台（顺序即优先级） */
+function TopicBanners({
+  ledger,
+  error,
+  chat,
+  t,
+}: {
+  ledger: WriteLedgerState | null;
+  error: string | null;
+  chat: ReturnType<typeof useChat>;
+  t: T;
+}) {
+  return (
+    <>
+      {/* 账本横幅在错误条之上：它比「某家报错」更需要被看见 —— 撤销窗口只有这一轮 */}
+      {ledger && (
+        <WriteLedgerBanner
+          ledger={ledger}
+          onUndo={() => void chat.undoRound(ledger.roundId)}
+          t={t}
+        />
+      )}
+      {error && <ChatErrorBanner text={error} />}
+      <ExecuteWorkbenchSlot chat={chat} />
+    </>
+  );
+}
+
+/**
+ * 主区输入区：把页面的回调拼成 `ChatComposer` 需要的形状。
+ *
+ * 单独成组件有两个原因：一是 `TopicPane` 已被门禁判为 long-method；
+ * 二是「选执行档就把权限抬到可改代码」这条联动必须有地方写清楚理由，
+ * 夹在一个大段 JSX 中间时，没人会注意到它其实是一次可见的提权。
+ */
+function TopicComposer({ p }: { p: TopicPaneProps }) {
+  const { chat, draft, mention, send, t } = p;
+  return (
+    <ChatComposer
+      agents={chat.agents}
+      draft={draft}
+      mention={mention}
+      running={chat.running}
+      disabled={!chat.activeId}
+      mode={chat.mode}
+      permission={chat.permission}
+      disclaimer={composerDisclaimer(chat.permission, t)}
+      onDraft={p.setDraft}
+      onMention={p.setMention}
+      onMode={(m) => {
+        chat.setMode(m);
+        // 选「执行」而档位还停在「只讨论」时，一并把档位抬到「可改代码」。
+        // 不说的话：提示词要求直接改文件，CLI 却是只读，整个任务空转一圈
+        // 回来只有一段「我打算这样改」。这是点击当刻就可见的档位切换，
+        // 不是后台静默提权 —— 胶囊会同步亮起，用户能看见自己放开了什么。
+        if (m === 'execute' && chat.permission === 'discuss') chat.setPermission('code');
+      }}
+      onPermission={(perm) => chat.setPermission(perm)}
+      onSend={send}
+      // 发送与暂停共用同一颗方块按钮：讨论中它换成暂停图标，点它就是停下
+      onStop={() => void chat.stop()}
+      // 收束：停下论证但产出三项结论（不丢已等到的内容）
+      onConclude={() => void chat.conclude()}
+      attachments={p.attachments}
+      projectPath={p.projectPath}
+      picking={p.picking}
+      onPickAttachment={p.onPickAttachment}
+      onRemoveAttachment={p.onRemoveAttachment}
+    />
+  );
+}
+
 export function TopicPane(p: TopicPaneProps) {
-  const { chat, groups, showAgents, setShowAgents, draft, mention, send, t } = p;
+  const { chat, groups, showAgents, setShowAgents, t } = p;
   const error = chat.error ?? groups.error;
+  // 先取出账本再判空：闭包在点击时才执行，直接断言 `chat.writeLedger!`
+  // 会在渲染后账本被清空时抛 TypeError
+  const ledger = chat.writeLedger;
   return (
     <>
       <TopicHeader
@@ -372,15 +428,7 @@ export function TopicPane(p: TopicPaneProps) {
         onAddMissing={(m) => void chat.saveAgent(memberToAgent(m))}
       />
       <GroupAnnouncement text={p.announcement} />
-      {/* 账本横幅在错误条之上：它比「某家报错」更需要被看见 —— 撤销窗口只有这一轮 */}
-      {chat.writeLedger && (
-        <WriteLedgerBanner
-          ledger={chat.writeLedger}
-          onUndo={() => void chat.undoRound(chat.writeLedger!.roundId)}
-          t={t}
-        />
-      )}
-      {error && <ChatErrorBanner text={error} />}
+      <TopicBanners ledger={ledger} error={error} chat={chat} t={t} />
       <MessageArea
         chat={chat}
         showAgents={showAgents}
@@ -391,21 +439,7 @@ export function TopicPane(p: TopicPaneProps) {
         bottomRef={p.bottomRef}
         t={t}
       />
-      <ChatComposer
-        agents={chat.agents}
-        draft={draft}
-        mention={mention}
-        running={chat.running}
-        disabled={!chat.activeId}
-        serial={chat.serial}
-        permission={chat.permission}
-        disclaimer={composerDisclaimer(chat.permission, t)}
-        onDraft={p.setDraft}
-        onMention={p.setMention}
-        onToggleSerial={() => chat.setSerial((v) => !v)}
-        onPermission={(p2) => chat.setPermission(p2)}
-        onSend={send}
-      />
+      <TopicComposer p={p} />
     </>
   );
 }

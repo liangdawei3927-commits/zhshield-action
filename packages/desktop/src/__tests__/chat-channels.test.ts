@@ -45,6 +45,13 @@ describe('Claude 通道：参数', () => {
     expect(args[args.indexOf('--output-format') + 1]).toBe('stream-json');
   });
 
+  it('必须带 --include-partial-messages，否则界面整段沉默到最后才蹦出一整段', () => {
+    // 实测（2026-11-28）：不带它时 stream-json 一条 stream_event 都不发，
+    // 正文只在最后那条 result 一次性出现 —— 用户看到的是「光标闪了几分钟」
+    const args = buildClaudeArgs({ prompt: 'hi', sessionId: null, newSessionId: 'u' });
+    expect(args).toContain('--include-partial-messages');
+  });
+
   it('不传任何放开权限的参数（讨论环节不该有写权限）', () => {
     const joined = buildClaudeArgs({ prompt: 'hi', sessionId: null, newSessionId: 'u' }).join(' ');
     expect(joined).not.toContain('bypassPermissions');
@@ -400,7 +407,7 @@ describe('Gemini 通道：stream-json 解析（实测事件结构）', () => {
 // ─── 注册表 ───────────────────────────────────────────────
 
 describe('通道注册表', () => {
-  it('六家都已注册（顺序即一级侧边栏顺序）', () => {
+  it('七家都已注册（顺序即一级侧边栏顺序）', () => {
     expect(PROVIDER_ORDER).toEqual([
       'claude',
       'codex',
@@ -408,6 +415,7 @@ describe('通道注册表', () => {
       'opencode',
       'cursor',
       'workbuddy',
+      'deepseek',
     ]);
     for (const p of PROVIDER_ORDER) expect(getChannel(p)).not.toBeNull();
   });

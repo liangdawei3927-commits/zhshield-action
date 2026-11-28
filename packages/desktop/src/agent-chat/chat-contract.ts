@@ -14,8 +14,9 @@
  *
  * 用 `import type`：只是类型，不进渲染 bundle。
  */
-import type { ChatSessionRow, UpsertChatAgentParams } from '@zh/db';
+import type { ChatAttachmentRef, ChatSessionRow, UpsertChatAgentParams } from '@zh/db';
 import type { ChatPermission } from './chat-core';
+import type { ChatSessionMode } from './chat-session-mode';
 
 /** 会话摘要（列表用）：直接取 DB 行形状，避免两处字段漂移 */
 export type SessionSummary = Pick<
@@ -106,7 +107,22 @@ export interface SendPayload {
   text: string;
   mention?: string[];
   projectPath?: string | null;
-  /** 串行模式（后者能看到前者）；默认并发 */
+  /**
+   * 随这条发言带上的附件（图片 / 文件）。
+   *
+   * 渲染层传的是**用户选中的源文件**（主进程在发送时才把它拷进应用数据目录），
+   * 所以这里只校验「存在、是文件、不超限」，不校验落盘路径 —— 落盘路径由主进程产。
+   */
+  attachments?: ChatAttachmentRef[];
+  /**
+   * 会话模式（交流 / 辩论 / 反驳）。调度方式由它推导：辩论串行，其余并发。
+   *
+   * 保留 `serial` 供旧调用方（含单测）继续可用；`mode` 一旦给出，
+   * 调度以 `mode` 为准 —— 两处并存时以模式为准，避免「界面显示交流、
+   * 实际按旧开关串行跑」这种口径漂移。
+   */
+  mode?: ChatSessionMode;
+  /** @deprecated 请改用 `mode`；旧二档开关，仅在未传 `mode` 时生效 */
   serial?: boolean;
   /**
    * 权限档位；主进程会再归一化一次，缺省/脏值一律按 discuss 处理。
@@ -174,6 +190,59 @@ export interface ChatEventPayload {
   files?: Array<{ path: string; changeKind?: 'created' | 'modified' | 'deleted' }>;
   /** `write-ledger` 专用：整轮不可撤销的原因（非 git 仓库 / 备份失败等） */
   unavailableReason?: string;
+  /** `round-phase` 专用：本轮序号、总硬顶与阶段 */
+  round?: number;
+  cap?: number;
+  phase?: 'normal' | 'overdue' | 'closing';
+  /** `round-phase` 专用：当前会话模式 */
+  mode?: ChatSessionMode;
+  /** `round-phase` 专用：本轮附加说明（收敛判定结论等） */
+  note?: string;
+  /** `tool-progress` 专用：五类归一化后的动作 */
+  kind?: 'read' | 'edit' | 'run' | 'search' | 'other';
+  /** `tool-progress` 专用：文件路径 / 命令 / 查询词 */
+  detail?: string;
+  /** `tool-progress` 专用：原生工具名（排查用） */
+  raw?: string;
+  /** `todo-list` 专用：执行者当前的待办快照（全量） */
+  todos?: Array<{ content: string; status: TodoStatus }>;
+}
+
+/**
+ * 待办条目的三种状态。
+ *
+ * 单独命名并从这里导出：主进程的 `TodoItem` 与界面的 `TodoItemView` 是同一条
+ * 数据的两个视角，曾经各写一遍联合类型，既被门禁判为 duplicated-code，
+ * 也意味着「加一种状态要记得改两处」。
+ */
+export type TodoStatus = 'pending' | 'in_progress' | 'completed';
+
+/** 界面上的待办条目（执行者自报，不可编辑） */
+export interface TodoItemView {
+  content: string;
+  status: TodoStatus;
+}
+
+/** 界面上的工具调用进度条目（执行档的「做了什么」） */
+export interface ToolProgressItem {
+  agentKey: string;
+  name: string;
+  provider: string;
+  providerLabel: string;
+  kind: 'read' | 'edit' | 'run' | 'search' | 'other';
+  detail: string;
+  /** 发生时刻（毫秒）；工作台按它显示时间列，缺省时显示空 */
+  at?: number;
+}
+
+/** 界面上的轮次指示（第 N/10 轮 + 阶段） */
+export interface RoundInfo {
+  round: number;
+  cap: number;
+  phase: 'normal' | 'overdue' | 'closing';
+  mode: ChatSessionMode;
+  /** 本轮附加说明；显示在徽标悬停里，不占横向空间 */
+  note?: string;
 }
 
 /**

@@ -5,9 +5,14 @@
  * 「挂载即订阅、卸载即退订」的纯接线，与聊天状态机本身无关。
  */
 import { useEffect } from 'react';
-import type { ChannelProbeInfo, ChatEventPayload, WriteLedgerState } from './chat-contract';
+import type {
+  ChannelProbeInfo,
+  ChatEventPayload,
+  RoundInfo,
+  WriteLedgerState,
+} from './chat-contract';
 import type { ChatMessage } from './chat-core';
-import { applyChatEvent } from './chat-events';
+import { applyChatEvent, type ProgressMap, type TodoMap } from './chat-events';
 
 /** 流式正文表：agentKey → 当前未完成的那段文字（与 chat-logic 的 StreamingMap 同构） */
 type StreamingMap = Record<string, string>;
@@ -35,6 +40,12 @@ export interface ChatSubscriptionDeps {
   setError: (v: string | null) => void;
   /** 本轮改动账本；null 表示没有可撤销的轮次 */
   setWriteLedger: (v: WriteLedgerState | null) => void;
+  /** 轮次指示：第 N/10 轮与阶段 */
+  setRoundInfo: (v: RoundInfo | null) => void;
+  /** 工具调用进度（执行档的「做了什么」时间线） */
+  setToolProgress: (fn: (prev: ProgressMap) => ProgressMap) => void;
+  /** 待办清单快照（全量覆盖） */
+  setTodos: (fn: (prev: TodoMap) => TodoMap) => void;
   loadSessions: () => Promise<void>;
 }
 
@@ -77,6 +88,9 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
     setRunning,
     setError,
     setWriteLedger,
+    setRoundInfo,
+    setToolProgress,
+    setTodos,
     loadSessions,
   } = deps;
 
@@ -94,6 +108,9 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
         setRunning,
         setError,
         setWriteLedger,
+        setRoundInfo,
+        setToolProgress,
+        setTodos,
         reloadSessions: () => void loadSessions(),
       });
     });
@@ -108,5 +125,6 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
     setRunning,
     setError,
     setWriteLedger,
+    setRoundInfo,
   ]);
 }

@@ -21,7 +21,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { GroupSidebar } from '../agent-chat/GroupSidebar';
-import { AgentBar } from '../agent-chat/ChatViews';
+import { AgentBar } from '../agent-chat/AgentBar';
 import { resolveGroupSession } from '../agent-chat/chat-session-sync';
 import type { ChatGroupSummary, SessionSummary } from '../agent-chat/chat-contract';
 
@@ -215,7 +215,14 @@ describe('主区栏头：工具按钮的视觉规格', () => {
     expect(barHtml).toContain('border-brand-200');
   });
 
-  it('运行态才出现「停止」，且是危险色', () => {
+  it('栏头不再有「停止」——唯一入口是输入框右下角的红色方块键', () => {
+    /**
+     * 这条曾是「运行态才出现『停止』，且是危险色」。
+     *
+     * 后来栏头的「停止」被**有意撤掉**（ChatViews 里 AgentBar 的注释写明了原因：
+     * 输入框右下角的红色方块暂停键是唯一入口，避免同一个动作有两个按钮互相打架）。
+     * 功能没有丢，入口搬了位置，所以断言跟着改设计意图，而不是删掉不管。
+     */
     expect(barHtml).not.toContain('停止');
     const runningBar = renderToStaticMarkup(
       <AgentBar
@@ -229,8 +236,7 @@ describe('主区栏头：工具按钮的视觉规格', () => {
         onStop={() => {}}
       />,
     );
-    expect(runningBar).toContain('停止');
-    expect(runningBar).toContain('bg-danger-50');
+    expect(runningBar).not.toContain('停止');
   });
 });
 

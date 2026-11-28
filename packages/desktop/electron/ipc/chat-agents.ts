@@ -19,6 +19,7 @@
 import {
   listChatAgents,
   listChatGroupMembers,
+  parseChatAttachments,
   upsertChatAgent,
   type ChatAgentRow,
   type ChatGroupMemberRow,
@@ -52,7 +53,7 @@ export function toGroupMember(row: ChatGroupMemberRow): GroupMember {
   };
 }
 
-/** DB 行 → 领域消息 */
+/** DB 行 → 领域消息（附件列在这里解析：腐坏的 JSON 退化成「没有附件」，不抛错） */
 export function toChatMessage(row: ChatMessageRow): ChatMessage {
   return {
     id: String(row.id),
@@ -62,6 +63,7 @@ export function toChatMessage(row: ChatMessageRow): ChatMessage {
     content: row.content,
     failed: row.failed === 1,
     createdAt: Date.parse(`${row.created_at}Z`) || Date.now(),
+    attachments: parseChatAttachments(row.attachments),
   };
 }
 

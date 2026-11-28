@@ -15,6 +15,7 @@ import type { StreamingMap } from './chat-logic';
 import { catalogEntry, providerColor } from './provider-catalog';
 import { formatClock } from './message-nav-logic';
 import { ProviderBadge } from './ProviderLogo';
+import { BubbleAttachments } from './MessageAttachments';
 
 /**
  * 厂商配色：与一级侧边栏共用 `provider-catalog` 这一真源。
@@ -176,6 +177,10 @@ function Bubble({
           isUser={isUser}
         />
         <BubbleBody message={message} isUser={isUser} streaming={streaming} />
+        {/* 附件在正文之下：用户先读到那句话，再决定要不要点开材料 */}
+        <div className={isUser ? 'flex flex-col items-end' : ''}>
+          <BubbleAttachments items={message.attachments} />
+        </div>
       </div>
     </div>
   );
@@ -222,6 +227,8 @@ export function MessageStream({
               content: text,
               failed: false,
               createdAt: Date.now(),
+              // 流式气泡是 AI 正在说的话，附件只属于用户发言
+              attachments: [],
             }}
             color={agentColor(agents, key)}
             providerLabel={labelOf(key)}

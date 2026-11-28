@@ -53,6 +53,11 @@ export function ChatCenter({ vm }: { vm: ChatPageVm }) {
           }}
           draft={vm.draft}
           mention={vm.mention}
+          attachments={vm.attachments}
+          picking={vm.attach.picking}
+          projectPath={vm.projectPath}
+          onPickAttachment={vm.attach.pick}
+          onRemoveAttachment={vm.attach.remove}
           showAgents={vm.showAgents}
           bottomRef={vm.bottomRef}
           setDraft={vm.setDraft}

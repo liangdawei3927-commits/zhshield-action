@@ -15,10 +15,7 @@ import type { InlineNode } from './md-inline';
 
 /** 外链点击：交给主进程打开默认浏览器（失败静默，不阻断阅读） */
 function openExternal(href: string): void {
-  const api = window.electronAPI as unknown as {
-    openExternal?: (url: string) => Promise<boolean>;
-  };
-  void api?.openExternal?.(href);
+  void window.electronAPI?.openExternal?.(href);
 }
 
 /** 行内节点 → React 元素 */

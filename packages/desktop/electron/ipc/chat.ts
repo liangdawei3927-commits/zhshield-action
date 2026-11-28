@@ -35,6 +35,7 @@ import {
   deleteChatAgent,
   deleteChatSession,
   getChatSession,
+  getChatSessionRound,
   listChatMessages,
   listChatSessions,
   renameChatSession,
@@ -47,7 +48,7 @@ import {
   deriveTitle,
   normalizeChatPermission,
   parseMentions,
-  pickSpeakers,
+  pickSpeakersForMode,
   type ChatMessage,
   type ChatPermission,
 } from '../../src/agent-chat/chat-core';
@@ -56,8 +57,20 @@ import type {
   SendPayload,
   UpsertAgentPayload,
 } from '../../src/agent-chat/chat-contract';
+import {
+  countUserRounds,
+  normalizeSessionMode,
+  roundBudgetRejection,
+} from '../../src/agent-chat/chat-session-mode';
+import {
+  attachmentOnlyText,
+  normalizeIncomingAttachments,
+} from '../../src/agent-chat/chat-attachments';
+import type { ChatAttachmentRef } from '@zh/db';
+import { importAttachments } from '../chat-attachment-store';
+import { registerChatAttachmentIpc } from './chat-attachments';
 import { probeAll } from '../agent-channels/registry';
-import { runRound } from './chat-round';
+import { runAutoDiscussion } from './chat-autorounds';
 import { prepareMcpConfigs, type PreparedMcp } from '../mcp-prepare';
 import { resolveMcpServerPath } from '../agent-channels/mcp-injection';
 import { normalizeMcpTier, type McpTier } from '../mcp-tier';
@@ -65,7 +78,7 @@ import { ensureAgents, toChatAgent, toChatMessage } from './chat-agents';
 import { registerChatGroupIpc } from './chat-groups';
 import { registerChatLedgerIpc } from './chat-ledger';
 import type { ChatEvent } from './chat-events-type';
-import { RunningRegistry, registerStopHandler } from './running-registry';
+import { RunningRegistry, registerConcludeHandler, registerStopHandler } from './running-registry';
 import { getDb, requireDbReady, whenDbReady } from '../ipc-context';
 
 const EVENT_CHANNEL = 'chat:event';
@@ -236,8 +249,22 @@ interface SendContext {
   win: BrowserWindow;
   payload: SendPayload;
   text: string;
+  /**
+   * 已经拷进会话附件目录的附件（handler 层完成落盘）。
+   *
+   * 落盘放在 handler 而不是这里：附件是**副作用**（写磁盘），
+   * 而 `handleSend` 被单测直接调用，让它去 `app.getPath('userData')`
+   * 会把测试拖进真实文件系统（与本文件「主体可被单测驱动」的约定相悖）。
+   */
+  attachments: ChatAttachmentRef[];
   permission: ChatPermission;
   controller: AbortController;
+  /**
+   * 本轮序号（用户触发轮）。由 handler 在开跑前算定并传进来：
+   * 同一份判据既用于轮次上限拦截，也用于提示词判断「收束轮」，
+   * 两处各算一次会出现「拦截说第 10 轮、提示词说第 9 轮」的漂移。
+   */
+  startingRound: number;
   /**
    * 本轮已落盘的码盾 MCP 配置。
    *
@@ -250,33 +277,43 @@ interface SendContext {
 async function handleSend(
   ctx: SendContext,
 ): Promise<{ ok: true; userMessage: ChatMessage } | { ok: false; error: string }> {
-  const { db, win, payload, text, permission, controller, mcp } = ctx;
+  const { db, win, payload, attachments, permission, controller, mcp, startingRound } = ctx;
+  const { text } = ctx;
   const session = getChatSession(db, payload.sessionId);
   const agents = await ensureAgents(db, payload.sessionId, session?.group_id ?? null);
   if (agents.length === 0) return { ok: false, error: '群里没有参与者' };
+
+  // 只发了附件、一个字没打时补一句正文：空消息气泡在历史里长得像加载失败
+  const content = text === '' ? attachmentOnlyText(attachments) : text;
 
   // 用户发言先落库：即使后面全部失败，说过的话也不该丢
   const userRow = appendChatMessage(db, {
     sessionId: payload.sessionId,
     authorKind: 'user',
-    content: text,
+    content,
+    attachments,
   });
   const userMessage = toChatMessage(userRow);
 
   // 首条发言顺手定标题：列表里要能认出是哪次讨论
   const all = listChatMessages(db, payload.sessionId);
   if (all.filter((m) => m.author_kind === 'user').length === 1) {
-    renameChatSession(db, payload.sessionId, deriveTitle(text));
+    renameChatSession(db, payload.sessionId, deriveTitle(content));
   }
   if (session?.group_id) touchChatGroup(db, session.group_id);
 
   const history = all.map(toChatMessage);
+  // 脏值在 IPC 边界归一化；缺省保持 undefined，让旧调用方的提示词逐字不变
+  const mode = payload.mode === undefined ? undefined : normalizeSessionMode(payload.mode);
   // @ 提及既可能来自输入框的显式选择，也可能来自正文里的 @名字
   const mention = [...new Set([...(payload.mention ?? []), ...parseMentions(text, agents)])];
-  const speakers = pickSpeakers(agents, mention);
+  // 执行档只允许一个执行者：多人同时改同一工作区会互相覆盖
+  const speakers = pickSpeakersForMode(mode, agents, mention);
   if (speakers.length === 0) return { ok: false, error: '没有可发言的参与者' };
 
-  void runRound({
+  void runAutoDiscussion({
+    startingRound,
+    shouldConclude: () => running.isConcludeRequested(win.id),
     win,
     db,
     sessionId: payload.sessionId,
@@ -286,8 +323,9 @@ async function handleSend(
     // 故这里排除它，避免同一句话出现两次让模型以为是重复提问
     history: history.filter((m) => m.id !== userMessage.id),
     userInput: text,
+    attachments,
     signal: controller.signal,
-    serial: payload.serial,
+    mode,
     permission,
     mcp,
     emit,
@@ -303,40 +341,129 @@ async function handleSend(
   return { ok: true, userMessage };
 }
 
+/**
+ * 发送前的校验与准备：会话、附件、权限档、轮次预算。
+ *
+ * ## 为什么这一整块必须早于 `running.start`
+ *
+ * 校验若发生在登记之后，拒绝会让该窗口的并发槽位漏掉，之后再也发不了言。
+ * 所以「凡是可能返回失败的事」都集中到这里，调用方拿到结果才去占槽位。
+ *
+ * ## 为什么附件要先落盘
+ *
+ * 拷贝失败时用户还没花钱、也没占住 running 登记，重选一次即可。只带了附件、
+ * 一个字没打的发言同样是合法的（用户发一份报错日志让群里看，就是这种）。
+ */
+type PreparedSend =
+  | {
+      ok: true;
+      text: string;
+      sessionId: string;
+      permission: ChatPermission;
+      attachments: ChatAttachmentRef[];
+      startingRound: number;
+    }
+  | { ok: false; error: string };
+
+async function prepareSend(
+  db: NonNullable<Awaited<ReturnType<typeof requireDbReady>>>,
+  payload: SendPayload,
+): Promise<PreparedSend> {
+  const text = (payload.text ?? '').trim();
+
+  // 会话 id 先验一遍：它会被拼进附件目录路径（`sessionAttachmentDir` 会再校验一次），
+  // 缺省或脏值在这里就返回可读错误，而不是让异常顺着 IPC 变成前端的一次失败发送
+  const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId.trim() : '';
+  if (sessionId === '') return { ok: false, error: '会话不存在，请重新打开话题' };
+
+  // 附件在**开始一轮之前**落盘（理由见函数头）
+  const incoming = normalizeIncomingAttachments(payload.attachments);
+  if (!incoming.ok) return { ok: false, error: incoming.error };
+  if (text === '' && incoming.list.length === 0) {
+    return { ok: false, error: '发言不能为空' };
+  }
+
+  const imported = await importAttachments({
+    userDataDir: app.getPath('userData'),
+    sessionId,
+    sources: incoming.list,
+  });
+  if (!imported.ok) return { ok: false, error: imported.error };
+
+  // IPC 边界不信任渲染层：脏值 / 缺省一律归一化回只读档。
+  // 写档却没有绑定项目目录时必须拒绝 —— 否则 CLI 会落在 Electron 自己的
+  // cwd 上执行写操作，且事后范围核对无从谈起。这是硬约束，不是 UI 提示。
+  const permission = normalizeChatPermission(payload.permission);
+  if (canWriteFiles(permission) && !payload.projectPath?.trim()) {
+    return { ok: false, error: '允许修改文件前，请先在项目中绑定要操作的项目目录。' };
+  }
+
+  // 轮次判据在开跑前算定：取「已落库轮次」与「用户发言条数」的大者，兼容
+  // 020 迁移前的旧会话（它们 round_seq 是 0，但用户已经聊过若干轮）。
+  const startingRound =
+    Math.max(
+      getChatSessionRound(db, sessionId),
+      countUserRounds(listChatMessages(db, sessionId).map(toChatMessage)),
+    ) + 1;
+  // 执行档不套用 10 轮封顶（它有独立的步数保险），故把模式一并传进去
+  const capError = roundBudgetRejection(
+    startingRound - 1,
+    payload.mode === undefined ? undefined : normalizeSessionMode(payload.mode),
+  );
+  if (capError) return { ok: false, error: capError };
+
+  return { ok: true, text, sessionId, permission, attachments: imported.attachments, startingRound };
+}
+
+/**
+ * 落盘 MCP 配置。
+ *
+ * 失败时 prepared 的两项为 null，各通道据此降级为「无检测数据」。
+ * 这里绝不抛错 —— MCP 接不上不该让整轮讨论失败（用户宁可看到六家正常发言）。
+ *
+ * 返回类型直接取 `SendContext['mcp']`：档位与准备好的配置是同一份定义，
+ * 不另立一个同名类型，免得日后两边字段漂移。
+ */
+async function prepareRoundMcp(permission: ChatPermission): Promise<SendContext['mcp']> {
+  return {
+    prepared: await prepareMcpConfigs({
+      tempRoot: app.getPath('temp'),
+      serverPath: resolveMcpServerPath(__dirname),
+      tier: normalizeMcpTier(permission),
+    }),
+    // 档位与权限档同名同义，故直接复用：一处定义，不会漂移成假开关
+    tier: normalizeMcpTier(permission),
+  };
+}
+
 function registerSendIpc(): void {
   ipcMain.handle('chat:send', async (event, payload: SendPayload) => {
     const db = await requireDbReady();
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!db || !win) return { ok: false, error: '数据库或窗口不可用' };
 
-    const text = (payload.text ?? '').trim();
-    if (text === '') return { ok: false, error: '发言不能为空' };
+    const prepared = await prepareSend(db, payload);
+    if (!prepared.ok) return { ok: false, error: prepared.error };
+    const { text, permission, attachments, startingRound } = prepared;
 
-    // IPC 边界不信任渲染层：脏值 / 缺省一律归一化回只读档。
-    // 写档却没有绑定项目目录时必须拒绝 —— 否则 CLI 会落在 Electron 自己的
-    // cwd 上执行写操作，且事后范围核对无从谈起。这是硬约束，不是 UI 提示。
-    const permission = normalizeChatPermission(payload.permission);
-    if (canWriteFiles(permission) && !payload.projectPath?.trim()) {
-      return { ok: false, error: '允许修改文件前，请先在项目中绑定要操作的项目目录。' };
-    }
-
+    // 校验全部通过后才占槽位：拒绝若发生在登记之后，槽位会漏掉
     const controller = running.start(win.id);
     if (!controller) return { ok: false, error: '上一轮还在进行，请稍候或先停止' };
 
-    // 落盘 MCP 配置：失败时 prepared 的两项为 null，各通道据此降级为「无检测数据」。
-    // 这里绝不抛错 —— MCP 接不上不该让整轮讨论失败（用户宁可看到六家正常发言）。
-    const mcp = {
-      prepared: await prepareMcpConfigs({
-        tempRoot: app.getPath('temp'),
-        serverPath: resolveMcpServerPath(__dirname),
-        tier: normalizeMcpTier(permission),
-      }),
-      // 档位与权限档同名同义，故直接复用：一处定义，不会漂移成假开关
-      tier: normalizeMcpTier(permission),
-    };
+    const mcp = await prepareRoundMcp(permission);
 
     try {
-      return await handleSend({ db, win, payload, text, permission, controller, mcp });
+      return await handleSend({
+        db,
+        win,
+        payload,
+        text,
+        attachments,
+        permission,
+        controller,
+        startingRound,
+        mcp,
+      });
     } catch (err) {
       // 落库或校验阶段抛错时必须释放登记，否则该窗口再也发不了言
       running.done(win.id);
@@ -346,11 +473,14 @@ function registerSendIpc(): void {
   });
 
   registerStopHandler('chat:stop', running, '当前没有进行中的讨论');
+  // 收束：不打断当前轮，跑完补一轮只出三项结论（与「停止」是两条路）
+  registerConcludeHandler('chat:conclude', running, '当前没有进行中的讨论');
 }
 
 export function registerChatIpc(): void {
   registerChatGroupIpc();
   registerChatLedgerIpc();
+  registerChatAttachmentIpc();
   registerCreateSession();
   registerSessionRead();
   registerAgentIpc();

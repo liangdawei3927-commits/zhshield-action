@@ -25,11 +25,18 @@
  * 加一个字段要改三处签名。
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../i18n';
 import { useChat } from './chat-logic';
 import { useChatGroups } from './chat-groups-logic';
-import { useChatPageDerived, useChatPageEffects, useGroupMemberActions } from './chat-page-hooks';
+import {
+  useAttachmentDraft,
+  useChatPageDerived,
+  useChatPageEffects,
+  useGroupMemberActions,
+} from './chat-page-hooks';
+import { loadChatMention, saveChatMention } from './chat-prefs';
+import type { PendingAttachment } from './chat-attachments';
 import { useVerifyLaunch } from '../agent-verify/use-verify-launch';
 import type { GroupSavePlan } from './group-editor-logic';
 import type { ChatGroupSummary } from './chat-contract';
@@ -42,7 +49,19 @@ function usePageState(projectPath: string) {
   const chat = useChat(projectPath);
   const docs = useDocs(projectPath);
   const [draft, setDraft] = useState('');
-  const [mention, setMention] = useState<string[]>([]);
+  const [mention, setMention] = useState<string[]>(() => loadChatMention());
+  // @ 选人是应用级偏好：选过就记住，发送后不重置回「所有Agent」（见 chat-prefs）。
+  useEffect(() => {
+    saveChatMention(mention);
+  }, [mention]);
+  /**
+   * 待发附件（草稿态）。
+   *
+   * 放在页面层而不是 `ChatComposer` 内部：发送回调在页面层（要合并 @ 提及并清空
+   * 整个草稿），附件必须与正文、@ 一起被清 —— 三者分开持有就会出现
+   * 「正文清了、附件还挂着，下一条消息被莫名其妙带上几张图」。
+   */
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [showAgents, setShowAgents] = useState(false);
   const [pendingRemoveGroup, setPendingRemoveGroup] = useState<ChatGroupSummary | null>(null);
   /**
@@ -67,6 +86,8 @@ function usePageState(projectPath: string) {
     setDraft,
     mention,
     setMention,
+    attachments,
+    setAttachments,
     showAgents,
     setShowAgents,
     pendingRemoveGroup,
@@ -79,6 +100,38 @@ function usePageState(projectPath: string) {
     docOpen,
     setDocOpen,
   };
+}
+
+/**
+ * 「保存新群」的落地。
+ *
+ * 失败**不关弹窗**：关掉等于把用户刚写的公告/成员名单扔掉，
+ * 而他只会看到消息区顶上多了一行错误提示，不知道该重填哪些。
+ *
+ * 独立成 hook 而不是留在 `useChatPageCore` 里：它是页面里唯一带「保存中」
+ * 与失败分支的动作，混在编排函数里会把那个函数推到 80 行以上。
+ */
+function useCreateGroup(
+  groups: ReturnType<typeof useChatGroups>,
+  setSavingGroup: (v: boolean) => void,
+  closeEditor: () => void,
+): (plan: GroupSavePlan) => Promise<void> {
+  return useCallback(
+    async (plan: GroupSavePlan): Promise<void> => {
+      setSavingGroup(true);
+      try {
+        const created = await groups.createGroup({
+          name: plan.patch.name,
+          announcement: plan.patch.announcement,
+          providers: plan.providers ?? undefined,
+        });
+        if (created) closeEditor();
+      } finally {
+        setSavingGroup(false);
+      }
+    },
+    [groups, setSavingGroup, closeEditor],
+  );
 }
 
 export function useChatPageCore(projectPath: string) {
@@ -108,8 +161,16 @@ export function useChatPageCore(projectPath: string) {
     chat,
     draft,
     mention,
+    attachments: state.attachments,
     setDraft,
     setMention,
+    setAttachments: state.setAttachments,
+  });
+
+  const attach = useAttachmentDraft({
+    attachments: state.attachments,
+    setAttachments: state.setAttachments,
+    setError: chat.setError,
   });
 
   /** 点文件 = 选中 + 在中间打开（两件事必须一起做，只有一份状态） */
@@ -118,28 +179,7 @@ export function useChatPageCore(projectPath: string) {
     state.setDocOpen(true);
   };
 
-  /**
-   * 保存新群。
-   *
-   * 失败**不关弹窗**：关掉等于把用户刚写的公告/成员名单扔掉，
-   * 而他只会看到消息区顶上多了一行错误提示，不知道该重填哪些。
-   */
-  const createGroup = useCallback(
-    async (plan: GroupSavePlan): Promise<void> => {
-      setSavingGroup(true);
-      try {
-        const created = await groups.createGroup({
-          name: plan.patch.name,
-          announcement: plan.patch.announcement,
-          providers: plan.providers ?? undefined,
-        });
-        if (created) closeEditor();
-      } finally {
-        setSavingGroup(false);
-      }
-    },
-    [groups, setSavingGroup, closeEditor],
-  );
+  const createGroup = useCreateGroup(groups, setSavingGroup, closeEditor);
 
   return {
     ...state,
@@ -154,6 +194,8 @@ export function useChatPageCore(projectPath: string) {
     send,
     openDoc,
     createGroup,
+    attach,
+    projectPath,
   };
 }
 

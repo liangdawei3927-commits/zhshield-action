@@ -44,6 +44,11 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'zh-chat-group-'));
   db = new Database(join(dir, 'test.db'));
   db.exec(readFileSync(join(__dirname, '../../migrations/015_chat_sessions.sql'), 'utf-8'));
+  // 019 给 chat_message 加了 attachments 列；`appendChatMessage` 会写这一列，
+  // 少了它报的是 `no column named attachments`（位置在 INSERT，看不出是缺迁移）
+  db.exec(
+    readFileSync(join(__dirname, '../../migrations/019_chat_message_attachments.sql'), 'utf-8'),
+  );
 });
 
 afterEach(() => {

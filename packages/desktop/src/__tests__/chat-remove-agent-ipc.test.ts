@@ -55,6 +55,7 @@ vi.mock('../../electron/ipc/running-registry', () => ({
     }
   },
   registerStopHandler: () => {},
+  registerConcludeHandler: () => {},
 }));
 
 import { registerChatIpc } from '../../electron/ipc/chat';

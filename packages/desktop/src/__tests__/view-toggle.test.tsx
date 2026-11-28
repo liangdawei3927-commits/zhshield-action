@@ -20,7 +20,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { I18nProvider } from '../i18n';
 import { ViewToggle } from '../components/ui/ViewToggle';
-import { AgentBar } from '../agent-chat/ChatViews';
+import { AgentBar } from '../agent-chat/AgentBar';
 
 vi.stubGlobal('navigator', { language: 'zh-Hans' });
 
@@ -43,7 +43,6 @@ function bar(openDocs: number, running = false): string {
       openDocs={openDocs}
       onOpenDocs={() => {}}
       onToggleManage={() => {}}
-      onStop={() => {}}
     />,
   );
 }
@@ -92,20 +91,19 @@ describe('聊天页栏头：只在开着文档时给入口', () => {
 });
 
 describe('位置：两栏的切换图标落在同一个像素上（切换时不许跳）', () => {
-  it('聊天页：图标排在「管理Agent」与「停止」之后，且靠右（ml-auto）', () => {
+  it('聊天页：图标排在「管理Agent」之后，且靠右（ml-auto）', () => {
     const html = bar(2, true);
     const manage = html.indexOf('管理Agent');
-    const stop = html.indexOf('停止');
     const docs = html.indexOf('aria-label="查看文档"');
     expect(manage).toBeGreaterThan(-1);
-    expect(stop).toBeGreaterThan(manage);
-    expect(docs).toBeGreaterThan(stop);
+    expect(docs).toBeGreaterThan(manage);
     // 靠右必须由 ml-auto 承担：塞进工具组里会跟着成员徽标的长短左右漂
     expect(html).toContain('ml-auto inline-flex items-center shrink-0');
   });
 
   it('两栏的图标用同一条 VIEW_SLOT，不各写一套类名', () => {
-    const chat = readFileSync(resolve(SRC, 'agent-chat/ChatViews.tsx'), 'utf-8');
+    // 栏头实体 2026-11 从 ChatViews.tsx 拆到 AgentBar.tsx，断言跟着搬
+    const chat = readFileSync(resolve(SRC, 'agent-chat/AgentBar.tsx'), 'utf-8');
     const reader = readFileSync(resolve(SRC, 'docs/DocReader.tsx'), 'utf-8');
     expect(chat).toContain('className={VIEW_SLOT}');
     expect(reader).toContain('className={VIEW_SLOT}');
@@ -120,7 +118,7 @@ describe('位置：两栏的切换图标落在同一个像素上（切换时不�
    * 现在都引用 `PANEL_GUTTER` —— 这条用例防的是「谁又手写一个 px-*」。
    */
   it('两栏栏头共用同一条右内边距（这是那 8px 错位的根因）', () => {
-    const chat = readFileSync(resolve(SRC, 'agent-chat/ChatViews.tsx'), 'utf-8');
+    const chat = readFileSync(resolve(SRC, 'agent-chat/AgentBar.tsx'), 'utf-8');
     const reader = readFileSync(resolve(SRC, 'docs/DocReader.tsx'), 'utf-8');
     const chatHeader = chat.split('\n').find((l) => l.includes('PANEL_HEADER_WRAP}')) ?? '';
     const readerHeader = reader.split('\n').find((l) => l.includes('PANEL_HEADER}')) ?? '';

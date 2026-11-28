@@ -14,14 +14,23 @@
  * 那是上一个话题的临时状态，带过来会让新话题里凭空出现一个「正在思考…」，
  * 而用户根本没发过言。
  */
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_CHAT_PERMISSION,
   type ChatAgent,
   type ChatMessage,
   type ChatPermission,
 } from './chat-core';
-import type { ChannelProbeInfo, SessionSummary, WriteLedgerState } from './chat-contract';
+import type {
+  ChannelProbeInfo,
+  RoundInfo,
+  SessionSummary,
+  TodoItemView,
+  ToolProgressItem,
+  WriteLedgerState,
+} from './chat-contract';
+import { DEFAULT_CHAT_SESSION_MODE, type ChatSessionMode } from './chat-session-mode';
+import { loadChatMode, loadChatPermission, saveChatMode, saveChatPermission } from './chat-prefs';
 import type { StreamingMap } from './chat-logic';
 
 export interface ChatStore {
@@ -45,12 +54,42 @@ export interface ChatStore {
   /** 本轮改动账本；null = 没有可撤销的轮次（只讨论档 / 没动文件 / 已切走） */
   writeLedger: WriteLedgerState | null;
   setWriteLedger: React.Dispatch<React.SetStateAction<WriteLedgerState | null>>;
+  /**
+   * 轮次指示（第 N/10 轮 + 阶段）。null = 本次会话还没有轮次事件。
+   *
+   * 自动续跑时用户没有输入，必须有个「它还在自己跑、跑到第几轮」的凭据；
+   * 轮次结束（round-done）不清空，留着让用户知道刚才跑到哪。
+   */
+  roundInfo: RoundInfo | null;
+  setRoundInfo: React.Dispatch<React.SetStateAction<RoundInfo | null>>;
+  /**
+   * 执行者自报的待办清单（按 agentKey 分组、全量覆盖）。
+   *
+   * 与工具进度不同，它**不跟着轮次清空**：一个任务的清单跨步骤还在，
+   * 用户看的就是「这条任务做到哪一项了」。
+   */
+  todos: Record<string, TodoItemView[]>;
+  setTodos: React.Dispatch<React.SetStateAction<Record<string, TodoItemView[]>>>;
+  /**
+   * 每名参与者的工具调用时间线（执行档的「做了什么」）。
+   *
+   * 按 agentKey 分组而不是按轮次：用户想看的是「这个执行者干到哪一步了」，
+   * 跨轮拼接才是他关心的时间线；按轮次分组会把一条任务切碎成十段。
+   */
+  toolProgress: Record<string, ToolProgressItem[]>;
+  setToolProgress: React.Dispatch<
+    React.SetStateAction<Record<string, ToolProgressItem[]>>
+  >;
   totalCost: number;
   setTotalCost: React.Dispatch<React.SetStateAction<number>>;
   totalTokens: number;
   setTotalTokens: React.Dispatch<React.SetStateAction<number>>;
-  serial: boolean;
-  setSerial: React.Dispatch<React.SetStateAction<boolean>>;
+  /**
+   * 会话模式：交流 / 辩论 / 反驳。替代原来的「并发 / 串行」二档开关 ——
+   * 调度方式由模式推导（见 `chat-session-mode.ts`），不再单独暴露。
+   */
+  mode: ChatSessionMode;
+  setMode: React.Dispatch<React.SetStateAction<ChatSessionMode>>;
   /** 权限档位：不落库、不持久化，换话题/重载一律回到 discuss */
   permission: ChatPermission;
   setPermission: React.Dispatch<React.SetStateAction<ChatPermission>>;
@@ -91,10 +130,17 @@ function useStateBundle() {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [writeLedger, setWriteLedger] = useState<WriteLedgerState | null>(null);
+  const [roundInfo, setRoundInfo] = useState<RoundInfo | null>(null);
+  const [toolProgress, setToolProgress] = useState<Record<string, ToolProgressItem[]>>({});
+  const [todos, setTodos] = useState<Record<string, TodoItemView[]>>({});
   const [totalCost, setTotalCost] = useState(0);
   const [totalTokens, setTotalTokens] = useState(0);
-  const [serial, setSerial] = useState(false);
-  const [permission, setPermission] = useState<ChatPermission>(DEFAULT_CHAT_PERMISSION);
+  const [mode, setMode] = useState<ChatSessionMode>(() =>
+    loadChatMode(DEFAULT_CHAT_SESSION_MODE),
+  );
+  const [permission, setPermission] = useState<ChatPermission>(() =>
+    loadChatPermission(DEFAULT_CHAT_PERMISSION),
+  );
   const [channels, setChannels] = useState<ChannelProbeInfo[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -119,12 +165,18 @@ function useStateBundle() {
     setError,
     writeLedger,
     setWriteLedger,
+    roundInfo,
+    setRoundInfo,
+    toolProgress,
+    setToolProgress,
+    todos,
+    setTodos,
     totalCost,
     setTotalCost,
     totalTokens,
     setTotalTokens,
-    serial,
-    setSerial,
+    mode,
+    setMode,
     permission,
     setPermission,
     channels,
@@ -141,6 +193,15 @@ export function useChatStore(): ChatStore {
   const agentsRef = useRef<ChatAgent[]>([]);
   agentsRef.current = s.agents;
 
+  // 模式与权限档是**应用级偏好**：用户手动选过就记住，换群 / 重开应用都沿用。
+  // 首次挂载把读到的值原样写回（幂等），省掉「什么时候该写」的分支判断。
+  useEffect(() => {
+    saveChatMode(s.mode);
+  }, [s.mode]);
+  useEffect(() => {
+    saveChatPermission(s.permission);
+  }, [s.permission]);
+
   const resetSession = useCallback(() => {
     s.setActiveId(null);
     s.setActiveGroupId(null);
@@ -150,8 +211,12 @@ export function useChatStore(): ChatStore {
     s.setThinking(null);
     s.setRunning(false);
     s.setTotalCost(0);
-    // 高权限绝不跨话题继承：换群、新建话题都退回只讨论
-    s.setPermission(DEFAULT_CHAT_PERMISSION);
+    // 轮次指示属于上一个话题：留着会让新话题一打开就显示「第 9/10 轮」
+    s.setRoundInfo(null);
+    // 工作台同理：上一个话题的时间线留在新话题里，用户会以为它还在干活
+    s.setToolProgress({});
+    s.setTodos({});
+    // 模式与权限档不再随话题回落：它们是用户记忆下来的偏好（见 chat-prefs）。
   }, [s]);
 
   const loadSessionData = useCallback(
@@ -169,8 +234,10 @@ export function useChatStore(): ChatStore {
       s.setThinking(null);
       s.setRunning(false);
       s.setTotalCost(0);
-      // 装载另一个话题时同样退回只讨论：执行授权只针对当前这一轮
-      s.setPermission(DEFAULT_CHAT_PERMISSION);
+      s.setRoundInfo(null);
+      s.setToolProgress({});
+      s.setTodos({});
+      // 装载另一个话题时同样沿用用户记忆的模式与权限档，不退回默认。
     },
     [s],
   );

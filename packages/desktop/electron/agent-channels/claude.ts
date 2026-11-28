@@ -10,7 +10,6 @@
  *
  * 权限：默认即无写权限（未传 `--permission-mode` / `--allowedTools`），符合讨论环节纪律。
  */
-import { randomUUID } from 'node:crypto';
 import {
   canWriteFiles,
   buildPromptStyleArgs,
@@ -19,6 +18,8 @@ import {
   tryParseJsonObject,
   type AgentChannel,
   type ChannelRunResult,
+  type ToolCall,
+  type TodoItem,
 } from './types';
 import {
   applyParsedLine,
@@ -37,6 +38,14 @@ export function buildClaudeArgs(opts: PromptStyleArgsOpts): string[] {
   // Gemini 不需要，故放在这里而非共享基座。
   const formatIdx = args.indexOf('--output-format');
   args.splice(formatIdx + 2, 0, '--verbose');
+  // `--include-partial-messages` 是**实时输出的唯一开关**：不带它时
+  // `stream-json` 一条 `stream_event` 都不发（2026-11-28 实测：无此参数 0 行，
+  // 有此参数 42 行），正文要等最后那条 `result` 才整段出现 —— 界面上就是
+  // 「只有光标在闪、几分钟后突然冒出一整段」。带了之后 `text_delta` 逐块到达。
+  //
+  // 不会重复计算正文：`assistant` 行不产 delta（只有 `stream_event` 产），
+  // 且收尾时 `visibleText` 以 `result.result` 为准（实测两者逐字相等）。
+  args.push('--include-partial-messages');
   // 写档（docs / code / all）：本机 `claude --help` 确认 acceptEdits 合法。
   // 只自动接受编辑，不放开全部权限，故不用 bypassPermissions。
   //
@@ -68,8 +77,82 @@ function parseClaudeLine(line: string): ParsedStreamLine | null {
   return parseWithTail(rec, claudeDelta);
 }
 
-/** 解析中的 Claude 会话状态（字段与协议公共状态一致，保留别名便于阅读） */
-export type ClaudeState = StreamingChannelState;
+/**
+ * 解析中的 Claude 会话状态。
+ *
+ * `tools` 记录本轮的每一次工具调用（界面进度时间线的数据源）；
+ * `seenTools` 用 tool_use 的 id 去重 —— Claude 的同一批工具调用会先后出现在
+ * `stream_event` 与 `assistant` 两类行里，不去重会报两遍。
+ */
+export interface ClaudeState extends StreamingChannelState {
+  tools: ToolCall[];
+  seenTools: Set<string>;
+  /** 执行者自己维护的待办（来自 TodoWrite）；没调用过就是 undefined */
+  todos?: TodoItem[];
+}
+
+/** 工具名 → 五类归一化。界面只关心「读了 / 改了 / 跑了 / 查了」。 */
+function toolCallOf(name: string, input: Record<string, unknown>): ToolCall {
+  const str = (k: string): string => (typeof input[k] === 'string' ? (input[k] as string) : '');
+  const file = str('file_path') || str('notebook_path');
+  if (name === 'Read') return { kind: 'read', detail: file, raw: name };
+  if (name === 'Bash' || name === 'BashOutput') {
+    return { kind: 'run', detail: str('command') || name, raw: name };
+  }
+  if (name === 'Grep' || name === 'Glob') return { kind: 'search', detail: str('pattern'), raw: name };
+  if (name === 'WebSearch') return { kind: 'search', detail: str('query'), raw: name };
+  if (name === 'WebFetch') return { kind: 'search', detail: str('url'), raw: name };
+  if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(name)) {
+    return { kind: 'edit', detail: file, raw: name };
+  }
+  return { kind: 'other', detail: name, raw: name };
+}
+
+/**
+ * 解析 TodoWrite 的入参。
+ *
+ * 三种脏值都要挡：`todos` 不是数组、`content` 非字符串、`status` 是模型
+ * 自造的别的词。任何一条漏进去，界面上就会出现一个点不动的空待办。
+ */
+export function readTodoInput(input: Record<string, unknown>): TodoItem[] {
+  const raw = input.todos;
+  if (!Array.isArray(raw)) return [];
+  const items: TodoItem[] = [];
+  for (const t of raw) {
+    // 模型偶尔塞 null / 字符串进来：这里必须挡，否则整个解析抛错、
+    // 连累这一轮的其他解析（tool_use、正文）一起完蛋
+    if (t === null || typeof t !== 'object') continue;
+    const rec = t as Record<string, unknown>;
+    if (typeof rec.content !== 'string') continue;
+    const status =
+      rec.status === 'completed' || rec.status === 'in_progress' ? rec.status : 'pending';
+    items.push({ content: rec.content, status });
+  }
+  return items;
+}
+
+/** 从 `assistant` 行里收集 tool_use 块（只取完整消息，`stream_event` 里的输入还不全） */
+function collectToolCalls(rec: Record<string, unknown>, s: ClaudeState): void {
+  if (rec.type !== 'assistant') return;
+  const message = rec.message as Record<string, unknown> | undefined;
+  const content = message?.content;
+  if (!Array.isArray(content)) return;
+  for (const block of content) {
+    const b = block as Record<string, unknown>;
+    if (b.type !== 'tool_use' || typeof b.name !== 'string') continue;
+    const id = typeof b.id === 'string' ? b.id : `${b.name}:${s.tools.length}`;
+    if (s.seenTools.has(id)) continue;
+    s.seenTools.add(id);
+    const input = (b.input as Record<string, unknown> | undefined) ?? {};
+    // TodoWrite 是「重写清单」，不是一次动作：进时间线只会把进度条刷成一堆
+    // 「调 TodoWrite」，用户要看的是清单本身
+    if (b.name === 'TodoWrite') {
+      s.todos = readTodoInput(input);
+      continue;
+    }
+    s.tools.push(toolCallOf(b.name, input));
+  }
+}
 
 /**
  * 把最终结论行翻译成统一结果。
@@ -100,16 +183,28 @@ export const claudeChannel: AgentChannel = defineAgentChannel<ClaudeState>({
   label: 'Claude',
   envVar: 'ZH_AGENT_BIN',
   fallbackBin: 'claude',
-  buildArgs: (o) => buildClaudeArgs({ ...o, newSessionId: randomUUID() }),
+  // newSessionId 由通道工厂预生成：首轮超时也能把会话 id 落库，续得上
+  presetSessionId: true,
+  buildArgs: (o) => buildClaudeArgs(o),
   // 档位必须同时进 env：MCP server 是 CLI 的孙进程，它读的是自己 env 里的
   // ZH_SHIELD_MCP_TIER。只写参数不同步 env，服务端会回落到默认档，裁剪失效。
   envFor: (o) => mcpEnvFor('claude', o.mcp),
-  initState: (sessionId) => ({ accumulated: '', final: undefined, sessionId }),
+  initState: (sessionId) => ({
+    accumulated: '',
+    final: undefined,
+    sessionId,
+    tools: [],
+    seenTools: new Set<string>(),
+  }),
   consumeLine: (line, s) => {
+    const rec = tryParseJsonObject(line);
+    if (rec) collectToolCalls(rec, s);
     const parsed = parseClaudeLine(line);
     if (parsed) applyParsedLine(s, parsed);
   },
   readText: (s) => s.accumulated,
+  readTools: (s) => s.tools,
+  readTodos: (s) => s.todos,
   read: (s) => ({
     // 终态 result 行优先：实测出现过 result 有正文而流式 delta 未解析到的情况
     text: claudeText(s),

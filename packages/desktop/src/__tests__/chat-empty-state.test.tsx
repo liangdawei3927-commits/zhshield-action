@@ -64,6 +64,7 @@ const ONE_MESSAGE = {
   failed: false,
   createdAt: Date.now(),
   agentKey: null,
+  attachments: [],
 } as unknown as ChatMessage;
 
 describe('群聊空态提示', () => {

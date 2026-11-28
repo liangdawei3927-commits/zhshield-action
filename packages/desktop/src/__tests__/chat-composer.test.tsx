@@ -8,8 +8,9 @@
  * 这条用例锁的是**结构规格**，不是像素：node 环境无 DOM，用 `renderToStaticMarkup`
  * 断言容器层级、尺寸类、文案位置与禁用态，避免「改了样式但把交互改坏了」。
  *
- * 发言模式（并发 / 串行）原在群名栏头，2026-11-25 按「功能属于输入框」归入工具行，
- * 栏头侧由 `group-single-session.test.tsx` 反向断言不再出现。
+ * 会话模式（交流 / 辩论 / 反驳）在输入区工具行，取代原「并发 / 串行」二档开关：
+ * 后者描述的是调度方式，前者描述的才是「这一轮在干什么」。栏头侧由
+ * `group-single-session.test.tsx` 反向断言不再出现。
  *
  * 「让谁说」那一排胶囊也已收成单个 `@` 下拉（默认所有Agent），
  * 展开后的菜单由 `mention-picker.test.tsx` 覆盖 —— SSR 渲不出展开态，只能分开测。
@@ -20,6 +21,7 @@ import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ChatComposer } from '../agent-chat/ChatViews';
 import type { ChatAgent } from '../agent-chat/chat-core';
+import type { PendingAttachment } from '../agent-chat/chat-attachments';
 
 /** 源码目录，用来做「常量只有一份」这类静态校验 */
 const SRC = join(import.meta.dirname, '..');
@@ -53,15 +55,35 @@ const BASE: ComposerProps = {
   mention: [],
   running: false,
   disabled: false,
-  serial: false,
+  mode: 'exchange',
   permission: 'discuss',
   // 默认只讨论档不再显示那行提示
   disclaimer: '',
+  attachments: [],
   onDraft: () => {},
   onMention: () => {},
-  onToggleSerial: () => {},
+  onMode: () => {},
   onPermission: () => {},
   onSend: () => {},
+  onStop: () => {},
+  onConclude: () => {},
+  onPickAttachment: () => {},
+  onRemoveAttachment: () => {},
+};
+
+/**
+ * 一枚待发附件。
+ *
+ * 注意 `path` 是**用户选中的源文件**（还没落盘）：落盘发生在发送时，
+ * 所以这里的路径就是桌面 / 下载目录里那个文件的真实位置 ——
+ * 「在不在项目内」的提示也是按这个路径算的。
+ */
+const ATTACH: PendingAttachment = {
+  name: '设计稿.png',
+  path: '/Users/me/Desktop/设计稿.png',
+  size: 3 * 1024 * 1024,
+  kind: 'image',
+  previewUrl: 'data:image/png;base64,AAA',
 };
 
 function html(over: Partial<ComposerProps> = {}): string {
@@ -111,8 +133,10 @@ describe('输入区：单一卡片容器', () => {
     expect(h).not.toContain('w-[220px]');
     expect(h).not.toContain('h-14');
     expect(h).not.toContain('text-base');
-    expect(h).toContain('h-8 shrink-0');
-    expect(h).toContain('aria-label="发送"');
+    // 32×32 方块图标键（不是 220×56 的文字 CTA）
+    expect(h).toContain('h-8 w-8 shrink-0');
+    expect(buttonTag(h, 'aria-label="发送"')).not.toContain('px-3');
+    expect(buttonTag(h, 'aria-label="发送"')).not.toContain('发送</');
   });
 });
 
@@ -163,12 +187,20 @@ describe('输入区：发送状态', () => {
     expect(html({ draft: '这个方案如何' })).not.toMatch(SEND_DISABLED);
   });
 
-  it('讨论中与未选群时都不能发送，且文案切到「讨论中…」', () => {
+  it('讨论中不显示「发送」，换成可点的「收束」与「中止」两颗', () => {
     const busy = html({ draft: '在吗', running: true });
-    expect(busy).toMatch(SEND_DISABLED);
-    expect(busy).toContain('讨论中…');
-    expect(busy).not.toContain('发送</button>');
+    // 发送整颗不渲染：讨论中点它没有任何用（`chat.running` 已挡住发送）
+    expect(busy).not.toContain('aria-label="发送"');
+    expect(busy).not.toContain('讨论中…');
+    // 两颗都可点：收束保内容出结论，中止丢半截，语义不同不能合成一颗
+    expect(buttonTag(busy, 'aria-label="收束本轮讨论"')).not.toContain('disabled=""');
+    expect(buttonTag(busy, 'aria-label="中止本轮讨论"')).not.toContain('disabled=""');
+    expect(busy).toContain('title="收束（停下论证，产出结论 / 分歧清单 / 下一步）"');
+    expect(busy).toContain('title="中止（立刻停，不出结论）"');
+    // 收束不是危险动作：不打断当前轮，配色走中性而不是 danger
+    expect(buttonTag(busy, 'aria-label="收束本轮讨论"')).not.toContain('bg-danger-50');
 
+    // 未选群：发送置灰，输入框也禁用
     const noGroup = html({ draft: '在吗', disabled: true });
     expect(noGroup).toMatch(SEND_DISABLED);
     expect(noGroup).toMatch(/<textarea[^>]*disabled=""/);
@@ -179,37 +211,47 @@ describe('输入区：发送状态', () => {
   });
 });
 
-describe('输入区：发言模式开关（从栏头迁入）', () => {
-  it('模式按钮在卡片工具行里，排在发送之前', () => {
+describe('输入区：会话模式（下拉）', () => {
+  it('是一枚下拉触发器，排在发送之前，不再是四颗并排胶囊', () => {
     const h = html();
     const card = h.indexOf('rounded-xl');
-    const mode = h.indexOf('并发（同时回答）');
+    const trigger = h.indexOf('会话模式：交流');
     const send = h.indexOf('aria-label="发送"');
-    expect(card).toBeLessThan(mode);
-    expect(mode).toBeLessThan(send);
-    expect(h).toContain('aria-pressed="false"');
-    expect(h).toContain('title="当前并发：各家同时回答，一轮耗时取决于最慢那家"');
+    expect(card).toBeLessThan(trigger);
+    expect(trigger).toBeLessThan(send);
+    // 单选下拉的通用标记；旧的四颗并排（role=group）不再出现
+    expect(h).toContain('aria-haspopup="menu"');
+    expect(h).toContain('aria-expanded="false"');
+    expect(h).not.toContain('role="group" aria-label="会话模式"');
   });
 
-  it('并发态：与选人胶囊同高的 24px 胶囊、与管理Agent同款品牌浅底、带图标', () => {
+  it('默认交流态：触发器显示「交流」，收起时不渲染其他三档', () => {
     const h = html();
-    expect(h).toContain('h-6 shrink-0');
-    // 底色走主题 token（`bg-brand-50` 在深色主题另有取值），不是写死颜色：
-    // 写死浅底在深色模式下就是一块白斑（2026-11-25 用户报障的那一类）
-    expect(buttonTag(h, '并发（同时回答）')).toContain('border-brand-200 bg-brand-50 text-brand-700');
-    expect(h).toContain('aria-hidden="true"');
+    expect(h).toContain('会话模式：交流，点击选择');
+    expect(buttonTag(h, '会话模式：交流')).toContain(
+      'border-brand-200 bg-brand-50 text-brand-700',
+    );
+    // 收起时菜单不渲染：辩论 / 反驳 / 执行 都不在初始态
+    expect(h).not.toContain('role="menu"');
+    expect(h).not.toContain('>辩论<');
+    expect(h).not.toContain('>反驳<');
+    expect(h).not.toContain('>执行<');
+    // 旧二档文案不再出现
+    expect(h).not.toContain('并发（同时回答）');
     expect(h).not.toContain('串行（互相反驳）');
     expect(h).not.toContain('bg-warning-50');
   });
 
-  it('串行态：暖色强调，状态、文案与悬停说明同步切换', () => {
-    const h = html({ serial: true });
-    const tag = buttonTag(h, '串行（互相反驳）');
-    expect(tag).toContain('bg-warning-50');
-    expect(tag).toContain('aria-pressed="true"');
-    expect(tag).not.toContain('border-zh-line bg-white');
-    expect(h).toContain('title="当前串行：后发言者能看到前者并反驳，但一轮更慢"');
-    expect(h).not.toContain('并发（同时回答）');
+  it('辩论态：触发器换成「辩论」，悬停说明要求漏洞给出反例/数据', () => {
+    const h = html({ mode: 'debate' });
+    expect(h).toContain('会话模式：辩论，点击选择');
+    expect(h).toContain('当前辩论；点这里切换交流 / 辩论 / 反驳 / 执行');
+    expect(h).not.toContain('会话模式：交流');
+  });
+
+  it('反驳态与执行态：触发器分别显示「反驳」「执行」，四档都能被选中回显', () => {
+    expect(html({ mode: 'rebut' })).toContain('会话模式：反驳，点击选择');
+    expect(html({ mode: 'execute' })).toContain('会话模式：执行，点击选择');
   });
 });
 
@@ -228,29 +270,28 @@ describe('输入区：写权限下拉（默认只讨论）', () => {
     expect(h).not.toContain('全允许');
   });
 
-  for (const [mode, label] of [
+  for (const [perm, label] of [
     ['docs', '改文档'],
     ['code', '改代码'],
     ['all', '全允许'],
   ] as const) {
-    it(`写档「${label}」：整卡危险色、按钮换文案、模式开关锁成串行`, () => {
-      const h = html({ permission: mode, disclaimer: `当前档位：${label}` });
+    it(`写档「${label}」：整卡危险色、模式选择器仍可用，强制串行只在菜单说明里`, () => {
+      const h = html({ permission: perm, mode: 'debate', disclaimer: `当前档位：${label}` });
       expect(h).toContain(`写权限：${label}，点击选择档位`);
       expect(h).toContain('border-danger-300 bg-zh-card');
-      expect(h).toContain('串行（写权限固定）');
-      expect(h).toContain('title="允许修改文件时自动串行：避免多家同时改同一工作区"');
-      expect(h).not.toContain('并发（同时回答）');
       expect(h).toContain(`当前档位：${label}`);
       // 写档必须把范围警示显示出来，不能因为默认档删了提示就一起丢掉
       expect(h).toContain('m-0 mt-2 flex items-center');
       expect(h).toContain('text-danger-700');
-      expect(buttonTag(h, '串行（写权限固定）')).toContain('disabled=""');
+      // 模式是「这一轮在干什么」，写档只改调度（强制串行），不该锁死选择：
+      // 触发器仍是可点的下拉，只是当前档回显为「辩论」
+      expect(buttonTag(h, '会话模式：辩论')).not.toContain('disabled=""');
+      expect(h).toContain('title="当前辩论；点这里切换交流 / 辩论 / 反驳 / 执行"');
     });
   }
 
-  it('只讨论档下模式按钮可点，不与自动串行矛盾', () => {
-    expect(html()).not.toContain('串行（写权限固定）');
-    expect(buttonTag(html(), '并发（同时回答）')).not.toContain('disabled=""');
+  it('只讨论档不出现「强制串行」的说明', () => {
+    expect(html()).not.toContain('强制串行');
   });
 });
 
@@ -272,7 +313,7 @@ describe('输入区：三颗胶囊统一品牌浅底（与管理Agent同款）',
     const h = html();
     expect(buttonTag(h, '写权限：只讨论')).toContain(TONE);
     expect(buttonTag(h, '让谁回答：所有Agent')).toContain(TONE);
-    expect(buttonTag(h, '并发（同时回答）')).toContain(TONE);
+    expect(buttonTag(h, '会话模式：交流')).toContain(TONE);
     // 恰好三处：多一处说明有人把常态色用到了别的按钮上
     expect(countOf(h, TONE)).toBe(3);
   });
@@ -283,10 +324,11 @@ describe('输入区：三颗胶囊统一品牌浅底（与管理Agent同款）',
     expect(buttonTag(h, '写权限：改文档')).not.toContain(TONE);
   });
 
-  it('串行态是警告色，不被常态色覆盖', () => {
-    const h = html({ serial: true });
-    expect(buttonTag(h, '串行（互相反驳）')).toContain('bg-warning-50');
-    expect(buttonTag(h, '串行（互相反驳）')).not.toContain(TONE);
+  it('模式触发器始终带品牌浅底（无论当前是哪一档），是当前档的回显', () => {
+    for (const mode of ['exchange', 'debate', 'rebut', 'execute'] as const) {
+      const tag = buttonTag(html({ mode }), '会话模式：');
+      expect(tag).toContain(TONE);
+    }
   });
 
   it('「指定某一家」比常态色更深一档，范围收窄的信号没丢', () => {
@@ -300,7 +342,12 @@ describe('输入区：三颗胶囊统一品牌浅底（与管理Agent同款）',
 
 describe('品牌浅底：只有 pill-tone 一份定义', () => {
   it('三处消费方都 import 常量，源码里不再有第二份字面量', () => {
-    for (const file of ['ChatViews.tsx', 'PermissionPicker.tsx', 'MentionPicker.tsx']) {
+    /**
+     * 三处消费方：栏头「管理Agent」（2026-11 从 ChatViews.tsx 拆到 AgentBar.tsx）、
+     * 权限胶囊、@ 选择器。拆文件时这份清单要跟着搬 —— 否则这条用例会变成
+     * 「检查一个已经不存在的消费方」，绿得毫无意义。
+     */
+    for (const file of ['AgentBar.tsx', 'PermissionPicker.tsx', 'MentionPicker.tsx']) {
       const src = readFileSync(join(SRC, 'agent-chat', file), 'utf-8');
       expect(src, `${file} 没引 pill-tone`).toContain("from './pill-tone'");
       // 拷贝一份就会在改主题色时漂移，且漂移的那颗在深色模式下最先露馅
@@ -308,5 +355,71 @@ describe('品牌浅底：只有 pill-tone 一份定义', () => {
         'border-brand-200 bg-brand-50 text-brand-700',
       );
     }
+  });
+});
+
+/**
+ * 附件（＋ 号入口）。
+ *
+ * 锁五件事：
+ * 1. **只有一个「＋」**，不再有「图片」「文件」两枚按钮 —— 分类对程序没有影响，
+ *    让用户先分类只是多一步思考；
+ * 2. ＋ 在工具行**最左**，紧挨在「只讨论」权限胶囊之前（离输入框最近）；
+ * 3. 没选附件时整条附件区不渲染（不留空行把输入卡片顶高）；
+ * 4. 选了附件后 chip 显示原名与尺寸，且带可删按钮；
+ * 5. 只带附件、正文为空也能发送 ——「拍张图问这是什么」是真实用法。
+ */
+describe('输入区：附件', () => {
+  it('只有一个 ＋ 号入口，排在最左（权限胶囊之前），不再是两枚文字按钮', () => {
+    const h = html();
+    const attach = h.indexOf('aria-label="添加附件"');
+    const permission = h.indexOf('aria-label="写权限：只讨论，点击选择档位"');
+    const send = h.indexOf('aria-label="发送"');
+
+    expect(attach).toBeGreaterThan(-1);
+    // 工具行内最左：比权限胶囊更靠前
+    expect(attach).toBeLessThan(permission);
+    expect(permission).toBeLessThan(send);
+    // 旧的「图片 / 文件」两枚入口不再存在
+    expect(h).not.toContain('aria-label="添加图片"');
+    expect(h).not.toContain('aria-label="添加文件"');
+    // ＋ 是动作不是状态：底色用中性填充（不是品牌浅底），也不带 aria-pressed。
+    // 另外必须**确实有底色** —— 白底描边圆点混在一行浅底胶囊里像禁用项。
+    const tag = buttonTag(h, 'aria-label="添加附件"');
+    expect(tag).toContain('bg-zh-panel');
+    expect(tag).not.toContain('bg-brand-50');
+    expect(tag).not.toContain('aria-pressed');
+  });
+
+  it('没有附件时附件区整块不渲染', () => {
+    expect(html()).not.toContain('待发送附件');
+  });
+
+  it('已选附件显示原名与尺寸，并带移除按钮', () => {
+    const h = html({ attachments: [ATTACH] });
+    expect(h).toContain('aria-label="待发送附件"');
+    expect(h).toContain('设计稿.png');
+    expect(h).toContain('3.0 MB');
+    expect(h).toContain('aria-label="移除附件 设计稿.png"');
+    // 图片给缩略图（data URL）
+    expect(h).toContain('src="data:image/png;base64,AAA"');
+  });
+
+  it('项目外的附件标注出来（Agent 可能读不到），项目内不标', () => {
+    // 桌面上的截图 vs 项目在 /Users/me/work/repo → 提示「项目外」
+    expect(html({ attachments: [ATTACH], projectPath: '/Users/me/work/repo' })).toContain('项目外');
+    // 选的是项目内的文件 → 不提示
+    expect(html({ attachments: [ATTACH], projectPath: '/Users/me/Desktop' })).not.toContain(
+      '项目外',
+    );
+    // 临时群聊没绑项目目录 → 不做任何提示（不是「项目外」）
+    expect(html({ attachments: [ATTACH] })).not.toContain('项目外');
+  });
+
+  it('只有附件、正文为空也能发送；两者都空才禁用', () => {
+    expect(html({ attachments: [ATTACH] })).not.toMatch(SEND_DISABLED);
+    expect(html()).toMatch(SEND_DISABLED);
+    // 讨论中仍然不能发（不能让第二批发给排队）：那一格已是暂停，没有发送键
+    expect(html({ attachments: [ATTACH], running: true })).not.toContain('aria-label="发送"');
   });
 });

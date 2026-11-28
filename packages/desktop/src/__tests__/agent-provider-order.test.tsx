@@ -66,7 +66,7 @@ describe('provider-order：顺序归一化', () => {
     expect(normalizeProviderOrder(['codex', 'claude', 'codex', 'ghost', 42])).toEqual([
       'codex',
       'claude',
-      ...['gemini', 'opencode', 'cursor', 'workbuddy'],
+      ...['gemini', 'opencode', 'cursor', 'workbuddy', 'deepseek'],
     ]);
   });
 
@@ -97,6 +97,7 @@ describe('provider-order：拖动换序', () => {
       'gemini',
       'opencode',
       'workbuddy',
+      'deepseek',
     ]);
   });
 
@@ -108,6 +109,7 @@ describe('provider-order：拖动换序', () => {
       'cursor',
       'workbuddy',
       'claude',
+      'deepseek',
     ]);
   });
 

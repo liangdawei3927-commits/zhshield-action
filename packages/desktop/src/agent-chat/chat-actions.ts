@@ -1,0 +1,241 @@
+/**
+ * 群聊的动作层：发送 / 停止 / 收束 / 参与者增删 / 整轮撤销。
+ *
+ * 从 `chat-logic.ts` 拆出（那个文件 542 行，被门禁判为 oversized-file）。
+ * 这一层只做 IPC 调用与「结果怎么落到界面上」，不含任何状态容器 ——
+ * 状态在 `chat-store.ts`，事件迁移在 `chat-events.ts`，接线在 `chat-logic.ts`。
+ *
+ * 拆开的好处不只是行数：动作的失败语义（哪个动作只是弹条错误、哪个必须
+ * 保留横幅说明部分失败）现在集中在一处，改一处不会漏掉下游。
+ */
+import { useCallback } from 'react';
+import type { ChatAgent, ChatMessage, ChatPermission } from './chat-core';
+import type { TodoItemView, ToolProgressItem, UndoRoundReply, WriteLedgerState } from './chat-contract';
+import type { PendingAttachment } from './chat-attachments';
+import type { ChatSessionMode } from './chat-session-mode';
+import type { StreamingMap } from './chat-logic';
+import { upsertAgentList } from './chat-events';
+import { getBridge } from './chat-bridge-types';
+
+/**
+ * 取「当前可用的 bridge 与话题 id」。
+ *
+ * 四个动作（发送 / 停止 / 保存参与者 / 移除参与者）都以这一段开场，
+ * 抽出来的同时把「拿不到就当无事发生」这条语义固定在一处。
+ */
+function currentSession(ctx: {
+  activeIdRef: React.MutableRefObject<string | null>;
+}): { bridge: NonNullable<ReturnType<typeof getBridge>>; sessionId: string } | null {
+  const bridge = getBridge();
+  const sessionId = ctx.activeIdRef.current;
+  if (!bridge || !sessionId) return null;
+  return { bridge, sessionId };
+}
+
+/** `useChatActions` 的入参（显式声明，避免辅助函数引用后定义的函数） */
+interface ChatActionsOpts {
+  projectPath: string;
+  /** 会话模式：交流 / 辩论 / 反驳。调度由主进程按模式推导，这里只负责送出去 */
+  mode: ChatSessionMode;
+  permission: ChatPermission;
+  activeIdRef: React.MutableRefObject<string | null>;
+  agentsRef: React.MutableRefObject<ChatAgent[]>;
+  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
+  setAgents: React.Dispatch<React.SetStateAction<ChatAgent[]>>;
+  setRunning: (v: boolean) => void;
+  setThinking: (v: { key: string; name: string } | null) => void;
+  setStreaming: (v: StreamingMap) => void;
+  setError: (v: string | null) => void;
+  /** 撤销成功后清掉「可撤销」提示；null 表示当前没有待撤销的轮次 */
+  setWriteLedger: (v: WriteLedgerState | null) => void;
+  /** 发新任务时清空上一条任务的工具进度时间线 */
+  setToolProgress: (v: Record<string, ToolProgressItem[]>) => void;
+  /** 发新任务时清空待办清单（旧任务的清单不该挂在新任务上） */
+  setTodos: (v: Record<string, TodoItemView[]>) => void;
+}
+
+/** 保存（新增或更新）一名参与者 */
+async function persistAgent(
+  opts: ChatActionsOpts,
+  refs: {
+    activeIdRef: React.MutableRefObject<string | null>;
+    agentsRef: React.MutableRefObject<ChatAgent[]>;
+  },
+  agent: ChatAgent,
+): Promise<boolean> {
+  const live = currentSession(refs);
+  if (!live) return false;
+
+  const res = await live.bridge.upsertAgent({
+    sessionId: live.sessionId,
+    agentKey: agent.key,
+    provider: agent.provider,
+    model: agent.model ?? null,
+    name: agent.name,
+    duty: agent.duty,
+    systemPrompt: agent.systemPrompt,
+    sortOrder: refs.agentsRef.current.findIndex((a) => a.key === agent.key),
+  });
+  if (!res.ok) {
+    opts.setError(res.error ?? '保存参与者失败');
+    return false;
+  }
+  opts.setAgents((prev) => upsertAgentList(prev, agent));
+  return true;
+}
+
+/**
+ * 移除当前话题里的参与者。只删会话侧这一行；组配置由页面层用
+ * `groups.removeMember` 同步删，两者合成一个不可分的动作。
+ * 失败时不改本地状态，避免「界面上人没了、库里还在」。
+ */
+async function persistRemoveAgent(
+  opts: ChatActionsOpts,
+  refs: { activeIdRef: React.MutableRefObject<string | null> },
+  agentKey: string,
+): Promise<boolean> {
+  const live = currentSession(refs);
+  if (!live) return false;
+  const res = await live.bridge.removeAgent({ sessionId: live.sessionId, agentKey });
+  if (!res.ok) {
+    opts.setError(res.error ?? '移除参与者失败');
+    return false;
+  }
+  opts.setAgents((prev) => prev.filter((a) => a.key !== agentKey));
+  return true;
+}
+
+/** 发言与角色保存（从 useChat 拆出，压缩 hook 体量） */
+/**
+ * 把撤销结果落到界面上。
+ *
+ * ## 为什么只有「全部退回」才清掉提示
+ *
+ * 部分成功时（某个文件在轮后被外部改过，或备份已缺失）如果把提示清掉，
+ * 界面就变成「什么都没发生」，而用户去 `git status` 仍会看到残留 ——
+ * 那正是本仓反复拒绝的假开关。所以只有 `skipped` 为空才清，否则用
+ * 横幅逐条说明哪几个没退成、为什么。
+ */
+function applyUndoResult(opts: ChatActionsOpts, res: UndoRoundReply): void {
+  const done = res.restored.length + res.removed.length;
+  if (done === 0) {
+    opts.setError(res.error ?? '撤销未成功：没有任何文件被退回');
+    return;
+  }
+  if (res.skipped.length > 0) {
+    opts.setError(
+      `已退回 ${done} 个文件，但以下未能退回：${formatSkipped(res.skipped)}。请手动核对。`,
+    );
+    return;
+  }
+  // 全退回：清掉提示与横幅，界面回到「没有待撤销改动」
+  opts.setWriteLedger(null);
+  // 新任务、新时间线：不清会让人以为这一条任务还在跑（它已经是上一件事了）
+  opts.setToolProgress({});
+  opts.setTodos({});
+  opts.setError(null);
+}
+
+/** 未退成的文件清单；最多列 5 个，其余折成计数（横幅只有一行，列全了反而看不清） */
+function formatSkipped(skipped: UndoRoundReply['skipped']): string {
+  const rows = skipped
+    .slice(0, 5)
+    .map((s) => `${s.path}（${s.reason}）`)
+    .join('、');
+  return skipped.length > 5 ? `${rows} 等 ${skipped.length} 个` : rows;
+}
+
+/**
+ * 发送一条用户发言。
+ *
+ * 只把「源文件路径 + 展示名」送给主进程：落盘由它在发送时完成，
+ * 渲染层不碰用户磁盘。
+ */
+async function dispatchSend(
+  opts: ChatActionsOpts,
+  text: string,
+  mention: string[],
+  attachments: PendingAttachment[],
+): Promise<void> {
+  const bridge = getBridge();
+  const sessionId = opts.activeIdRef.current;
+  if (!bridge || !sessionId) return;
+
+  opts.setError(null);
+  opts.setRunning(true);
+  const res = await bridge.send({
+    sessionId,
+    text,
+    mention,
+    projectPath: opts.projectPath || null,
+    mode: opts.mode,
+    permission: opts.permission,
+    attachments: attachments.map(({ name, path, size, kind }) => ({ name, path, size, kind })),
+  });
+  if (!res.ok) {
+    opts.setRunning(false);
+    opts.setError(res.error ?? '发送失败');
+    return;
+  }
+  if (res.userMessage) {
+    opts.setMessages((prev) => [...prev, res.userMessage as ChatMessage]);
+  }
+}
+
+export function useChatActions(opts: ChatActionsOpts) {
+  const { projectPath, mode, permission, activeIdRef, agentsRef } = opts;
+
+  const send = useCallback(
+    async (text: string, mention: string[], attachments: PendingAttachment[] = []) =>
+      dispatchSend(opts, text, mention, attachments),
+    [opts],
+  );
+
+  const stop = useCallback(async () => {
+    await getBridge()?.stop();
+    opts.setRunning(false);
+    opts.setThinking(null);
+    opts.setStreaming({});
+  }, [opts]);
+
+  /**
+   * 收束：不动 running / streaming 状态 —— 当前轮还在跑，结论随后才来。
+   *
+   * 提前把 running 置 false 会让暂停按钮变回发送键，用户可以再发一轮，
+   * 而那会把「正在补的收束轮」撞掉（同一窗口只允许一个登记）。
+   */
+  const conclude = useCallback(async () => {
+    await getBridge()?.conclude();
+  }, []);
+
+  /** 写入 / 更新参与者（自定义厂商或改提示词） */
+  const saveAgent = useCallback(
+    async (agent: ChatAgent) => persistAgent(opts, { activeIdRef, agentsRef }, agent),
+    [activeIdRef, agentsRef, opts],
+  );
+
+  const removeAgent = useCallback(
+    async (agentKey: string) => persistRemoveAgent(opts, { activeIdRef }, agentKey),
+    [activeIdRef, opts],
+  );
+
+  /**
+   * 整轮撤销改动账本。结果如何呈现交给 {@link applyUndoResult}。
+   *
+   * 失败不重试：失败原因（备份缺失 / 路径越界 / 磁盘被外部改动）重试也是同样
+   * 的结果，而自动重试会变成反复写盘。把话说明白，让用户自己判断。
+   */
+  const undoRound = useCallback(
+    async (roundId: string) => {
+      const bridge = getBridge();
+      if (!bridge) {
+        opts.setError('当前版本未启用群聊接口，请重启应用。');
+        return;
+      }
+      applyUndoResult(opts, await bridge.undoWriteRound(roundId));
+    },
+    [opts],
+  );
+
+  return { send, stop, conclude, saveAgent, removeAgent, undoRound };
+}

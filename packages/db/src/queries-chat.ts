@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import type {
+  ChatAttachmentRef,
   ChatSessionRow,
   ChatMessageRow,
   ChatAgentRow,
@@ -24,23 +25,20 @@ export function createChatSession(
   return row;
 }
 
-export function getChatSession(
-  db: Database.Database,
-  id: string,
-): ChatSessionRow | undefined {
-  return db.prepare('SELECT * FROM chat_session WHERE id = ?').get(id) as ChatSessionRow | undefined;
+export function getChatSession(db: Database.Database, id: string): ChatSessionRow | undefined {
+  return db.prepare('SELECT * FROM chat_session WHERE id = ?').get(id) as
+    ChatSessionRow | undefined;
 }
 
 /** 列出会话（可按项目过滤），最近更新的在前 */
-export function listChatSessions(
-  db: Database.Database,
-  projectId?: string,
-): ChatSessionRow[] {
-  return (projectId
-    ? db
-        .prepare('SELECT * FROM chat_session WHERE project_id = ? ORDER BY updated_at DESC')
-        .all(projectId)
-    : db.prepare('SELECT * FROM chat_session ORDER BY updated_at DESC').all()) as ChatSessionRow[];
+export function listChatSessions(db: Database.Database, projectId?: string): ChatSessionRow[] {
+  return (
+    projectId
+      ? db
+          .prepare('SELECT * FROM chat_session WHERE project_id = ? ORDER BY updated_at DESC')
+          .all(projectId)
+      : db.prepare('SELECT * FROM chat_session ORDER BY updated_at DESC').all()
+  ) as ChatSessionRow[];
 }
 
 /**
@@ -59,11 +57,34 @@ export function addChatSessionCost(
   ).run(deltaUsd, sessionId);
 }
 
-export function renameChatSession(
+/**
+ * 读本会话已完成的轮次数（迁移 020）。
+ *
+ * 读不到（会话不存在）一律按 0：调用方据此决定还能不能再续一轮，
+ * 不能因为读失败就把「已到上限」当成事实而提前停。
+ */
+export function getChatSessionRound(db: Database.Database, sessionId: string): number {
+  const row = db.prepare('SELECT round_seq FROM chat_session WHERE id = ?').get(sessionId) as
+    | { round_seq: number }
+    | undefined;
+  return row?.round_seq ?? 0;
+}
+
+/**
+ * 写入本轮完成后的轮次（绝对赋值，不读改写）。
+ *
+ * 调用时机只有一个：**本轮全员发言均已落库**。绝对赋值让重试与重复回调
+ * 天然幂等 —— 同一轮写两次仍是同一个数，不会把 10 轮封顶数穿。
+ */
+export function setChatSessionRound(
   db: Database.Database,
   sessionId: string,
-  title: string,
+  round: number,
 ): void {
+  db.prepare('UPDATE chat_session SET round_seq = ? WHERE id = ?').run(round, sessionId);
+}
+
+export function renameChatSession(db: Database.Database, sessionId: string, title: string): void {
   db.prepare('UPDATE chat_session SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(
     title,
     sessionId,
@@ -113,6 +134,46 @@ export function nextChatSeq(db: Database.Database, sessionId: string): number {
   return (row?.maxSeq ?? -1) + 1;
 }
 
+/**
+ * 把附件列表序列化成库里那一列的口径；空列表写成 `''`（不是 `'[]'`）。
+ *
+ * 统一成空串是为了与迁移里的 `DEFAULT ''` 对齐 —— 库里只允许一种「没有附件」，
+ * 否则读侧要同时判 `''` 和 `'[]'`（双空值是漏判高发区）。
+ */
+export function serializeChatAttachments(list: readonly ChatAttachmentRef[] | undefined): string {
+  return list && list.length > 0 ? JSON.stringify(list) : '';
+}
+
+/**
+ * 读侧解析；**腐坏的 JSON 按「没有附件」处理**，不抛错。
+ *
+ * 一条历史发言的附件列写坏了不该让整个话题加载失败（界面会变成白屏，
+ * 而用户完全无从理解为什么）。宁可少显示几个附件，也不能让会话打不开。
+ */
+export function parseChatAttachments(raw: string | null | undefined): ChatAttachmentRef[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (x): x is ChatAttachmentRef =>
+          typeof x === 'object' &&
+          x !== null &&
+          typeof (x as ChatAttachmentRef).name === 'string' &&
+          typeof (x as ChatAttachmentRef).path === 'string',
+      )
+      .map((x) => ({
+        name: x.name,
+        path: x.path,
+        size: Number.isFinite(x.size) ? x.size : 0,
+        kind: x.kind === 'image' ? 'image' : 'file',
+      }));
+  } catch {
+    return [];
+  }
+}
+
 export function appendChatMessage(
   db: Database.Database,
   params: AppendChatMessageParams,
@@ -121,8 +182,8 @@ export function appendChatMessage(
   const info = db
     .prepare(
       `INSERT INTO chat_message
-         (session_id, author_kind, author_key, agent_session_id, content, cost_usd, failed, seq)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         (session_id, author_kind, author_key, agent_session_id, content, cost_usd, failed, seq, attachments)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       params.sessionId,
@@ -133,20 +194,18 @@ export function appendChatMessage(
       params.costUsd ?? 0,
       params.failed ? 1 : 0,
       seq,
+      serializeChatAttachments(params.attachments),
     );
-  const row = db
-    .prepare('SELECT * FROM chat_message WHERE id = ?')
-    .get(info.lastInsertRowid) as ChatMessageRow | undefined;
+  const row = db.prepare('SELECT * FROM chat_message WHERE id = ?').get(info.lastInsertRowid) as
+    ChatMessageRow | undefined;
   if (!row) throw new Error('chat_message 写入后读不到');
   return row;
 }
 
 /** 按 id 取一条消息（测试与「定位跳转」用） */
-export function getChatMessage(
-  db: Database.Database,
-  id: number,
-): ChatMessageRow | undefined {
-  return db.prepare('SELECT * FROM chat_message WHERE id = ?').get(id) as ChatMessageRow | undefined;
+export function getChatMessage(db: Database.Database, id: number): ChatMessageRow | undefined {
+  return db.prepare('SELECT * FROM chat_message WHERE id = ?').get(id) as
+    ChatMessageRow | undefined;
 }
 
 // ─── 会话内角色 ─────────────────────────────────────────────
@@ -197,11 +256,7 @@ export function setChatAgentSessionId(
   ).run(agentSessionId, sessionId, agentKey);
 }
 
-export function deleteChatAgent(
-  db: Database.Database,
-  sessionId: string,
-  agentKey: string,
-): void {
+export function deleteChatAgent(db: Database.Database, sessionId: string, agentKey: string): void {
   db.prepare('DELETE FROM chat_agent WHERE session_id = ? AND agent_key = ?').run(
     sessionId,
     agentKey,

@@ -1,116 +1,166 @@
 /**
- * 右侧「我发过的每一条」导航栏（2026-11-25 晚）。
+ * 右侧「我发过的每一条」导航栏 —— 照 Cursor 的 conversation-minimap 实现。
  *
- * 用户看着 WorkBuddy 的聊天页说：「在页面的最右侧有一竖排横杠，鼠标悬浮到上面
- * 是我每次发送的聊天信息内容，总共发了多少次，那一次说了什么都有记录，
- * 想查直接点击……给智汇码盾也加一个，但是要圆点不要横杠」。
+ * ## 规格来自逆向，不是猜的
  *
- * ## 为什么是「圆点 + 百分比布点」
+ * 用户两次说「风琴样式还是没有」，并明确要求先查 Cursor 怎么实现。于是从本机
+ * `/Applications/Cursor.app/Contents/Resources/app/out/vs/workbench/` 的产物
+ * （`workbench.glass.main.js` + `workbench.glass.main.css`）里逆出
+ * `conversation-minimap`，拿到两条决定性的规则：
  *
- * 横杠在视觉上像「滚动条刻度」，圆点更像「站点/书签」—— 这里要的是后者：
- * 每一个点是一次可以跳回去的提问。竖杠在 3 条消息时几乎看不见，
- * 圆点在任何条数下都是一个明确的靶点。
+ * ```css
+ * /* 每条记录自己离「鼠标那条」有多远 *\/
+ * .glass-1es2f65{--minimap-distance:abs(var(--minimap-index) - var(--minimap-hover-index,-1000))}
  *
- * ## 为什么浮在滚动区外面
+ * /* 宽度按距离分段叠加 *\/
+ * .glass-1vnnqqr{width:calc(6px
+ *   + 6px*clamp(0, 1 - var(--minimap-distance), 1)
+ *   + 4px*clamp(0, 2 - var(--minimap-distance), 1)
+ *   + 2px*clamp(0, 3 - var(--minimap-distance), 1)
+ *   + 2px*clamp(0, 4 - var(--minimap-distance), 1))}
+ * ```
  *
- * 导航栏是滚动区（`overflow-auto`）的**兄弟节点**，不是它的子节点。放进滚动区里
- * 会跟着内容一起滚，还会被 `overflow` 裁掉一半的 tooltip。现在它固定在消息区右侧，
- * tooltip 往左铺开时也不受裁剪。
+ * 展开成阶梯：距离 0→20px、1→14px、2→10px、3→8px、≥4→6px。
+ * 也就是**鼠标那条最长，上下邻居按距离递减** —— 从光标处向两侧张开的扇形。
  *
- * ## tooltip 为什么用 CSS hover 而不是 state
+ * Cursor 的悬停索引存在**整列容器**的 CSS 变量 `--minimap-hover-index` 上
+ * （`P$n(rail, index)`），每条自己用 `abs(index - hover)` 算宽度。这个「状态在
+ * 列上、不在条上」的结构很关键，见下面第二条。
  *
- * 只有一个悬停项、内容随点而变，用 `group-hover` 就够了。引入 state 反而要处理
- * 「移出后延迟消失」这类抖动，而纯 CSS 是浏览器原生判定，没有延迟也没有闪烁。
+ * ## 前两版错在哪
+ *
+ * - 第一版：一次只展开一条 → 仍要逐条去试，「不用一个个翻着找」没做到
+ * - 第二版：整列摊成一叠 240px 卡片 → 遮住正文，且没有扇形
+ *
+ * ## 为什么悬停判定挂在整列，而不是每个点自己身上
+ *
+ * 这不只是「学 Cursor」。点的可点区 16px 高、间距只有 `navStep`（默认 12px），
+ * 相邻可点区会**重叠 4px** —— 鼠标落进重叠带时，最终触发哪个由 DOM 顺序决定，
+ * 于是出现「指着第 3 条却亮了第 4 条」。改成在整列上听 `pointermove`、用纵坐标
+ * 反算索引，判定就永远唯一，而且顺带实现了用户要的「上下滑动」：
+ * 鼠标在列里上下移动，扇形跟着走，不用精确对准某一条。
+ *
+ * ## 颜色
+ *
+ * 保持用户要求的「原来的绿色」：静止 `bg-brand/40`，悬停及近邻、以及最后一条
+ * 用实心 `bg-brand`。深色主题下 brand 自动变亮青，对比度更高，故直接用单值。
  */
+import { useRef, useState } from 'react';
 import type { ChatMessage } from './chat-core';
-import { NAV_MIN_DOTS, jumpToMessage, navAnchors, topExpr, type NavAnchor } from './message-nav-logic';
+import {
+  BAR_H,
+  NAV_MIN_DOTS,
+  accordionWidth,
+  indexAtY,
+  jumpToMessage,
+  navAnchors,
+  topExpr,
+  type NavAnchor,
+} from './message-nav-logic';
 
-/** 悬浮卡的垂直对齐类（见 `tooltipAlign` 的注释） */
-const TOOLTIP_POS = {
-  top: 'top-0',
-  center: 'top-1/2 -translate-y-1/2',
-  bottom: 'bottom-0',
-} as const;
-
-/** 悬浮卡：往左铺开，显示第几条 + 时间 + 正文前 90 字 */
-function NavTooltip({
+/**
+ * 一条：平时是 6px 圆点，鼠标停在附近时按距离阶梯展开成小长条。
+ *
+ * `shrink-0` 与 Cursor 一致 —— 少了它，flex 会把刚算好的宽度挤回去，阶梯就没了。
+ * 悬停的那条额外在左侧浮出「时间 + 正文」小标签，对应 Cursor 截图里那排小药丸。
+ * 只给悬停那条，否则 40 条发言会同时糊满屏幕。
+ */
+function NavBar({
   anchor,
   total,
+  hoverIndex,
+  onFocusIndex,
 }: {
   anchor: NavAnchor;
   total: number;
+  hoverIndex: number | undefined;
+  onFocusIndex: (i: number) => void;
 }) {
+  const idx = anchor.ordinal - 1;
+  const w = accordionWidth(idx, hoverIndex);
+  const isHovered = hoverIndex === idx;
+  const near = hoverIndex !== undefined && Math.abs(idx - hoverIndex) <= 2;
+  const active = near || anchor.isLatest;
   return (
     <span
-      className={`pointer-events-none absolute right-full z-20 mr-1 hidden w-[260px] rounded-lg border border-zh-line bg-zh-card p-2.5 shadow-lg group-hover:block ${TOOLTIP_POS[anchor.align]}`}
-      role="tooltip"
-    >
-      <span className="flex items-center gap-1.5 text-[11px]">
-        <span className="font-semibold text-brand-700">
-          第 {anchor.ordinal}/{total} 条
-        </span>
-        <span className="text-zh-muted">{anchor.stamp}</span>
-      </span>
-      <span className="mt-1 block break-words text-[12px] leading-snug text-zh-ink line-clamp-3">
-        {anchor.preview}
-      </span>
-    </span>
-  );
-}
-
-/** 靶点：16px 的可点区，里面 6px 圆点（6px 直接当按钮太小，点不中） */
-function NavDot({ anchor, total }: { anchor: NavAnchor; total: number }) {
-  return (
-    <button
-      type="button"
-      onClick={() => jumpToMessage(anchor.id)}
-      aria-label={`跳到第 ${anchor.ordinal}/${total} 条发言：${anchor.preview}`}
-      data-nav-dot={anchor.ordinal}
-      className="pointer-events-auto flex h-4 w-4 cursor-pointer items-center justify-center border-none bg-transparent p-0"
-    >
-      {/* 用 brand 这个单值而不是 600 档：深色主题里 600 是深青（10 118 106），
-          40% 叠在深底上几乎看不出有圆点；单值在两侧分别是中青与亮青 */}
-      <span className="block h-1.5 w-1.5 rounded-full bg-brand/40 transition-all duration-150 group-hover:h-2 group-hover:w-2 group-hover:bg-brand" />
-    </button>
-  );
-}
-
-/** 单条导航项：竖直位置上按中线偏移，内部含悬浮卡与靶点 */
-function NavItem({ anchor, total }: { anchor: NavAnchor; total: number }) {
-  return (
-    /* 竖直中线为轴：`calc(50% + Npx)` 是「距中线的像素偏移」，
-       所以条数少时是一小簇、条数多时往外摊但仍有 480px 上限 ——
-       不会再像百分比方案那样 3 条就撒到整栏上下两端 */
-    <span
-      className="group absolute right-0 top-0 flex -translate-y-1/2 justify-end"
+      className="absolute right-0 top-0 flex -translate-y-1/2 items-center justify-end"
       style={{ top: topExpr(anchor.offset) }}
     >
-      <NavTooltip anchor={anchor} total={total} />
-      <NavDot anchor={anchor} total={total} />
+      {isHovered && (
+        <span
+          role="tooltip"
+          className="pointer-events-none absolute right-full mr-2 flex max-w-[240px] items-baseline gap-1.5 whitespace-nowrap rounded-full border border-brand-200 bg-brand-50 px-2 py-0.5 text-brand-700 shadow-sm"
+        >
+          <span className="shrink-0 text-[10px] tabular-nums opacity-70">{anchor.stamp}</span>
+          <span className="truncate text-[11px] font-medium">{anchor.preview}</span>
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={() => jumpToMessage(anchor.id)}
+        /* 键盘 Tab 到这条时也要展开，否则风琴只能用鼠标触发 */
+        onFocus={() => onFocusIndex(idx)}
+        aria-label={`跳到第 ${anchor.ordinal}/${total} 条发言：${anchor.preview}`}
+        aria-current={anchor.isLatest ? 'true' : undefined}
+        data-nav-dot={anchor.ordinal}
+        data-nav-w={w}
+        className="pointer-events-auto flex h-4 cursor-pointer items-center justify-end border-none bg-transparent p-0"
+      >
+        <span
+          aria-hidden="true"
+          data-nav-shape={anchor.isLatest ? 'latest' : 'past'}
+          style={{ width: w, height: BAR_H }}
+          className={`block shrink-0 rounded-full transition-all duration-150 ease-out ${
+            active ? 'bg-brand' : 'bg-brand/40'
+          }`}
+        />
+      </button>
     </span>
   );
 }
 
 export function MessageNavigator({ messages }: { messages: readonly ChatMessage[] }) {
+  const [hover, setHover] = useState<number | undefined>(undefined);
+  const colRef = useRef<HTMLDivElement | null>(null);
   const anchors = navAnchors(messages);
+  const count = anchors.length;
   // 一条用户发言时导航没有意义（「跳过去」和「本来就在那儿」是同一个结果）
-  if (anchors.length < NAV_MIN_DOTS) return null;
+  if (count < NAV_MIN_DOTS) return null;
+
+  /**
+   * 纵坐标 → 索引。换算本体在 `message-nav-logic.ts` 的 `indexAtY` 里（有单测
+   * 锁奇偶条数）。这里只负责取整列的视口矩形 —— 千万别再在这内联一套换算：
+   * 曾内联过一版，把 `Math.round(rel/step) + (count-1)/2` 写反（偶数条得到 4.5
+   * + 整数 = 非整数索引），风琴在偶数条消息时完全失灵。
+   */
+  const onPointerMove = (clientY: number) => {
+    const el = colRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setHover(indexAtY({ clientY, rectTop: rect.top, rectH: rect.height, count }));
+  };
 
   return (
     <div
       role="navigation"
       aria-label="发言导航"
-      /* 2026-11-25 晚：与滚动条换了位置 —— 滚动条独占最右缘，导航退到它左边。
-         所以这里不再自己占 flex 位（`shrink-0 mr-0.5`），改由父级绝对定位到
-         右侧内侧；`pointer-events-none` 让这 16px 宽的透明列不挡住消息区的
-         文字选择，可点区交给下面每个按钮自己开。 */
-      className="relative h-full w-4 pointer-events-none"
+      ref={colRef}
+      /* `pointer-events-auto`：这一列要能收到 pointermove 才能「上下滑动」。
+         只有 16px 宽、贴在消息区右缘，不影响正文选择。 */
+      onPointerMove={(e) => onPointerMove(e.clientY)}
+      onPointerLeave={() => setHover(undefined)}
+      onBlur={() => setHover(undefined)}
+      className="relative h-full w-4 pointer-events-auto"
     >
-      <div className="relative h-full">
-        {anchors.map((a) => (
-          <NavItem key={a.id} anchor={a} total={anchors.length} />
-        ))}
-      </div>
+      {anchors.map((a) => (
+        <NavBar
+          key={a.id}
+          anchor={a}
+          total={count}
+          hoverIndex={hover}
+          onFocusIndex={setHover}
+        />
+      ))}
     </div>
   );
 }

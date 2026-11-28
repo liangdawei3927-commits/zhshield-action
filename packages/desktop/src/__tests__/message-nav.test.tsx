@@ -1,18 +1,21 @@
 /**
- * 右侧「我发过的每一条」圆点导航（2026-11-25 晚）。
+ * 右侧「我发过的每一条」圆点导航。
  *
- * 用户看着 WorkBuddy 的聊天页提的：「最右侧有一竖排横杠，悬浮显示我每次发送的内容，
- * 总共发了多少次、那次说了什么都有记录，想查直接点。给智汇码盾也加一个，
- * 但要圆点不要横杠」。
+ * 2026-11-25 晚：用户看着 WorkBuddy 的聊天页提的「最右侧一竖排横杠，悬浮显示
+ * 我每次发送的内容……给智汇码盾也加一个，但要圆点不要横杠」。
  *
- * 这里锁五件事，每一条都对应一种会让功能变味的具体失误：
+ * 2026-11-27：改成风琴式 —— 平时仍是绿点、最后一个常亮；悬停原地展开成长条，
+ * 里面是那次发言的正文与时间；点整条直接跳过去。
+ *
+ * 这里锁七件事，每一条都对应一种会让功能变味的具体失误：
  *
  * 1. 只收用户消息 —— 把 AI 发言也算进去，20 条讨论会变成 60 个点，刻度失去分辨率
  * 2. 位置是竖中线上的一小簇 —— 百分比方案会让 3 条发言就撒到整栏上下两端
- *    （用户拿 WorkBuddy 截图指出那边是「居中在右侧中间」，2026-11-25 深夜改的）
- * 3. 悬浮卡显示「第 k/N 条」—— 用户要的正是「总共发了多少次」
- * 4. 贴边的点，卡片改对齐方式 —— 否则首尾的卡片会有一半伸到消息区外被裁掉
- * 5. 少于两条不渲染 —— 一个点的「导航」没有导航价值
+ * 3. 平时是圆点不是横杠 —— 一字排开的横杠会像「滚动条刻度」
+ * 4. 悬停展开成长条（而不是另开一张悬浮卡）—— 卡片与点之间的空隙会让 hover 丢失
+ * 5. 长条内容既要有正文也要有时间 —— 用户要的是「那次说了什么」
+ * 6. 点整条即跳转 —— 展开不是终点，跳过去才是
+ * 7. 最后一个点常亮 —— 一眼看出「我现在聊到哪儿了」，不用数点
  */
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -21,13 +24,15 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MessageNavigator } from '../agent-chat/MessageNavigator';
 import {
+  BAR_MIN_W,
   NAV_MIN_DOTS,
+  accordionWidth,
   dotOffset,
   navAnchors,
   navStep,
   previewOf,
-  tooltipAlign,
   topExpr,
+  indexAtY,
 } from '../agent-chat/message-nav-logic';
 import type { ChatMessage } from '../agent-chat/chat-core';
 
@@ -91,17 +96,11 @@ describe('发言导航：锚点抽取', () => {
     expect(navStep(5000)).toBe(3);
   });
 
-  it('贴边判定：整簇居中时小规模全居中，超长对话的首尾才贴边', () => {
-    expect(tooltipAlign(4)).toBe('top');
-    expect(tooltipAlign(50)).toBe('center');
-    expect(tooltipAlign(96)).toBe('bottom');
-
-    const short = navAnchors([mine('u1', 'a', 1), mine('u2', 'b', 2), mine('u3', 'c', 3)]);
-    expect(short.map((a) => a.align)).toEqual(['center', 'center', 'center']);
-
-    const long = navAnchors(Array.from({ length: 80 }, (_, i) => mine(`x${i}`, 'q', i % 60)));
-    expect(long[0]!.align).toBe('top');
-    expect(long.at(-1)!.align).toBe('bottom');
+  it('贴边判定已随「整列展开」取消：展开层居中并自带滚动，不再需要逐点贴边', () => {
+    // 第一版按点逐个贴顶/贴底；改成整列展开后，一叠横条整体居中、超高则自身滚动，
+    // 逐点贴边反而会让这一叠上下错位。锚点里不该再有 align 字段。
+    const anchors = navAnchors([mine('u1', 'a', 1), mine('u2', 'b', 2)]);
+    expect('align' in (anchors[0] ?? {})).toBe(false);
   });
 
   it('定位表达式按符号拼，不产出 calc(50% + -12px)', () => {
@@ -134,11 +133,19 @@ describe('发言导航：和滚动条换位（2026-11-25 晚）', () => {
     );
   });
 
-  it('导航不再是 flex 列，且不挡消息区的文字选择', () => {
-    expect(navCode).toContain('h-full w-4 pointer-events-none');
+  it('导航是绝对定位的 16px 窄列，不再是会挤压滚动区的 flex 兄弟', () => {
+    expect(navCode).toContain('relative h-full w-4');
     expect(navCode).not.toContain('shrink-0 mr-0.5');
-    // 可点区交给按钮自己开
-    expect(navCode).toContain('pointer-events-auto flex h-4 w-4');
+    expect(navCode).toContain('pointer-events-auto flex h-4');
+  });
+
+  it('整列自己接指针事件 —— 「上下滑动」靠它，而不是每个点各自 hover', () => {
+    // 点的可点区 16px、间距 12px，相邻重叠 4px；若让每个点自己 onMouseEnter，
+    // 重叠带里会选错条。所以悬停判定必须在整列上按纵坐标反算。
+    expect(navCode).toContain('onPointerMove');
+    expect(navCode).toContain('indexAtY');
+    expect(navCode).not.toContain('onMouseEnter');
+    expect(navCode).not.toContain('onMouseLeave');
   });
 });
 
@@ -168,26 +175,175 @@ describe('发言导航：渲染', () => {
     expect(html).toContain('aria-label="发言导航"');
   });
 
-  it('圆点不是横杠：6px 圆 + 悬停放大', () => {
-    expect(html).toContain('h-1.5 w-1.5 rounded-full');
-    expect(html).toContain('group-hover:h-2');
+  it('平时是等宽圆点：静止态全部落在 6px 基线', () => {
+    expect(html).toContain('rounded-full');
     expect(html).not.toContain('w-px');
     expect(html).not.toContain('h-3 w-px');
+    // 未悬停时每条都是 6px 基线宽，视觉上就是一排等大的小圆点
+    expect(html.match(/data-nav-w="6"/g)).toHaveLength(3);
+  });
+});
+
+describe('发言导航：风琴阶梯（对齐 Cursor 的 conversation-minimap）', () => {
+  /**
+   * 用户两次说「风琴还是没有」，并要求先查 Cursor 实现。
+   *
+   * 从 Cursor 产物 (workbench.glass.main.css) 逆出的真实规则：
+   *
+   *   --minimap-distance: abs(var(--minimap-index) - var(--minimap-hover-index,-1000))
+   *   width: calc(6px
+   *     + 6px*clamp(0, 1 - distance, 1)
+   *     + 4px*clamp(0, 2 - distance, 1)
+   *     + 2px*clamp(0, 3 - distance, 1)
+   *     + 2px*clamp(0, 4 - distance, 1))
+   *
+   * 展开成阶梯：距离 0→20、1→14、2→10、3→8、≥4→6。
+   * 这是「鼠标那条最长，上下按距离递减」的扇形，既不是一次只开一条，
+   * 也不是整列摊成卡片。
+   */
+  it('宽度阶梯与 Cursor 逐档一致', () => {
+    expect(accordionWidth(5, 5)).toBe(20); // 鼠标那条
+    expect(accordionWidth(4, 5)).toBe(14); // 上一条
+    expect(accordionWidth(6, 5)).toBe(14); // 下一条
+    expect(accordionWidth(3, 5)).toBe(10);
+    expect(accordionWidth(7, 5)).toBe(10);
+    expect(accordionWidth(2, 5)).toBe(8);
+    expect(accordionWidth(8, 5)).toBe(8);
+    expect(accordionWidth(1, 5)).toBe(6); // 4 条以外回到基线
+    expect(accordionWidth(9, 5)).toBe(6);
+    expect(BAR_MIN_W).toBe(6);
   });
 
-  it('悬浮卡带「第 k/N 条」与时间，正是「总共发了几次、那次说了什么」', () => {
-    expect(html).toContain('第 1/3 条');
-    expect(html).toContain('第 2/3 条');
-    expect(html).toContain('第 3/3 条');
-    expect(html).toContain('21:12');
-    expect(html).toContain('再跑一遍全量测试');
-    // 卡片默认隐藏，hover 才出现
-    expect(html).toContain('group-hover:block');
-    expect(html).toContain('role="tooltip"');
+  it('阶梯左右对称 —— 这是「扇形」而不是「单向展开」', () => {
+    for (const d of [1, 2, 3, 4, 5]) {
+      expect(accordionWidth(10 - d, 10)).toBe(accordionWidth(10 + d, 10));
+    }
   });
 
-  it('每个点都是可点按钮，带完整可读名（含内容与序号）', () => {
+  it('没有悬停时全部回到基线，不残留展开态', () => {
+    const flat = Array.from({ length: 10 }, (_, i) => accordionWidth(i, undefined));
+    expect(new Set(flat)).toEqual(new Set([6]));
+  });
+});
+
+describe('发言导航：上下滑动的命中判定（indexAtY）', () => {
+  /**
+   * 用户：「上下滑动以风琴或者扇形展开」。
+   *
+   * 判定不能靠每个点自己的 hover —— 点的可点区 16px 高、间距 12px，
+   * 相邻可点区重叠 4px，重叠带里选错条。改为整列接收 pointermove、
+   * 用纵坐标反算索引。这里锁住换算本身。
+   */
+  // 整列 top=100、高 400 → 中线 300；5 条、步长 12 → 偏移 -24..+24
+  const TOP = 100;
+  const H = 400;
+  const N = 5;
+
+  it('正对某条时命中该条（中线=第 3 条）', () => {
+    expect(indexAtY({ clientY: 300, rectTop: TOP, rectH: H, count: N })).toBe(2);
+    expect(indexAtY({ clientY: 300 - 12, rectTop: TOP, rectH: H, count: N })).toBe(1);
+    expect(indexAtY({ clientY: 300 - 24, rectTop: TOP, rectH: H, count: N })).toBe(0);
+    expect(indexAtY({ clientY: 300 + 12, rectTop: TOP, rectH: H, count: N })).toBe(3);
+    expect(indexAtY({ clientY: 300 + 24, rectTop: TOP, rectH: H, count: N })).toBe(4);
+  });
+
+  it('相邻可点区重叠带按中点归属，绝不两边都算给它', () => {
+    // 第 2、3 条中点之间：偏上算第 2 条，偏下算第 3 条，不存在「两个都命中」
+    expect(indexAtY({ clientY: 300 + 5, rectTop: TOP, rectH: H, count: N })).toBe(2);
+    expect(indexAtY({ clientY: 300 + 7, rectTop: TOP, rectH: H, count: N })).toBe(3);
+  });
+
+  it('滑动时索引连续、单调，不会跳条', () => {
+    const seq = [0, 1, 2, 3, 4].map((k) =>
+      indexAtY({ clientY: 300 - 24 + k * 12, rectTop: TOP, rectH: H, count: N }),
+    );
+    expect(seq).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it('滑出整簇（含余量）后收回：返回 undefined 而非卡在首尾', () => {
+    expect(indexAtY({ clientY: 300 - 24 - 30, rectTop: TOP, rectH: H, count: N })).toBeUndefined();
+    expect(indexAtY({ clientY: 300 + 24 + 30, rectTop: TOP, rectH: H, count: N })).toBeUndefined();
+    // 但余量之内仍然命中最近的端头，避免边缘抖动
+    expect(indexAtY({ clientY: 300 - 24 - 5, rectTop: TOP, rectH: H, count: N })).toBe(0);
+    expect(indexAtY({ clientY: 300 + 24 + 5, rectTop: TOP, rectH: H, count: N })).toBe(4);
+  });
+
+  it('偶数条也必须命中整数索引（曾经的 4.5 缺陷）', () => {
+    /**
+     * 10 条时 `(count-1)/2` 是 4.5。若先 `round(rel/step)` 再 `+4.5`，
+     * 会吐出 5.5 这种非整数，`hoverIndex === idx` 永不成立，
+     * 宽度按 d=0.5 算成 17px 而不是 20px —— 表现为「偶数条消息时风琴失灵」。
+     * 5 条时 (count-1)/2 恰是整数 2，把这个缺陷完全掩盖了。
+     */
+    for (const count of [2, 4, 6, 10, 20]) {
+      const step = navStep(count);
+      const span = ((count - 1) / 2) * step;
+      for (let i = 0; i < count; i += 1) {
+        const y = 300 - span + i * step;
+        const got = indexAtY({ clientY: y, rectTop: TOP, rectH: H, count });
+        expect(Number.isInteger(got)).toBe(true);
+        expect(got).toBe(i);
+      }
+    }
+  });
+
+  it('奇偶两种条数下，正对第 k 条都要命中第 k 条', () => {
+    for (const count of [3, 5, 10, 11]) {
+      const step = navStep(count);
+      const span = ((count - 1) / 2) * step;
+      const mid = Math.floor(count / 2);
+      for (const k of [0, mid, count - 1]) {
+        const y = 300 - span + k * step;
+        expect(indexAtY({ clientY: y, rectTop: TOP, rectH: H, count })).toBe(k);
+      }
+    }
+  });
+});
+
+describe('发言导航：静态渲染（未悬停）', () => {
+  const html = renderToStaticMarkup(
+    <MessageNavigator
+      messages={[
+        mine('u1', '把 Agent 图标改成常亮', 7),
+        mine('u2', '再跑一遍全量测试', 12),
+        mine('u3', '顺便核对 dist 产物', 20),
+      ]}
+    />,
+  );
+
+  it('未悬停时不渲染预览标签，一竖排是干净的圆点', () => {
+    expect(html).not.toContain('role="tooltip"');
+    // 悬停标签只在交互态出现，静态渲染里不该有
+    expect(html.match(/data-nav-w="6"/g)).toHaveLength(3);
+  });
+
+  it('仍是可点按钮，带完整可读名（含内容与序号）', () => {
     expect(html).toContain('aria-label="跳到第 2/3 条发言：再跑一遍全量测试"');
+    expect(html).toContain('<button');
+    expect(html.match(/data-nav-dot=/g)).toHaveLength(3);
+  });
+});
+
+describe('发言导航：点击直接跳过去', () => {
+  const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const nav = readFileSync(join(SRC, 'agent-chat/MessageNavigator.tsx'), 'utf-8');
+  const html = renderToStaticMarkup(
+    <MessageNavigator
+      messages={[mine('u1', '把 Agent 图标改成常亮', 7), mine('u2', '再跑一遍全量测试', 12)]}
+    />,
+  );
+
+  it('横条宽度由阶梯算好写进 style，且带过渡（Cursor 的 width 过渡同款）', () => {
+    const seg = html.split('<button').find((s) => s.includes('再跑一遍全量测试')) ?? '';
+    expect(seg).not.toBe('');
+    expect(seg).toContain('data-nav-w="6"');
+    // 过渡必须在形状那层：没有 transition，鼠标划过时宽度是硬跳，看不出风琴
+    expect(seg).toContain('transition-all duration-150 ease-out');
+  });
+
+  it('点整条即跳转，不需要先展开再找按钮', () => {
+    expect(nav).toContain('onClick={() => jumpToMessage(anchor.id)}');
+    expect(html).toContain('aria-label="跳到第 2/2 条发言：再跑一遍全量测试"');
     expect(html).toContain('<button');
   });
 
@@ -197,5 +353,34 @@ describe('发言导航：渲染', () => {
     );
     expect(single).toBe('');
     expect(NAV_MIN_DOTS).toBe(2);
+  });
+});
+
+describe('发言导航：最后一个点常亮', () => {
+  const anchors = navAnchors([
+    mine('u1', '第一条', 1),
+    mine('u2', '第二条', 2),
+    mine('u3', '第三条', 3),
+  ]);
+
+  it('只有最后一条 isLatest', () => {
+    expect(anchors.map((a) => a.isLatest)).toEqual([false, false, true]);
+  });
+
+  it('常亮的那个点恒为实心，其余平时 40% 透明', () => {
+    const html = renderToStaticMarkup(
+      <MessageNavigator
+        messages={[mine('u1', '第一条', 1), mine('u2', '第二条', 2), mine('u3', '第三条', 3)]}
+      />,
+    );
+    // 最后一个：实心、不带 40% 透明
+    expect(html.match(/data-nav-shape="latest"/g)).toHaveLength(1);
+    expect(html.match(/data-nav-shape="past"/g)).toHaveLength(2);
+    expect(html).toContain('bg-brand');
+    expect(html).toContain('bg-brand/40');
+    // 常亮点不该被写成「悬停才实心」——那样一竖排平时全是灰点
+    expect(html.indexOf('data-nav-shape="latest"')).toBeGreaterThan(
+      html.indexOf('data-nav-shape="past"'),
+    );
   });
 });

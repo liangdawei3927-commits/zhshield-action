@@ -36,9 +36,6 @@ const NAV_STEP_MIN = 3;
 /** 整簇高度上限（px）：超过就压间距，不让它铺满整栏 */
 const NAV_CLUSTER_MAX = 480;
 
-/** 估算可视高度，只用于「悬浮卡贴顶/贴底」判定，不参与布点 */
-const NAV_VIEWPORT_EST = 560;
-
 export interface NavAnchor {
   /** 消息 id（渲染时拼成 `msg-<id>` 作为滚动锚点） */
   id: string;
@@ -50,8 +47,13 @@ export interface NavAnchor {
   preview: string;
   /** 距竖直中线的像素偏移（负 = 在中线之上）。渲染成 `calc(50% + Npx)` */
   offset: number;
-  /** 悬浮卡对齐方式：贴近可视边的那两点改用贴边，卡片才不会被裁 */
-  align: 'top' | 'center' | 'bottom';
+  /**
+   * 是不是最后一条（最近那次发言）。
+   *
+   * 渲染成「常亮」的那一个点：其余点平时是 40% 透明，只有它恒为实心 ——
+   * 一竖排点里立刻能认出「我现在聊到哪儿了」，不用去数点或看时间戳。
+   */
+  isLatest: boolean;
 }
 
 /** 只到分钟：群聊不需要秒，而秒会让同一个 tooltip 里出现两列数字 */
@@ -86,11 +88,6 @@ export function dotOffset(index: number, count: number): number {
   return Math.round((index - (count - 1) / 2) * navStep(count));
 }
 
-/** 偏移换算成「假设可视高 560px」时的百分比 —— 只给悬浮卡贴边判定用 */
-function offsetToPercent(offset: number): number {
-  return 50 + (offset / NAV_VIEWPORT_EST) * 100;
-}
-
 /**
  * 偏移 → CSS 定位表达式。
  *
@@ -113,7 +110,8 @@ export function navAnchors(messages: readonly ChatMessage[]): NavAnchor[] {
       stamp: formatClock(m.createdAt),
       preview: previewOf(m.content),
       offset,
-      align: tooltipAlign(offsetToPercent(offset)),
+      // 最后一条 = 最近那次发言，它的点常亮
+      isLatest: i === mine.length - 1,
     };
   });
 }
@@ -128,24 +126,114 @@ export function hasNavigator(messages: readonly ChatMessage[]): boolean {
   return navAnchors(messages).length >= NAV_MIN_DOTS;
 }
 
-/**
- * 悬浮卡的对齐方式：贴顶 / 居中 / 贴底。
- *
- * 卡片高约 70px。整簇居中后大多数点都在中间，但条数极多时首尾会接近可视边，
- * 一律垂直居中就会有一半伸到消息区外面 —— 外层若有 `overflow` 就被切掉。
- * 所以靠近上下边的那几个点改成「卡片边贴点边」，卡片永远整块在消息区内。
- *
- * 入参是「假设可视高 560px」换算出的百分比（见 `offsetToPercent`）——
- * 不测量真实高度，换窗口大小时最多是贴边判早了/晚了一点，不会错位。
- */
-export function tooltipAlign(top: number): 'top' | 'center' | 'bottom' {
-  if (top < 18) return 'top';
-  if (top > 82) return 'bottom';
-  return 'center';
-}
-
 /** 少于这个条数不画导航：一个点的「导航」没有导航价值，只是多了一个可疑的圆 */
 export const NAV_MIN_DOTS = 2;
+
+/**
+ * 悬停「风琴」的宽度阶梯 —— 照抄 Cursor 的 conversation-minimap。
+ *
+ * ## 出处（不是猜的）
+ *
+ * 从本机 `/Applications/Cursor.app` 的产物里逆出来的。Cursor 用 CSS-in-JS，
+ * 哈希类名对应的规则是：
+ *
+ * ```css
+ * .glass-1es2f65{--minimap-distance:abs(var(--minimap-index) - var(--minimap-hover-index,-1000))}
+ * .glass-1vnnqqr{width:calc(6px
+ *   + 6px*clamp(0, 1 - var(--minimap-distance), 1)
+ *   + 4px*clamp(0, 2 - var(--minimap-distance), 1)
+ *   + 2px*clamp(0, 3 - var(--minimap-distance), 1)
+ *   + 2px*clamp(0, 4 - var(--minimap-distance), 1))}
+ * .glass--default-marker:hover .glass-1yuyxj6{background-color:var(--cursor-icon-primary)}
+ * ```
+ *
+ * 展开成阶梯就是：距离 0 → 20px、1 → 14px、2 → 10px、3 → 8px、≥4 → 6px。
+ *
+ * ## 为什么是这条阶梯，而不是「整列全展开」
+ *
+ * 这是用户两次纠正之后才对齐的规格：不是一次只开一条（那样仍要逐条试），
+ * 也不是整列摊成一叠卡片（那样遮住正文），而是**鼠标所在那条最长，
+ * 上下邻居按距离递减** —— 视觉上是从鼠标处向两侧张开的扇形/风琴。
+ *
+ * 这条算的是「光标停在第 hoverIndex 条时，第 index 条该多宽」。
+ * `hoverIndex` 为 undefined（没悬停）时全部回到 6px 基线，
+ * 也就是一竖排整齐等宽的短横 —— 也就是「圆点」的静止态。
+ */
+export function accordionWidth(index: number, hoverIndex: number | undefined): number {
+  if (hoverIndex === undefined) return BAR_MIN_W;
+  const d = Math.abs(index - hoverIndex);
+  return (
+    BAR_MIN_W +
+    6 * clamp01(1 - d) +
+    4 * clamp01(2 - d) +
+    2 * clamp01(3 - d) +
+    2 * clamp01(4 - d)
+  );
+}
+
+/** `clamp(0, n, 1)`：与 Cursor 规则里的 clamp 同义 */
+function clamp01(n: number): number {
+  return Math.min(1, Math.max(0, n));
+}
+
+/** 静止态的条宽（px）—— 对齐 Cursor 的 6px 基线，视觉上就是一个小圆点 */
+export const BAR_MIN_W = 6;
+
+/** 条的固定高度（px）：Cursor 用 2px 细线，这里用圆点直径 6px 的胶囊 */
+export const BAR_H = 6;
+
+/** 悬停命中带的额外余量（px）：鼠标可以略微超出整簇范围一点，手感更宽容 */
+export const HIT_SLACK = 10;
+
+/**
+ * 纵坐标 → 索引：整列「上下滑动」的核心判定。
+ *
+ * 为什么需要它（而不是让每个点自己 hover）：点的可点区 16px 高、间距只有
+ * `navStep`（默认 12px），相邻可点区**重叠 4px**。鼠标落进重叠带时，
+ * 最终触发哪个由 DOM 顺序决定 —— 表现为「指着第 3 条却亮了第 4 条」。
+ * 改成在整列上听 pointermove、用纵坐标反算索引，判定永远唯一。
+ *
+ * 整簇以中线居中摆放（点用 `calc(50% ± offset)`），所以
+ * `(clientY - 中线) / step + (count-1)/2` 四舍五入就是第几条。
+ * 超出整簇范围超过 `hitSlack` 时返回 undefined（视为离开，收回风琴）。
+ */
+export interface HitTestInput {
+  /** 指针的视口纵坐标 */
+  clientY: number;
+  /** 整列的视口上边 */
+  rectTop: number;
+  /** 整列高度 */
+  rectH: number;
+  /** 总条数 */
+  count: number;
+  /** 命中带余量，缺省 `${HIT_SLACK}` */
+  hitSlack?: number;
+}
+
+export function indexAtY({
+  clientY,
+  rectTop,
+  rectH,
+  count,
+  hitSlack = HIT_SLACK,
+}: HitTestInput): number | undefined {
+  if (count <= 0) return undefined;
+  const center = rectTop + rectH / 2;
+  const step = navStep(count);
+  const span = ((count - 1) / 2) * step;
+  const rel = clientY - center;
+  if (Math.abs(rel) > span + hitSlack) return undefined;
+  /**
+   * 必须先加上 `(count-1)/2` 这个「半簇偏移」再取整，不能先取整再相加。
+   *
+   * 偶数条时 `(count-1)/2` 是 .5（10 条 → 4.5）。先取整再相加会吐出 5.5 这种
+   * 非整数索引：`hoverIndex === idx` 永远不成立，宽度按 d=0.5 算成 17px 而不是
+   * 20px —— 表现为「偶数条消息时风琴失灵」。奇数条时 (count-1)/2 是整数，
+   * 恰好掩盖了这个缺陷，所以单测必须同时覆盖奇偶两种条数。
+   */
+  const raw = Math.round((count - 1) / 2 + rel / step);
+  return Math.min(count - 1, Math.max(0, raw));
+}
 
 /** 滚动到某条消息。`block: 'center'` 让它在可视区正中，而不是贴着顶边 */
 export function jumpToMessage(id: string): void {

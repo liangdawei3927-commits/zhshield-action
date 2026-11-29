@@ -641,8 +641,11 @@ export interface ChannelSpec<S> {
    *
    * 与静态 `env` 分开：静态那份是「这家永远需要」的固定值，
    * 这份要按本次档位与项目路径算出配置文件名，是动态的。
+   *
+   * 允许异步：DeepSeek 要在 PATH 里找「与 dsh 同目录的 node」，
+   * 那是探磁盘，主进程禁止同步 IO（`no-fs-sync` 门禁），只能 await。
    */
-  envFor?: (opts: ChannelRunOpts) => Record<string, string> | undefined;
+  envFor?: (opts: ChannelRunOpts) => Record<string, string> | undefined | Promise<Record<string, string> | undefined>;
   buildArgs: (opts: BuildArgsOpts) => string[];
   /**
    * 该通道的会话 id 由**我们**指定（`--session-id` / `--resume` 同一套 uuid）。
@@ -716,7 +719,7 @@ export function defineAgentChannel<S>(spec: ChannelSpec<S>): AgentChannel {
       : process.env[spec.envVar]?.trim() || spec.fallbackBin;
 
   /** 一次调用的完整入参：把 spec 与本次 opts 合成 `runChannelLines` 要的形状 */
-  function callOf(opts: ChannelRunOpts, bin: string, newSessionId: string): Parameters<typeof runChannelLines<S>>[0] {
+  async function callOf(opts: ChannelRunOpts, bin: string, newSessionId: string): Promise<Parameters<typeof runChannelLines<S>>[0]> {
     return {
       bin,
       onTool: opts.onTool,
@@ -733,7 +736,7 @@ export function defineAgentChannel<S>(spec: ChannelSpec<S>): AgentChannel {
       signal: opts.signal,
       // 写档放宽超时：写代码/写文档 180s 必然撞线（见 callTimeoutMs）
       timeoutMs: callTimeoutMs(opts.permission),
-      env: mergeEnv(spec.env, spec.envFor?.(opts)),
+      env: mergeEnv(spec.env, await spec.envFor?.(opts)),
       state: spec.initState(spec.presetSessionId ? newSessionId : opts.sessionId),
       readTools: spec.readTools,
       readTodos: spec.readTodos,
@@ -755,7 +758,7 @@ export function defineAgentChannel<S>(spec: ChannelSpec<S>): AgentChannel {
     async run(opts: ChannelRunOpts): Promise<ChannelRunResult> {
       // 首轮 id 在这里生成一次，两条路径（参数 / state）用同一个值
       const newSessionId = opts.sessionId ?? randomUUID();
-      return runChannelLines(callOf(opts, await binOf(), newSessionId));
+      return runChannelLines(await callOf(opts, await binOf(), newSessionId));
     },
 
     async probe(): Promise<ChannelProbe> {

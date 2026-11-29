@@ -45,7 +45,7 @@
  * ## 权限
  *
  * `--dump-config` 核到的档位预设只有三个：`read-only` / `workspace-write` /
- * `danger-full-access`。讨论档用 `read-only`，写档用 `workspace-write` —— 
+ * `danger-full-access`。讨论档用 `read-only`，写档用 `workspace-write` ——
  * **不使用** `danger-full-access`，与其余六家「连全允许档也不放开审批绕过」同纪律。
  *
  * `--approval-policy never` 是子进程场景的必需项：默认 `ask` 会在没有终端的地方
@@ -67,7 +67,7 @@
  * （「新增前必须先在本机实测，不允许照文档推测」），在验证之前不注入：
  * 注入失败的表现是「Agent 以为有工具、调用后报错」，比没有工具更糟。
  */
-import { existsSync } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { runChild } from '../agent-spawn';
 import {
@@ -228,17 +228,12 @@ const SILENT_EXIT_REASON =
  *
  * 返回 `undefined` 表示「不用改」：找不到这样的目录，或它本来就在最前。
  */
-export function deepseekPathEnv(
+export async function deepseekPathEnv(
   env: NodeJS.ProcessEnv = process.env,
-): Record<string, string> | undefined {
+): Promise<Record<string, string> | undefined> {
   const raw = env.PATH ?? '';
   const dirs = raw.split(delimiter).filter((d) => d !== '');
   if (dirs.length === 0) return undefined;
-
-  const has = (dir: string, name: string): boolean => {
-    if (name === 'node') return existsSync(join(dir, 'node')) || existsSync(join(dir, 'node.exe'));
-    return existsSync(join(dir, name));
-  };
 
   const override = env.ZH_DSH_BIN?.trim() ?? '';
   const candidates: string[] = [];
@@ -246,9 +241,42 @@ export function deepseekPathEnv(
   if (override.includes('/') || override.includes('\\')) candidates.push(dirname(override));
   candidates.push(...dirs);
 
-  const chosen = candidates.find((d) => has(d, 'dsh') && has(d, 'node'));
+  let chosen: string | undefined;
+  for (const dir of candidates) {
+    if (await dirHasDshAndNode(dir)) {
+      chosen = dir;
+      break;
+    }
+  }
   if (!chosen || dirs[0] === chosen) return undefined;
   return { PATH: [chosen, ...dirs].join(delimiter) };
+}
+
+/**
+ * 逐个试名字，命中即返回。
+ *
+ * 这里刻意保留顺序 await 而不是 `Promise.all`：绝大多数目录第一个名字就命不中，
+ * 并行只会一次性开出一堆必然 ENOENT 的检查 —— 在几十个 PATH 目录的机器上，
+ * 那反而比串行更吵。函数内两个名字都无命中时返回 false。
+ */
+async function fileAnyExists(dir: string, names: readonly string[]): Promise<boolean> {
+  for (const name of names) {
+    try {
+      await access(join(dir, name));
+      return true;
+    } catch {
+      // 这个名字没有 → 试下一个
+    }
+  }
+  return false;
+}
+
+/** 该目录里是否「既有 dsh 又有 node」—— dsh 的 shebang 要靠同目录那个 node */
+async function dirHasDshAndNode(dir: string): Promise<boolean> {
+  // 先查 dsh：绝大多数目录没有，先失败能省掉 node 的两次检查
+  if (!(await fileAnyExists(dir, ['dsh']))) return false;
+  // Windows 上 node 的可执行名带 .exe
+  return fileAnyExists(dir, ['node', 'node.exe']);
 }
 
 /** 本次要用的 dsh 可执行文件（与工厂里 binOf 同口径） */
@@ -266,7 +294,7 @@ async function probeDeepseek(): Promise<ChannelProbe> {
     bin: deepseekBin(),
     args: ['--version'],
     timeoutMs: PROBE_TIMEOUT_MS,
-    env: deepseekPathEnv(),
+    env: await deepseekPathEnv(),
   });
   if (raw.spawnError) {
     return { available: false, error: `找不到 dsh：${raw.spawnError.message}` };
@@ -297,7 +325,7 @@ export function toDeepseekResult(
   if (reason && reason.kind === 'error') {
     const err = reason.error as Record<string, unknown> | undefined;
     const message =
-      typeof err?.message === 'string' ? err.message : state.error ?? 'DeepSeek 返回了错误结果';
+      typeof err?.message === 'string' ? err.message : (state.error ?? 'DeepSeek 返回了错误结果');
     return { ok: false, text, ...base, error: message };
   }
 
@@ -316,7 +344,7 @@ const baseChannel: AgentChannel = defineAgentChannel<DeepseekState>({
   buildArgs: buildDeepseekArgs,
   // 把「与 dsh 同目录的 node」提到 PATH 最前：否则 shebang 会去用 PATH 里靠前的旧 node，
   // 而 dsh 在旧 node 下是静默退出（退出码 0、零输出），表现为「DeepSeek退出码 0」。
-  envFor: () => deepseekPathEnv(),
+  envFor: async () => deepseekPathEnv(),
   probe: probeDeepseek,
   consumeLine: consumeDeepseekEvent,
   readText: deepseekText,

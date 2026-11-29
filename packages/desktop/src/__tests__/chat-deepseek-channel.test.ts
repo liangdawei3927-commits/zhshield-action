@@ -185,7 +185,7 @@ describe('DeepSeek 通道：静默退出与解释器 PATH', () => {
     expect(looksLikeDeepseekSilentExit('DeepSeek 退出码 1')).toBe(false);
   });
 
-  it('PATH 归一：把「同时有 dsh 与 node」的目录提到最前', () => {
+  it('PATH 归一：把「同时有 dsh 与 node」的目录提到最前', async () => {
     // 造一个真实存在的目录布局，避免拿本机环境当唯一判据
     const root = mkdtempSync(join(tmpdir(), 'zh-dsh-'));
     const oldNodeDir = join(root, 'node-v20', 'bin');
@@ -199,16 +199,55 @@ describe('DeepSeek 通道：静默退出与解释器 PATH', () => {
     writeFileSync(join(realDir, 'node'), '');
 
     const env = { PATH: [oldNodeDir, shimDir, realDir, '/usr/bin'].join(delimiter) };
-    const patch = deepseekPathEnv(env);
+    const patch = await deepseekPathEnv(env);
     expect(patch?.PATH).toBeDefined();
     // 必须跳到 realDir（有 dsh 也有 node），而不是停在垫片目录
     expect(patch?.PATH?.startsWith(realDir + delimiter)).toBe(true);
     expect(patch?.PATH?.endsWith(env.PATH)).toBe(true);
   });
 
-  it('找不到匹配目录 / 已在最前时不改 PATH（不折腾用户环境）', () => {
-    expect(deepseekPathEnv({ PATH: '/usr/bin:/bin' })).toBeUndefined();
-    expect(deepseekPathEnv({ PATH: '' })).toBeUndefined();
+  it('找不到匹配目录 / 已在最前时不改 PATH（不折腾用户环境）', async () => {
+    expect(await deepseekPathEnv({ PATH: '/usr/bin:/bin' })).toBeUndefined();
+    expect(await deepseekPathEnv({ PATH: '' })).toBeUndefined();
+  });
+
+  it('已在最前时不做无意义的改写（原地拼一遍也算「改」）', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'zh-dsh-front-'));
+    const binDir = join(root, 'bin');
+    mkdirSync(binDir, { recursive: true });
+    writeFileSync(join(binDir, 'dsh'), '');
+    writeFileSync(join(binDir, 'node'), '');
+
+    expect(await deepseekPathEnv({ PATH: [binDir, '/usr/bin'].join(delimiter) })).toBeUndefined();
+  });
+
+  it('只有 dsh 没有 node 的目录不选（那里 shebang 仍会解析到别处的 node）', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'zh-dsh-nonode-'));
+    const lonelyDir = join(root, 'bin');
+    mkdirSync(lonelyDir, { recursive: true });
+    writeFileSync(join(lonelyDir, 'dsh'), '');
+
+    expect(
+      await deepseekPathEnv({ PATH: [lonelyDir, '/usr/bin'].join(delimiter) }),
+    ).toBeUndefined();
+  });
+
+  it('ZH_DSH_BIN 指向的目录优先于 PATH 顺序', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'zh-dsh-bin-'));
+    const earlierDir = join(root, 'earlier');
+    const overrideDir = join(root, 'override');
+    for (const d of [earlierDir, overrideDir]) mkdirSync(d, { recursive: true });
+    // 两个目录都齐备；PATH 里 earlier 在前，但 ZH_DSH_BIN 明确指向 override
+    for (const d of [earlierDir, overrideDir]) {
+      writeFileSync(join(d, 'dsh'), '');
+      writeFileSync(join(d, 'node'), '');
+    }
+
+    const patch = await deepseekPathEnv({
+      PATH: [earlierDir, overrideDir].join(delimiter),
+      ZH_DSH_BIN: join(overrideDir, 'dsh'),
+    });
+    expect(patch?.PATH?.startsWith(overrideDir + delimiter)).toBe(true);
   });
 });
 

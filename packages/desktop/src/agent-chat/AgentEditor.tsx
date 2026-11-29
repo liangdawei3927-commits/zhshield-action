@@ -169,7 +169,9 @@ export function AgentEditor({
   };
 
   return (
-    <div className="rounded-lg border border-zh-line bg-zh-panel p-3 mb-4">
+    /* `min-h-full`：面板铺满消息区（2026-11-30 用户要求「到底部、到输入框附近」），
+       卡片随槽位一起长到整屏；成员多到装不下时由槽位滚动，不是把卡片截断。 */
+    <div className="rounded-lg border border-zh-line bg-zh-panel p-3 min-h-full">
       <div className="flex items-center justify-between mb-2">
         <span className="text-[13px] font-semibold text-zh-ink">群成员（{agents.length}）</span>
         <SecondaryButton onClick={onClose}>完成</SecondaryButton>

@@ -106,6 +106,11 @@ describe('「管理Agent」面板必须钉在滚动区之外', () => {
    *
    * 判据：面板的标记必须出现在滚动容器**之前**，即二者是兄弟而不是父子。
    * 只要有人把面板挪回 `<div className="...overflow-auto...">` 内部，这条就红。
+   *
+   * 2026-11-30 用户又报：面板只展开半个（`max-h-[45%]` 把 6 个成员截成 4 个），
+   * 要求铺满整个消息区、一直到底部贴着输入框。壳改成绝对定位覆盖层：
+   * `absolute inset-0` + 不透明背景 + 自带滚动，`z-20` 压住 `z-10` 的发言导航。
+   * 消息流仍在下面挂载，关闭面板后滚动位置不会丢。
    */
   const SCROLL = 'flex-1 min-h-0 overflow-auto flex flex-col';
 
@@ -118,16 +123,21 @@ describe('「管理Agent」面板必须钉在滚动区之外', () => {
     expect(panel).toBeLessThan(scroll);
   });
 
-  it('面板的壳不参与消息滚动、不被消息挤扁：shrink-0 + 自身限高', () => {
+  it('面板的壳铺满消息区到底部：absolute inset-0 + 自带滚动 + 不透明底', () => {
     const html = render(chatWith([ONE_MESSAGE]), true);
     // 壳自己带上 `data-testid`：靠「往前找最近的 <div>」只会切到面板内部的表头行
     const at = html.indexOf('data-testid="agent-editor-slot"');
     expect(at).toBeGreaterThan(-1);
     const shell = html.slice(at, html.indexOf('>', at));
-    expect(shell).toContain('shrink-0');
-    // 成员多 + 窗口矮时不能把消息区挤成 0：自身限高并自带滚动
-    expect(shell).toContain('max-h-');
+    // 覆盖层的四边都钉在消息区上：从栏头下方一直到输入框上沿
+    expect(shell).toContain('absolute inset-0');
+    // 不再限高截断成员行，超出部分由面板自己滚
+    expect(shell).not.toContain('max-h-');
     expect(shell).toContain('overflow-y-auto');
+    // 不透明背景：否则下面的消息会从面板缝隙里透出来
+    expect(shell).toContain('bg-zh-bg');
+    // 压住右侧发言导航（导航是 z-10）
+    expect(shell).toContain('z-20');
     // 且这个壳整体在滚动区之前（兄弟关系，不是嵌在里面）
     expect(at).toBeLessThan(html.indexOf(SCROLL));
   });

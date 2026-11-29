@@ -23,8 +23,9 @@
  * 每家显示自己的官方品牌 LOGO（见 `provider-logos.ts`），**全部恒亮**：
  * 品牌实色底 + 官方浅色图形、不描边、不降透明；整栏也不因「未选中群」而整体变灰。
  * 其中 OpenCode / Cursor 按官方 /brand 指南用**黑色**实底（原先用紫 / 粉是错的）。
- * 「已在当前群」改由图标右下角的小勾角标表达（不再靠明暗区分状态），
- * 未检测到 CLI 的橙色角标、title / aria 文案照旧保留。
+ * 「已在当前群」只由 title / aria 文案与「点击无效」表达 —— 2026-11-30 用户要求
+ * 删掉 LOGO 右下角的小勾角标（视觉噪声，状态说明已经在悬停提示里）。
+ * 未检测到 CLI 的橙色角标仍保留。
  *
  * ## 两套动效如何共存（2026-11-26）
  *
@@ -45,38 +46,6 @@ import { PANEL_HEADER } from './panel-header';
 import { Bounce } from '../components/ui/Bounce';
 import { useDockMagnify } from './use-dock-magnify';
 import { useDragReorder } from './use-drag-reorder';
-
-/** 「已在群」角标：右下角一枚小勾，描边取品牌强调色 */
-function InGroupBadge({ accent }: { accent: string }) {
-  return (
-    <span
-      className="absolute flex items-center justify-center rounded-full"
-      style={{
-        right: -4,
-        bottom: -4,
-        width: 12,
-        height: 12,
-        // 底色必须是当前主题的卡片色（写死 #fff 在深色下是一颗白点）
-        background: 'rgb(var(--zh-bg-tertiary))',
-        boxShadow: `0 0 0 1px ${accent}`,
-      }}
-      aria-hidden
-    >
-      <svg
-        width="8"
-        height="8"
-        viewBox="0 0 10 10"
-        fill="none"
-        stroke={accent}
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M2 5l2 2 4-4" />
-      </svg>
-    </span>
-  );
-}
 
 /** 未装的厂商角标：一枚小黄点，否则用户会反复点、反复失败 */
 function UnavailableDot() {
@@ -107,17 +76,13 @@ function CellIcon({
   glyph,
   background,
   foreground,
-  accent,
   fullColorMark,
-  inGroup,
 }: {
   provider: string;
   glyph: string;
   background: string;
   foreground: string;
-  accent: string;
   fullColorMark: boolean;
-  inGroup: boolean;
 }) {
   return (
     <span className="flex items-center justify-center" style={{ width: 34, height: 34 }}>
@@ -131,7 +96,6 @@ function CellIcon({
           color={foreground}
           fallback={glyph}
         />
-        {inGroup && <InGroupBadge accent={accent} />}
       </span>
     </span>
   );
@@ -205,7 +169,7 @@ function ProviderCell({
   const { provider, label, color, glyph, duty } = data;
   const { onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop } = drag;
   // 官方品牌色优先；catalog 的产品识别色只作未登记厂商的回落（消息流仍用那份）
-  const { background, foreground, accent } = providerBrandColors(provider, color);
+  const { background, foreground } = providerBrandColors(provider, color);
   // 多色官方符号自带圆角容器：整块直接当格子，不再套一层底色缩成小图标
   const fullColorMark = !!PROVIDER_LOGO_SPECS[provider]?.rawSvg;
   // 复用主页 TopNav 同款弹跳：入场弹一次 + 按压快缩回弹，不另写一套动画
@@ -241,9 +205,7 @@ function ProviderCell({
         glyph={glyph}
         background={background}
         foreground={foreground}
-        accent={accent}
         fullColorMark={fullColorMark}
-        inGroup={inGroup}
       />
       <span
         className="mt-1 text-[12px] truncate max-w-full px-0.5"
@@ -330,7 +292,7 @@ export function ProviderRail({
   disabled,
   onAddProvider,
 }: {
-  /** 当前群已有哪些 provider（决定右下角小勾角标） */
+  /** 当前群已有哪些 provider（决定哪些格子点击不再加入、标题写明「已在当前群」） */
   providersInGroup: readonly string[];
   channels: readonly ChannelProbeInfo[];
   /** 没有选中群时禁用（加了也没地方放）——只禁点击，不降亮度 */

@@ -53,9 +53,24 @@ export interface ChatSubscriptionDeps {
  * 通道探测：挂载时探一次，窗口重新获得焦点时再探一次。
  *
  * 用户装 CLI 的流程是「切到终端装、再切回应用」—— 只探一次的话，
- * 切回来仍看到橙点，会以为装失败了。重探代价是几家各跑一次
- * `--version`（十几毫秒 ×5），可以接受。
+ * 切回来仍看到橙点，会以为装失败了。
+ *
+ * ## 为什么原注释里那句「十几毫秒 ×5」是错的
+ *
+ * 实测（2026-06-16，本机）：这一批 CLI 的 `--version` 从 0.9s 到 49.6s 不等，
+ * 七家并发一次要 48 秒。原来的注释按「十几毫秒」估代价，于是这里毫无节流地
+ * 每焦点一次就起七个进程；主进程那边当时也没有缓存（现已加 `probeAllCached`）。
+ * 叠加起来的表现就是侧边栏橙点反复闪 —— 用户看到的就是「一会儿未装、
+ * 一会儿正常」。
+ *
+ * 现在两道闸各管一头：
+ * - 主进程 `probeAllCached`：60s TTL + single-flight，重复调用不重复起进程；
+ * - 这里：探测在途时不重复发起，避免用户连点几次窗口就排起一队 IPC。
+ *
+ * 窗口获得焦点 30 秒内不重探：切窗口是高频动作，而探测结论在几十秒内不会变。
  */
+const FOCUS_REPROBE_COOLDOWN_MS = 30_000;
+
 export function useChannelProbe(
   getBridge: () => SubscriptionBridge | null,
   setChannels: React.Dispatch<React.SetStateAction<ChannelProbeInfo[]>>,
@@ -64,15 +79,35 @@ export function useChannelProbe(
     const bridge = getBridge();
     if (!bridge?.probeChannels) return;
 
+    // 探测在途标记：焦点事件可能在一次探测完成前连发多次
+    let inFlight = false;
+    let lastAt = 0;
+    // effect 已卸载后回调仍可能到达（IPC 不随组件销毁取消），写 state 会报警告
+    let alive = true;
+
     const probe = (): void => {
-      void bridge.probeChannels?.().then((r) => {
-        if (r.ok && r.channels) setChannels([...r.channels]);
-      });
+      if (inFlight) return;
+      const now = Date.now();
+      if (now - lastAt < FOCUS_REPROBE_COOLDOWN_MS) return;
+      lastAt = now;
+      inFlight = true;
+      void bridge
+        .probeChannels?.()
+        .then((r) => {
+          if (alive && r.ok && r.channels) setChannels([...r.channels]);
+        })
+        .finally(() => {
+          inFlight = false;
+        });
     };
+    // 首次挂载必须探：此时 lastAt 为 0，冷却判据自然放行
     probe();
 
     window.addEventListener('focus', probe);
-    return () => window.removeEventListener('focus', probe);
+    return () => {
+      alive = false;
+      window.removeEventListener('focus', probe);
+    };
   }, [getBridge, setChannels]);
 }
 

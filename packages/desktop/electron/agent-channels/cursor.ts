@@ -45,6 +45,7 @@ import { runChild } from '../agent-spawn';
 import {
   canWriteFiles,
   defineAgentChannel,
+  PROBE_TIMEOUT_MS,
   pushModelAndPrompt,
   tryParseJsonObject,
   type AgentChannel,
@@ -206,9 +207,11 @@ export async function resolveExecutableRealPath(bin: string): Promise<string | n
 
 /** 试一个候选名能否跑起来 */
 async function probeCandidate(bin: string): Promise<ChannelProbe> {
-  const raw = await runChild({ bin, args: ['--version'], timeoutMs: 15_000 });
+  const raw = await runChild({ bin, args: ['--version'], timeoutMs: PROBE_TIMEOUT_MS });
   if (raw.spawnError) return { available: false, error: `找不到 ${bin}` };
-  if (raw.timedOut) return { available: false, error: `${bin} 探测超时` };
+  // 超时 = 没测出来，不是没装：这份 CLI 的 --version 实测 15–22s，
+  // 用它来判「未装」会让已装好的机器随机变红（见 PROBE_TIMEOUT_MS 注释）
+  if (raw.timedOut) return { available: false, indeterminate: true, error: `${bin} 探测超时` };
   if (raw.code !== 0) return { available: false, error: `${bin} 退出码 ${raw.code}` };
 
   const out = raw.stdout.trim();
@@ -255,18 +258,22 @@ async function pickCursorBin(opts?: { refresh?: boolean }): Promise<{
   // 逐个试：`cursor-agent` 未装而 `agent` 装了是常见情形（官方装法只给 agent）
   let last: ChannelProbe = { available: false, error: '未找到 Cursor Agent CLI' };
   let lastBin = 'cursor-agent';
+  // 只要有候选是「没测出来」，整体就不能下「未装」这个结论：
+  // 探超时的那一个可能正是装着的那一个，报未装就是错的
+  let indeterminate: ChannelProbe | null = null;
   for (const bin of resolveCursorBinCandidates()) {
     const probe = await probeCandidate(bin);
     if (probe.available) {
       pinnedCursorBin = bin;
       return { bin, probe };
     }
+    if (probe.indeterminate && indeterminate === null) indeterminate = probe;
     lastBin = bin;
     last = probe;
   }
   pinnedCursorBin = null;
   // 都不可用：仍返回最后一个候选名，让 run 的失败文案指向真实试过的那个
-  return { bin: lastBin, probe: last };
+  return { bin: lastBin, probe: indeterminate ?? last };
 }
 
 /** 单测用：清掉记住的可执行名（模块级状态，测试之间必须隔离） */

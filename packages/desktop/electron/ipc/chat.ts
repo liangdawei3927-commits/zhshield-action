@@ -69,7 +69,7 @@ import {
 import type { ChatAttachmentRef } from '@zh/db';
 import { importAttachments } from '../chat-attachment-store';
 import { registerChatAttachmentIpc } from './chat-attachments';
-import { probeAll } from '../agent-channels/registry';
+import { probeAllCached } from '../agent-channels/registry';
 import { runAutoDiscussion } from './chat-autorounds';
 import { prepareMcpConfigs, type PreparedMcp } from '../mcp-prepare';
 import { resolveMcpServerPath } from '../agent-channels/mcp-injection';
@@ -228,7 +228,7 @@ function registerAgentIpc(): void {
    * 一分钟以上，探测不该这么贵。登录状态留给首次调用时报错
    * （Gemini / Cursor / OpenCode 的报错信息都很明确，能直接告诉用户去登录）。
    */
-  ipcMain.handle('chat:probeChannels', async () => ({ ok: true, channels: await probeAll() }));
+  ipcMain.handle('chat:probeChannels', async () => ({ ok: true, channels: await probeAllCached() }));
 }
 
 /**

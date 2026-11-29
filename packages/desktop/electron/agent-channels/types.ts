@@ -211,8 +211,25 @@ export function callTimeoutMs(permission?: ChatPermission): number {
     : CALL_TIMEOUT_MS;
 }
 
-/** 各家探测版本的超时（`--version` 应当秒回，15s 已是极宽松） */
-export const PROBE_TIMEOUT_MS = 15_000;
+/**
+ * 各家探测版本的超时。
+ *
+ * 曾经写的是 15s，理由是「`--version` 应当秒回」。**那个假设是错的**，
+ * 实测（2026-06-16，本机 macOS，七家一次 `--version` 各自耗时）：
+ *
+ * | claude | codex | dsh | opencode | cursor-agent | workbuddy | gemini |
+ * |---|---|---|---|---|---|---|
+ * | 0.9s | 1.6s | 3.2s | 12.7–19.5s | 15.5–21.8s | 32.9–43.2s | 36.5–49.6s |
+ *
+ * 后四家`--version`要走它们自己的 node 启动与初始化，落在 15s 两侧 ——
+ * opencode 实测过一次 12.7s（判绿）又一次 19.5s（判红）。于是同一个已装好的
+ * CLI，在侧边栏上「一会儿未装、一会儿正常」来回跳：这不是装了没装的问题，
+ * 而是**阈值恰好压在真实耗时的分布中间**，每次探测都在抛硬币。
+ *
+ * 90s 是「七家并发探测 + 机器本身还有负载」实测最慢值（49.6s）的约两倍。
+ * 探测是异步的，等久一点只是晚一点上绿点，比给一个错的结论好。
+ */
+export const PROBE_TIMEOUT_MS = 90_000;
 
 /**
  * 起子进程的公共参数：可执行文件、参数、工作目录、取消信号。
@@ -363,7 +380,8 @@ export async function probeByVersion(bin: string, label: string): Promise<Channe
   if (raw.spawnError) {
     return { available: false, error: `找不到 ${bin}：${raw.spawnError.message}` };
   }
-  if (raw.timedOut) return { available: false, error: `${label} 探测超时` };
+  // 超时是「没测出来」，不是「没装」—— 见 ChannelProbeResult.indeterminate
+  if (raw.timedOut) return { available: false, indeterminate: true, error: `${label} 探测超时` };
   return {
     available: raw.code === 0,
     detail: raw.stdout.trim().split('\n')[0],

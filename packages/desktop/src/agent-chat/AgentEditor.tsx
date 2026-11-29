@@ -15,6 +15,7 @@
 import { useState } from 'react';
 import type { ChatAgent } from './chat-core';
 import type { ChannelProbeInfo } from './chat-contract';
+import { channelAvailability, type ChannelAvailability } from './channel-availability';
 import { SecondaryButton } from '../components/ui/SecondaryButton';
 import { AgentForm } from './AgentFormCard';
 import { QuickAddProviders, RemoveConfirm } from './AgentPanelParts';
@@ -88,13 +89,13 @@ interface AgentEditorProps {
  */
 function AgentRow({
   agent,
-  probeAvailable,
+  probeAvailability,
   canRemove,
   onEdit,
   onAskRemove,
 }: {
   agent: ChatAgent;
-  probeAvailable: boolean | undefined;
+  probeAvailability: ChannelAvailability;
   canRemove: boolean;
   onEdit: () => void;
   onAskRemove: () => void;
@@ -105,7 +106,9 @@ function AgentRow({
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-[13px] font-medium text-zh-ink">{agent.name}</span>
-          {probeAvailable === false ? (
+          {/* 确认没装才说「未检测到」；探测超时只是没测出来，
+              写在这里会让人去重装一个本来装好的 CLI */}
+          {probeAvailability === 'missing' ? (
             <span className="text-[11px]" style={{ color: 'rgb(var(--zh-warning-700))' }}>
               未检测到
             </span>
@@ -154,7 +157,7 @@ export function AgentEditor({
   const [pendingRemove, setPendingRemove] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
 
-  const probeOf = (provider: string) => channels.find((c) => c.provider === provider)?.available;
+  const probeOf = (provider: string): ChannelAvailability => channelAvailability(channels, provider);
   const pendingAgent = agents.find((a) => a.key === pendingRemove);
 
   const confirmRemove = async () => {
@@ -188,7 +191,7 @@ export function AgentEditor({
           <span key={a.key} className="block">
             <AgentRow
               agent={a}
-              probeAvailable={probeOf(a.provider)}
+              probeAvailability={probeOf(a.provider)}
               canRemove={!running}
               onEdit={() => setEditing(a.key)}
               onAskRemove={() => setPendingRemove(a.key)}

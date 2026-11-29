@@ -36,6 +36,7 @@
  */
 import type { DragEvent as ReactDragEvent } from 'react';
 import type { ChannelProbeInfo } from './chat-contract';
+import { channelAvailability, type ChannelAvailability } from './channel-availability';
 import { useProviderOrder } from './provider-order-context';
 import { ProviderLogo } from './ProviderLogo';
 import { PROVIDER_LOGO_SPECS, providerBrandColors } from './provider-logos';
@@ -162,21 +163,28 @@ interface CellDragHandlers {
 function cellTitle(
   label: string,
   duty: string,
-  status: { disabled: boolean; inGroup: boolean; available: boolean | undefined },
+  status: { disabled: boolean; inGroup: boolean; availability: ChannelAvailability },
 ): string {
   const why = status.disabled
     ? '请先选择或新建群聊'
     : status.inGroup
       ? '已在当前群（点击无效果）'
       : '点击加入当前群';
-  const install = status.available === false ? ' · 未检测到命令行' : '';
+  // 「未装」与「没探准」要说两句话：后者让用户去重装一个本来装好的东西，
+  // 而它真正的原因是这份 CLI 的 --version 自己就要几十秒
+  const install =
+    status.availability === 'missing'
+      ? ' · 未检测到命令行'
+      : status.availability === 'unknown'
+        ? ' · 探测超时，未确认是否已装（可重开本页重试）'
+        : '';
   return `${label} — ${duty}\n${why}${install}\n按住拖动可调整顺序`;
 }
 
 function ProviderCell({
   data,
   inGroup,
-  available,
+  availability,
   disabled,
   dragging,
   dropTarget,
@@ -185,8 +193,8 @@ function ProviderCell({
 }: {
   data: CellData;
   inGroup: boolean;
-  /** undefined = 还没探测完（不显示「未装」以免闪烁误导） */
-  available: boolean | undefined;
+  /** `unprobed` = 还没探测完（不显示「未装」以免闪烁误导） */
+  availability: ChannelAvailability;
   /** 没有选中群：仍常亮，只是点击不生效并在提示里说明原因 */
   disabled: boolean;
   dragging: boolean;
@@ -213,7 +221,7 @@ function ProviderCell({
       onDragLeave={onDragLeave}
       onDrop={onDrop}
       onClick={onClick}
-      title={cellTitle(label, duty, { disabled, inGroup, available })}
+      title={cellTitle(label, duty, { disabled, inGroup, availability })}
       aria-label={`${label}${inGroup ? '（已在群）' : '（点击加入）'}`}
       aria-disabled={disabled || inGroup}
       className={`relative flex flex-col items-center justify-center border-none bg-transparent select-none ${
@@ -243,8 +251,10 @@ function ProviderCell({
       >
         {label}
       </span>
-      {/* 未装的那几家加一个角标：否则用户会反复点、反复失败 */}
-      {available === false && <UnavailableDot />}
+      {/* 未装的那几家加一个角标：否则用户会反复点、反复失败。
+          「没探准」不打角标 —— 那会给一个没有依据的结论，且下一次探测就可能变。
+          它只在 title 里说明。 */}
+      {availability === 'missing' && <UnavailableDot />}
     </Bounce>
   );
 }
@@ -262,7 +272,7 @@ function ProviderList({
   providers: readonly ProviderCatalogEntry[];
   providersInGroup: readonly string[];
   disabled: boolean;
-  availabilityOf: (id: string) => boolean | undefined;
+  availabilityOf: (id: string) => ChannelAvailability;
   onAddProvider: (provider: string) => void;
   drag: ReturnType<typeof useDragReorder>;
   dock: ReturnType<typeof useDockMagnify>;
@@ -293,7 +303,7 @@ function ProviderList({
             duty: p.duty,
           }}
           inGroup={providersInGroup.includes(p.id)}
-          available={availabilityOf(p.id)}
+          availability={availabilityOf(p.id)}
           disabled={disabled}
           dragging={drag.dragId === p.id}
           dropTarget={drag.overId === p.id && drag.dragId !== p.id}
@@ -328,10 +338,8 @@ export function ProviderRail({
   onAddProvider: (provider: string) => void;
 }) {
   const { order, providers, reorder } = useProviderOrder();
-  const availabilityOf = (id: string): boolean | undefined => {
-    const found = channels.find((c) => c.provider === id);
-    return found ? found.available : undefined;
-  };
+  const availabilityOf = (id: string): ChannelAvailability =>
+    channelAvailability(channels, id);
 
   const dock = useDockMagnify(order.length);
   const drag = useDragReorder({ reorder, onDragStart: dock.resetDock });

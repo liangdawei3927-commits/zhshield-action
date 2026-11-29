@@ -359,7 +359,10 @@ export const workbuddyChannel = defineAgentChannel<WorkBuddyState>({
     if (raw.spawnError) {
       return { available: false, error: `找不到 WorkBuddy CLI：${raw.spawnError.message}` };
     }
-    if (raw.timedOut) return { available: false, error: 'WorkBuddy 探测超时' };
+    // 超时 = 没测出来，不是没装：这份 CLI 的 --version 实测 33–43s
+    if (raw.timedOut) {
+      return { available: false, indeterminate: true, error: 'WorkBuddy 探测超时' };
+    }
     return { available: raw.code === 0, detail: probeDetail(raw.stdout) };
   },
 });

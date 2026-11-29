@@ -78,9 +78,9 @@ describe('群聊空态提示', () => {
 
   it('在消息区水平 + 垂直居中，而不是顶部垫一段 padding', () => {
     const html = render(chatWith());
-    // 2026-11-25 晚：滚动区改成铺满整栏（`h-full`），好让滚动条占最右缘、
-    // 发言导航退到它左边；居中的判据仍是「滚动区里再套一层 flex-1 的居中列」
-    expect(html).toContain('h-full overflow-auto flex flex-col');
+    // 2026-11-25 晚：滚动区改成铺满整栏，好让滚动条占最右缘、发言导航退到它左边；
+    // 居中的判据仍是「滚动区里再套一层 flex-1 的居中列」
+    expect(html).toContain('flex-1 min-h-0 overflow-auto flex flex-col');
     expect(html).toContain('flex-1 flex flex-col items-center justify-center text-center');
     expect(html).not.toContain('text-center py-12');
   });
@@ -93,6 +93,47 @@ describe('群聊空态提示', () => {
 
   it('有消息后空态消失', () => {
     expect(render(chatWith([ONE_MESSAGE]))).not.toContain('开始第一轮讨论');
+  });
+});
+
+describe('「管理Agent」面板必须钉在滚动区之外', () => {
+  /**
+   * 用户报：「有聊天记录的群，点『管理Agent』没反应；没聊天的新群就能打开」。
+   *
+   * 面板原本是滚动流的第一个子元素，而进会话时会 `scrollIntoView` 滚到底 ——
+   * 有历史的群滚动位置在底部，面板被插在视口上方几千像素处，看上去就是
+   * 「点了没反应」；空群停在顶部，所以那里一直正常。
+   *
+   * 判据：面板的标记必须出现在滚动容器**之前**，即二者是兄弟而不是父子。
+   * 只要有人把面板挪回 `<div className="...overflow-auto...">` 内部，这条就红。
+   */
+  const SCROLL = 'flex-1 min-h-0 overflow-auto flex flex-col';
+
+  it('面板与滚动区是兄弟：面板在前，滚动区在后', () => {
+    const html = render(chatWith([ONE_MESSAGE]), true);
+    const panel = html.indexOf('群成员（');
+    const scroll = html.indexOf(SCROLL);
+    expect(panel).toBeGreaterThan(-1);
+    expect(scroll).toBeGreaterThan(-1);
+    expect(panel).toBeLessThan(scroll);
+  });
+
+  it('面板的壳不参与消息滚动、不被消息挤扁：shrink-0 + 自身限高', () => {
+    const html = render(chatWith([ONE_MESSAGE]), true);
+    // 壳自己带上 `data-testid`：靠「往前找最近的 <div>」只会切到面板内部的表头行
+    const at = html.indexOf('data-testid="agent-editor-slot"');
+    expect(at).toBeGreaterThan(-1);
+    const shell = html.slice(at, html.indexOf('>', at));
+    expect(shell).toContain('shrink-0');
+    // 成员多 + 窗口矮时不能把消息区挤成 0：自身限高并自带滚动
+    expect(shell).toContain('max-h-');
+    expect(shell).toContain('overflow-y-auto');
+    // 且这个壳整体在滚动区之前（兄弟关系，不是嵌在里面）
+    expect(at).toBeLessThan(html.indexOf(SCROLL));
+  });
+
+  it('有历史消息时面板同样渲染（不再是「只有空群能打开」）', () => {
+    expect(render(chatWith([ONE_MESSAGE]), true)).toContain('群成员（');
   });
 });
 

@@ -26,7 +26,7 @@ import {
   type ConvergenceVerdict,
 } from '../../src/agent-chat/chat-converge';
 import type { ChatMessage } from '../../src/agent-chat/chat-core';
-import { getChannel, probeAll, providerLabel } from '../agent-channels/registry';
+import { getChannel, probeAllCached, providerLabel } from '../agent-channels/registry';
 
 export interface JudgeOpts {
   db: NonNullable<Parameters<typeof addChatSessionCost>[0]>;
@@ -41,23 +41,6 @@ export interface JudgeOpts {
 }
 
 /**
- * 探测结果的进程内短缓存。
- *
- * 每轮都跑一次 `probeAll()` 等于每轮给七家各起一次 `--version`；
- * 自动续跑十轮会白付十次。60 秒 TTL 足够覆盖一次会话，又能在用户中途
- * 装好一家后及时生效（与 `@zh/shared` 的工具探测缓存同一口径）。
- */
-let probeCache: { at: number; channels: Awaited<ReturnType<typeof probeAll>> } | null = null;
-const PROBE_TTL_MS = 60_000;
-
-async function probedChannels(): Promise<Awaited<ReturnType<typeof probeAll>>> {
-  if (probeCache && Date.now() - probeCache.at < PROBE_TTL_MS) return probeCache.channels;
-  const channels = await probeAll();
-  probeCache = { at: Date.now(), channels };
-  return channels;
-}
-
-/**
  * 挑一个可用的判定厂商。
  *
  * 只挑「已安装且不在群里」的：装了但没登录要等真调用才知道，
@@ -67,7 +50,8 @@ async function pickJudgeProvider(
   speakerProviders: readonly string[],
 ): Promise<string | null> {
   const inGroup = new Set(speakerProviders);
-  const channels = await probedChannels();
+  // 与侧边栏共用同一份缓存：两边各存一份会让同一时刻出现两种探测结论
+  const channels = await probeAllCached();
   const free = channels.find((c) => c.available && !inGroup.has(c.provider));
   return free?.provider ?? null;
 }

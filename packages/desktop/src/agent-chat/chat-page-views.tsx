@@ -14,7 +14,7 @@ import type { ChatGroupSummary, GroupMember, WriteLedgerState } from '../agent-c
 import type { PendingAttachment } from '../agent-chat/chat-attachments';
 import type { ChatPermission } from '../agent-chat/chat-permission';
 import { memberToAgent } from '../agent-chat/group-member-logic';
-import { AgentEditor } from '../agent-chat/AgentEditor';
+import { AgentEditorSlot } from '../agent-chat/agent-editor-slot';
 import { MessageStream } from '../agent-chat/MessageStream';
 import { MessageNavigator } from '../agent-chat/MessageNavigator';
 import { hasNavigator } from '../agent-chat/message-nav-logic';
@@ -181,13 +181,6 @@ function TopicHeader({
 }
 
 /**
- * 主区消息流（含成员编辑面板与空态）。
- *
- * 空态提示要落在消息区正中，而不是顶部往下垫一段 padding：
- * 外层 `flex-1` + 空态自身 `flex-1 justify-center` 才是真正的垂直居中，
- * 窗口高度变化也不会跑偏。成员编辑面板打开时不居中，提示留在面板下方。
- */
-/**
  * 消息区空态提示。
  *
  * 要落在消息区正中，而不是顶部往下垫一段 padding：用户看到的第一屏
@@ -236,22 +229,22 @@ export function MessageArea({
        做法：外层不再做 flex 两列，滚动区铺满整栏（滚动条自然贴到最右），
        导航用绝对定位压在滚动区内侧 —— 它不在滚动区里，所以不会跟着滚，
        tooltip 往左铺也不会被 `overflow` 裁掉。 */
-    <div className="relative flex-1 min-w-0 min-h-0">
-      <div className="h-full overflow-auto flex flex-col">
-        <div className={`py-4 pl-5 flex-1 flex flex-col ${withNav ? 'pr-7' : 'pr-5'}`}>
-          {showAgents && (
-            <AgentEditor
-              agents={chat.agents}
-              channels={chat.channels}
-              onSave={chat.saveAgent}
-              onRemove={onRemoveAgent}
-              onAddProvider={onAddProvider}
-              unusedProviders={unusedProviders}
-              running={chat.running}
-              onClose={() => setShowAgents(false)}
-            />
-          )}
+    <div className="relative flex-1 min-w-0 min-h-0 flex flex-col">
+      {/* 面板钉在滚动区**之外**（原因写在 `agent-editor-slot.tsx`）：
+          放进滚动流里时，有聊天记录的群里滚到底后点「管理Agent」会看到
+          「点了没反应」—— 面板挂载在视口上方几千像素处。 */}
+      {showAgents && (
+        <AgentEditorSlot
+          chat={chat}
+          onRemoveAgent={onRemoveAgent}
+          onAddProvider={onAddProvider}
+          unusedProviders={unusedProviders}
+          onClose={() => setShowAgents(false)}
+        />
+      )}
 
+      <div className="flex-1 min-h-0 overflow-auto flex flex-col">
+        <div className={`py-4 pl-5 flex-1 flex flex-col ${withNav ? 'pr-7' : 'pr-5'}`}>
           {empty && <MessageEmptyHint centered={centered} t={t} />}
 
           {/* 只给讨论档：执行档的信息已经在栏头那块工作台里了，

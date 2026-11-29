@@ -137,9 +137,8 @@ export type BuiltinAgentTemplate = GroupMember;
 /**
  * 探测结论（主进程与渲染层共用的最小形状）。
  *
- * 放在这里而不是各写一遍：`{available, detail?, error?}` 是「这家能不能跑」
- * 的全部内容，两边必须完全一致 —— 一边加字段另一边漏掉，
- * 表现是「界面上永远显示未安装」而主进程其实探测成功了。
+ * 放在这里而不是各写一遍：这几项是「这家能不能跑」的全部内容，两边必须完全一致
+ * —— 一边加字段另一边漏掉，表现是「界面上永远显示未安装」而主进程其实探测成功了。
  *
  * 主进程的 `ChannelProbe` 就是它（electron 侧本来就在 import 本目录的
  * `chat-core.ts`，方向一致），本文件再包一层 `provider`/`label` 给界面用。
@@ -149,6 +148,18 @@ export interface ChannelProbeResult {
   /** 版本号等可读信息 */
   detail?: string;
   error?: string;
+  /**
+   * 没能得出结论（探测超时 / 被信号杀掉 / 机器负载过高）。
+   *
+   * **必须与 `available: false` 区分开**：`available: false` 的意思是
+   * 「确认没装或跑不起来」，界面该打橙点、该写「未装」；
+   * 而这里的意思是「这次没测出来」——CLI 大概率装着，只是 `--version`
+   * 本身就要几十秒（实测 gemini 36–50s、workbuddy 33–43s）。
+   *
+   * 以前两者混成一个 `available: false`，用户看到的就是「明明装了却提示未装，
+   * 刷新一下又正常了」。结论不明确时不下结论，比下一个错结论好。
+   */
+  indeterminate?: boolean;
 }
 
 /** 通道探测结果：探测结论 + 「是哪一家」 */

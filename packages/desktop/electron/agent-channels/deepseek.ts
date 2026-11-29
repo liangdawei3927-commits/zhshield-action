@@ -271,7 +271,8 @@ async function probeDeepseek(): Promise<ChannelProbe> {
   if (raw.spawnError) {
     return { available: false, error: `找不到 dsh：${raw.spawnError.message}` };
   }
-  if (raw.timedOut) return { available: false, error: 'DeepSeek 探测超时' };
+  // 超时意味着「没测出来」，不能当成没装（见 ChannelProbeResult.indeterminate）
+  if (raw.timedOut) return { available: false, indeterminate: true, error: 'DeepSeek 探测超时' };
   if (raw.code !== 0) return { available: false, error: `dsh 退出码 ${raw.code}` };
 
   const version = raw.stdout.trim().split('\n')[0] ?? '';

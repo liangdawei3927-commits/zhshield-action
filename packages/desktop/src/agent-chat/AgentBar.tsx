@@ -7,6 +7,7 @@
  */
 import type { ChatAgent } from './chat-core';
 import type { ChannelProbeInfo, RoundInfo } from './chat-contract';
+import { channelAvailability, channelAvailabilityNote } from './channel-availability';
 import type { StreamingMap } from './chat-logic';
 import { ProviderBadge } from './ProviderLogo';
 import { GlyphFrame } from './composer-glyphs';
@@ -31,7 +32,10 @@ function AgentChips({
     <>
       {agents.map((a) => {
         const busy = streaming[a.key] !== undefined || thinkKey === a.key;
-        const unavailable = channels.find((c) => c.provider === a.provider)?.available === false;
+        const availability = channelAvailability(channels, a.provider);
+        // 「未装」是结论，「未探准」只是没测出来：两者都说成「未装」会让人去重装
+        // 一个本来装好的 CLI（实测 gemini / workbuddy 的 --version 要 30–50 秒）。
+        const warning = channelAvailabilityNote(availability);
         // 徽标与名称要在同一条中线：包裹层必须是 inline-flex（普通 inline span
         // 在 flex 行里按基线对齐 ⇒ LOGO 比文字略高，肉眼就是「不在一个水平线」）。
         // 文字给固定行高 leading-5，视觉中线才和 18px 圆徽标重合。
@@ -42,13 +46,13 @@ function AgentChips({
             </span>
             <span
               className="text-[12px] leading-5"
-              style={{ color: unavailable ? 'rgb(var(--zh-warning-700))' : 'rgb(var(--zh-ink-2))' }}
+              style={{ color: warning ? 'rgb(var(--zh-warning-700))' : 'rgb(var(--zh-ink-2))' }}
             >
               {a.name}
             </span>
-            {unavailable && (
+            {warning !== '' && (
               <span className="text-[12px]" style={{ color: 'rgb(var(--zh-warning-700))' }}>
-                未装
+                {warning}
               </span>
             )}
           </span>

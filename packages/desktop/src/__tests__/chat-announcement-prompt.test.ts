@@ -92,6 +92,52 @@ describe('群公告进提示词', () => {
   });
 });
 
+/**
+ * 公告正文必须有边界（线上实测问题，2026-11-29）。
+ *
+ * ## 踩到的形态
+ *
+ * 公告正文只有「你好」两个字。用户问「群公告写的啥」，Claude 回答
+ * 「开头一个『你好』，然后写着这是多模型群聊……别写『综上所述』、200 字以内」
+ * —— 它把紧随公告之后的人格提示词与执行授权全算进了公告。
+ *
+ * 公告「送到了」但答案还是错的，用户视角依然等于功能坏了。所以正文必须被
+ * 成对标记圈起来，且显式声明「标记之外不属于公告」。
+ */
+describe('公告正文的边界', () => {
+  it('正文被成对标记圈住，第一个结束标记出现在正文之后', () => {
+    const prompt = buildChatPrompt(optsOf(ANNOUNCEMENT));
+    const open = prompt.indexOf('<<<群公告开始>>>');
+    const close = prompt.indexOf('<<<群公告结束>>>');
+    expect(open).toBeGreaterThan(-1);
+    expect(close).toBeGreaterThan(open);
+    // 正文整个落在两个标记之间，不多不少
+    const inner = prompt.slice(open + '<<<群公告开始>>>'.length, close).trim();
+    expect(inner).toBe(ANNOUNCEMENT);
+  });
+
+  it('显式声明「标记之外不属于公告」，并给出「问公告写什么」的最短答法', () => {
+    const prompt = buildChatPrompt(optsOf(ANNOUNCEMENT));
+    expect(prompt).toContain('不属于群公告');
+    // 用户验证修没修好的第一个动作就是问「公告写的啥」，场景要写进提示词
+    expect(prompt).toContain('群公告写了什么');
+  });
+
+  it('人格提示词与授权段在结束标记之外（不会被读成公告的一部分）', () => {
+    const prompt = buildChatPrompt({ ...optsOf('你好'), permission: 'code' });
+    const close = prompt.indexOf('<<<群公告结束>>>');
+    expect(prompt.indexOf('你是Claude')).toBeGreaterThan(close);
+    // 执行授权同理：它在更后面
+    expect(prompt.indexOf('【执行授权')).toBeGreaterThan(close);
+  });
+
+  it('公告正文里自带的多行原样保留（标记不会把换行吃掉）', () => {
+    const multi = '第一条：只看性能\n第二条：结论进文档';
+    const prompt = buildChatPrompt(optsOf(multi));
+    expect(prompt).toContain(multi);
+  });
+});
+
 describe('公告与其它提示词段落的配合', () => {
   it('附件段落与公告同时存在时两段都在', () => {
     const prompt = buildChatPrompt({

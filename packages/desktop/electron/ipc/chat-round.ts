@@ -523,6 +523,10 @@ function makePromptBuilder(
       autoTurn: opts.autoTurn,
       closing: opts.closing,
       taskNextStep: opts.taskNextStep,
+      // 群公告**必须逐轮带上**：它是常驻约定，不是一次性的开场背景。
+      // 早期版本完全没往下传，于是界面上横幅明明白白、六个 Agent 却一致
+      // 回答「群公告我这边没看到」（2026-11-29 用户实测）。
+      announcement: opts.announcement,
     });
     if (!opts.mcp) return base;
     const configPath = mcpConfigPathFor(opts.mcp.prepared, agent.provider);

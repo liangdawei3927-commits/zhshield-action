@@ -34,6 +34,7 @@ import {
   createChatSession,
   deleteChatAgent,
   deleteChatSession,
+  getChatGroup,
   getChatSession,
   getChatSessionRound,
   listChatMessages,
@@ -274,6 +275,24 @@ interface SendContext {
   mcp: { prepared: PreparedMcp; tier: McpTier };
 }
 
+/**
+ * 本群当前的群公告（没有群 / 没写公告时为空串）。
+ *
+ * **每一轮都从库里现读**，不在建会话时快照：公告是团队约定，群主改完之后
+ * 现存话题也必须立刻按新约定办事。这一点与会话成员不同 —— 成员是「建它那一刻
+ * 的快照」（各家 CLI 的续聊钥匙绑在人身上），而公告只是一段文字约束。
+ *
+ * 早期根本没有这条读取：公告只被渲染成界面横幅，主进程开轮时手里没有它，
+ * 于是六个 Agent 一致回答「群公告我这边没看到，贴一下原文」（2026-11-29 实测）。
+ */
+function groupAnnouncementOf(
+  db: SendContext['db'],
+  groupId: string | null | undefined,
+): string {
+  if (!groupId) return '';
+  return getChatGroup(db, groupId)?.announcement ?? '';
+}
+
 async function handleSend(
   ctx: SendContext,
 ): Promise<{ ok: true; userMessage: ChatMessage } | { ok: false; error: string }> {
@@ -324,6 +343,9 @@ async function handleSend(
     history: history.filter((m) => m.id !== userMessage.id),
     userInput: text,
     attachments,
+    // 群公告：开轮时现读，之后每一轮（含自动续跑与收束轮）都由 RoundOpts 带下去。
+    // 不在建会话时快照 —— 群主改了公告，现存话题也必须立刻按新约定办事。
+    announcement: groupAnnouncementOf(db, session?.group_id),
     signal: controller.signal,
     mode,
     permission,

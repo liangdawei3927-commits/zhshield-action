@@ -257,13 +257,23 @@ export function pickSpeakersForMode(
  * 又会让模型以为被重复提问而敷衍。
  */
 /**
- * 一轮「形态」的公共字段：模式、轮次、自动续轮、收束、执行档下一步。
+ * 一轮讨论的公共上下文：模式、轮次、自动续轮、收束、执行档下一步，以及群公告。
  *
  * 提示词构造（`BuildPromptOpts`）与主进程开轮参数（`RoundOpts`）都需要这一组。
  * 曾经两边各抄一份带注释的字段，结果既触发 duplicated-code 门禁，又容易
  * 改一边漏一边 —— 收敛到这里，改定义就是改所有调用方。
  */
 export interface TurnShape {
+  /**
+   * 群公告（群主为本群写的固定约定，整段会话不变）。
+   *
+   * 它不是「本轮形态」，但它和形态一样必须同时到达两处：主进程开轮时携带
+   * （`RoundOpts`）、提示词构造时消费（`BuildPromptOpts`）。放在这里是为了让
+   * 这条通路只有一份定义 —— **它曾经只存在于渲染层的横幅里，主进程从头到尾
+   * 没往下传过**，于是界面上横幅明明白白，六个 Agent 却一致回答「群公告我这边
+   * 没看到，贴一下原文」（2026-11-29 用户实测，见 `chat-announcement.test.ts`）。
+   */
+  announcement?: string;
   /**
    * 会话模式（交流 / 辩论 / 反驳 / 执行）。给出的情况下**调度与提示词都由它推导**，
    * `serial` 不再生效；缺省时保持旧的二档开关行为（旧调用方逐字不变）。
@@ -306,6 +316,36 @@ export interface BuildPromptOpts extends TurnShape {
   peers?: readonly string[];
   /** 权限档位；缺省按 discuss 处理，保证旧调用方行为不变 */
   permission?: ChatPermission;
+}
+
+/**
+ * 群公告段落：群主为本群定的固定约定。
+ *
+ * ## 为什么每轮都要带（而不是只在首次发言时给）
+ *
+ * 公告是**常驻约束**，不是一次性背景：群主中途改公告（「本周只看性能」）后，
+ * 已经聊过好几轮的参与者若只在首次发言时见过旧公告，它会继续按旧约定办事，
+ * 而界面上横幅早已换成了新的 —— 这正是「公告看不见」最难察觉的一种形态。
+ * 公告最多 500 字（`ANNOUNCEMENT_MAX`），每轮重发一次的 token 代价可以忽略。
+ *
+ * ## 为什么必须写清「这是谁说的」
+ *
+ * 不说清来源，模型会把它当成某条历史发言（甚至当成别的模型的立场）去回应，
+ * 表现是讨论里突然冒出一句「我同意公告」这种没人看得懂的话。
+ *
+ * ## 空串返回空串
+ *
+ * 没写公告的群占绝大多数。此时后续拼接必须**逐字不变**，否则全部既有提示词
+ * 用例与线上行为都会漂移（与 `buildAttachmentPromptBlock` 同一条纪律）。
+ */
+function announcementPromptBlock(text: string | undefined): string {
+  const body = (text ?? '').trim();
+  if (body === '') return '';
+  return (
+    `【群公告】以下是群主（人类）为本群定的固定约定，本轮及之后每一轮都适用，` +
+    `与用户本人的发言同等有效；它不是某位参与者的观点，不必反驳，直接遵守：\n` +
+    `${body}\n\n`
+  );
 }
 
 /**
@@ -362,6 +402,9 @@ export function buildChatPrompt(opts: BuildPromptOpts): string {
         : chatModePromptBlock(opts.mode, opts.round ?? 1);
   // 空串时后续拼接逐字不变；非空时与人格段之间留一个空行
   const modeHead = modeBlock === '' ? '' : `${modeBlock}\n\n`;
+  // 群公告排在模式段之后、人格段之前：先定「这轮干什么、群里有什么约定」，
+  // 再让它以自己的人格参与。空公告时为空串，后续拼接逐字不变。
+  const announceHead = announcementPromptBlock(opts.announcement);
   // 自动续轮必须同时有模式：没有模式的旧调用方不会走到这条路径
   const autoMode = opts.autoTurn === true ? opts.mode : undefined;
   // 附件段落为空串时后续拼接**逐字不变**（旧行为不受影响）
@@ -380,7 +423,7 @@ export function buildChatPrompt(opts: BuildPromptOpts): string {
   const peerHint = peers && peers.length > 0 ? `（群里还有：${peers.join('、')}）\n\n` : '';
 
   if (!firstTime) {
-    const parts = [modeHead, roleBlock];
+    const parts = [modeHead, announceHead, roleBlock];
     if (incoming) parts.push(`本轮其他人的发言：\n\n${incoming}\n\n`);
     parts.push(incomingLine(opts, autoMode, peerHint, incoming));
     if (attachBlock) parts.push(`\n\n${attachBlock}\n\n`);
@@ -394,7 +437,7 @@ export function buildChatPrompt(opts: BuildPromptOpts): string {
     .map(messageLine)
     .join('\n\n');
 
-  const parts = [modeHead, roleBlock];
+  const parts = [modeHead, announceHead, roleBlock];
   if (prior) parts.push(`群聊此前的记录：\n\n${prior}\n\n`);
   if (incoming) parts.push(`本轮其他人的发言：\n\n${incoming}\n\n`);
   parts.push(openingAsk(opts, peerHint, autoMode));

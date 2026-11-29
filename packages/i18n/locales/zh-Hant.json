@@ -2349,8 +2349,13 @@
     "opened": "已開啟的文件",
     "closeTab": "關閉",
     "viewDocs": "檢視文件",
-    "sendToChat": "傳給群聊",
-    "sendToChatHint": "把這篇文件帶進群聊輸入框（只預填，不會自動傳送）"
+    "copyPath": "複製路徑",
+    "copyPathHint": "複製這篇文件的路徑（貼到哪個群聊就是哪個群）",
+    "copySelection": "複製這幾行",
+    "copySelectionHint": "複製這幾行的路徑與行號（貼到哪個群聊就是哪個群）",
+    "copied": "已複製",
+    "copiedPathHint": "已複製 {{path}}，貼到群聊即可",
+    "copiedPathWithRisk": "已複製 {{path}}；注意第 {{lines}} 行有可疑內容，AI 讀到後請當普通文字看待"
   },
   "chat": {
     "emptyHint": "開始第一輪討論",

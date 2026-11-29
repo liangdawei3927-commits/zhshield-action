@@ -10,8 +10,9 @@
  * —— 主进程的 `will-navigate` 本就拦截外部跳转，这里给出可理解的降级。
  */
 import type { ReactNode } from 'react';
-import type { BlockNode, ListItem, TableCell } from './md-blocks';
+import type { BlockNode, ListItem, SourceLines, TableCell } from './md-blocks';
 import type { InlineNode } from './md-inline';
+import { LINE_END_ATTR, LINE_START_ATTR } from './selection-to-range';
 
 /** 外链点击：交给主进程打开默认浏览器（失败静默，不阻断阅读） */
 function openExternal(href: string): void {
@@ -103,9 +104,20 @@ function renderCell(cell: TableCell, key: string): ReactNode {
   );
 }
 
+/**
+ * 行号属性：挂在块元素上，供「选中发送行」反查（见 `selection-to-range.ts`）。
+ *
+ * 没有行号的块（手工构造）就不挂属性，于是它内部的选区向上找不到标记 ——
+ * 那正好是我们要的：宁可没有入口，也不猜一个行号发给 Agent。
+ */
+function lineAttrs(source: SourceLines | undefined): Record<string, string | number> {
+  if (!source) return {};
+  return { [LINE_START_ATTR]: source.start, [LINE_END_ATTR]: source.end };
+}
+
 function renderListItem(item: ListItem, key: string): ReactNode {
   return (
-    <li key={key} className="mb-1 leading-relaxed">
+    <li key={key} className="mb-1 leading-relaxed" {...lineAttrs(item.source)}>
       {item.checked !== null && (
         <input
           type="checkbox"
@@ -125,7 +137,7 @@ function renderListItem(item: ListItem, key: string): ReactNode {
 /** 表格渲染（从 renderBlock 拆出：合并写会让它超过 80 行阈值） */
 function renderTable(block: Extract<BlockNode, { type: 'table' }>, key: string): ReactNode {
   return (
-    <div key={key} className="my-3 overflow-x-auto">
+    <div key={key} className="my-3 overflow-x-auto" {...lineAttrs(block.source)}>
       <table className="w-full border-collapse text-[13px]">
         <thead>
           <tr style={{ background: 'rgb(var(--zh-bg-secondary))' }}>
@@ -160,6 +172,7 @@ function renderList(block: Extract<BlockNode, { type: 'list' }>, key: string): R
       key={key}
       className={`my-2.5 pl-5 ${block.ordered ? 'list-decimal' : 'list-disc'}`}
       start={block.ordered ? block.start : undefined}
+      {...lineAttrs(block.source)}
     >
       {block.items.map((item, idx) => renderListItem(item, `${key}-${idx}`))}
     </Tag>
@@ -171,20 +184,21 @@ function renderBlock(block: BlockNode, key: string): ReactNode {
     case 'heading': {
       const Tag = `h${block.level}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
       return (
-        <Tag key={key} className={HEADING_CLASS[block.level] ?? ''}>
+        <Tag key={key} className={HEADING_CLASS[block.level] ?? ''} {...lineAttrs(block.source)}>
           {renderInline(block.nodes, key)}
         </Tag>
       );
     }
     case 'paragraph':
       return (
-        <p key={key} className="my-2.5 leading-relaxed">
+        <p key={key} className="my-2.5 leading-relaxed" {...lineAttrs(block.source)}>
           {renderInline(block.nodes, key)}
         </p>
       );
     case 'code':
       return (
-        <div key={key} className="my-3">
+        // 行号挂在最外层容器上：代码块的语言标签与 <pre> 都属于同一段原文
+        <div key={key} className="my-3" {...lineAttrs(block.source)}>
           {block.lang && (
             <div className="text-[12px] uppercase tracking-wider text-zh-muted mb-1">
               {block.lang}
@@ -204,6 +218,7 @@ function renderBlock(block: BlockNode, key: string): ReactNode {
           key={key}
           className="my-3 pl-3 border-l-2 text-zh-ink opacity-90"
           style={{ borderColor: 'rgb(var(--zh-brand))' }}
+          {...lineAttrs(block.source)}
         >
           {renderBlockList(block.children, key)}
         </blockquote>
@@ -213,7 +228,7 @@ function renderBlock(block: BlockNode, key: string): ReactNode {
     case 'table':
       return renderTable(block, key);
     case 'hr':
-      return <hr key={key} className="my-5 border-0 border-t border-zh-line" />;
+      return <hr key={key} className="my-5 border-0 border-t border-zh-line" {...lineAttrs(block.source)} />;
     default:
       return null;
   }

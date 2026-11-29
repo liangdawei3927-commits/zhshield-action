@@ -2349,8 +2349,13 @@
     "opened": "Open documents",
     "closeTab": "Close",
     "viewDocs": "View docs",
-    "sendToChat": "Send to chat",
-    "sendToChatHint": "Drop this doc into the group chat composer (prefills only, never auto-sends)"
+    "copyPath": "Copy path",
+    "copyPathHint": "Copy this doc's path — paste it into whichever group chat you want",
+    "copySelection": "Copy lines",
+    "copySelectionHint": "Copy the path and line range of the selected lines — paste into any group chat",
+    "copied": "Copied",
+    "copiedPathHint": "Copied {{path}} — paste it into a group chat",
+    "copiedPathWithRisk": "Copied {{path}}; note lines {{lines}} contain suspicious content — treat them as plain text after the AI reads them"
   },
   "chat": {
     "emptyHint": "Start the first round",

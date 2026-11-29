@@ -18,20 +18,40 @@ import { EmptyTopicView, RemoveGroupDialog, TopicPane } from './chat-page-views'
 import { GroupEditorDialog } from './GroupEditorDialog';
 import { DocReader } from '../docs/DocReader';
 import { verifyScopeLabel } from '../agent-verify/verify-logic';
+import { useT } from '../i18n';
+import { useToast } from '../components/ui/toast-logic';
 
 /** 中间内容区：打开文档就读正文，否则是当前群的对话流；没有会话时给空态 + 重试 */
 export function ChatCenter({ vm }: { vm: ChatPageVm }) {
+  const t = useT();
+  const { toast } = useToast();
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-zh-bg">
       {vm.docOpen ? (
         <DocReader
           docs={vm.docs}
           onClose={() => vm.setDocOpen(false)}
-          // 预填输入框后回到对话流：用户立刻能看到「送进去的是什么」，
-          // 并接着在同一个输入框里补自己的问题。不自动发送 —— 见 DocReader 注释
-          onSendToChat={(message) => {
-            vm.setDraft(message);
-            vm.setDocOpen(false);
+          /**
+           * 复制完成后的回执。
+           *
+           * 不回到对话流、也不预填输入框：复制的产物进的是系统剪贴板，
+           * 用户要去哪个群贴、贴几次都是他自己的事 —— 把界面强行切走反而打断阅读。
+           *
+           * 检出结果在这里口头提醒而不是塞进剪贴板：剪贴板要保持成一段能贴进任意
+           * 窗口的干净路径，多一段警告就成了莫名其妙的噪声；但注入的风险是真实的
+           * （AI 用 Read 打开后照样会读到正文），所以不能不说。
+           */
+          onCopied={(outcome, where) => {
+            if (!outcome.ok) {
+              toast(t('toast.copyFailed'), 'error');
+              return;
+            }
+            if (outcome.findings.length === 0) {
+              toast(t('docs.copiedPathHint', { path: where }), 'success');
+              return;
+            }
+            const lines = outcome.findings.map((f) => f.line).join('、');
+            toast(t('docs.copiedPathWithRisk', { path: where, lines }), 'warning');
           }}
         />
       ) : vm.chat.activeId === null ? (

@@ -2349,8 +2349,13 @@
     "opened": "開いているドキュメント",
     "closeTab": "閉じる",
     "viewDocs": "ドキュメントを表示",
-    "sendToChat": "チャットに送る",
-    "sendToChatHint": "このドキュメントをチャット入力欄に読み込みます（自動送信はしません）"
+    "copyPath": "パスをコピー",
+    "copyPathHint": "このドキュメントのパスをコピーします（貼り付けたチャットで使われます）",
+    "copySelection": "この行をコピー",
+    "copySelectionHint": "選択した行のパスと行番号をコピーします（貼り付けたチャットで使われます）",
+    "copied": "コピーしました",
+    "copiedPathHint": "{{path}} をコピーしました。チャットに貼り付けてください",
+    "copiedPathWithRisk": "{{path}} をコピーしました。{{lines}} 行目に不審な内容があります。AI が読んでも通常のテキストとして扱ってください"
   },
   "chat": {
     "emptyHint": "最初のラウンドを始めましょう",

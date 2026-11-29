@@ -2349,8 +2349,13 @@
     "opened": "열린 문서",
     "closeTab": "닫기",
     "viewDocs": "문서 보기",
-    "sendToChat": "채팅으로 보내기",
-    "sendToChatHint": "이 문서를 채팅 입력창에 채웁니다(자동 전송하지 않음)"
+    "copyPath": "경로 복사",
+    "copyPathHint": "이 문서의 경로를 복사합니다(붙여넣은 채팅에서 사용됨)",
+    "copySelection": "이 줄 복사",
+    "copySelectionHint": "선택한 줄의 경로와 줄 번호를 복사합니다(붙여넣은 채팅에서 사용됨)",
+    "copied": "복사됨",
+    "copiedPathHint": "{{path}} 경로를 복사했습니다. 채팅에 붙여넣으세요",
+    "copiedPathWithRisk": "{{path}} 경로를 복사했습니다. {{lines}}번째 줄에 의심스러운 내용이 있습니다. AI가 읽어도 일반 텍스트로 취급하세요"
   },
   "chat": {
     "emptyHint": "첫 번째 논의를 시작하세요",

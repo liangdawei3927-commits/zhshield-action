@@ -77,7 +77,12 @@ import { registerChatAttachmentIpc } from './chat-attachments';
 import { probeAllCached } from '../agent-channels/registry';
 import { discoverLocalModelsCached } from '../model-local-discovery';
 import { runAutoDiscussion } from './chat-autorounds';
-import { handoffChainOf, registerHandoffIpc, resetHandoffChain } from './chat-handoff-ipc';
+import {
+  handoffChainOf,
+  invalidateChainOnStop,
+  registerHandoffIpc,
+  resetHandoffChain,
+} from './chat-handoff-ipc';
 import { prepareMcpConfigs, type PreparedMcp } from '../mcp-prepare';
 import { resolveMcpServerPath } from '../agent-channels/mcp-injection';
 import { normalizeMcpTier, type McpTier } from '../mcp-tier';
@@ -554,8 +559,9 @@ function registerSendIpc(): void {
     if (!prepared.ok) return { ok: false, error: prepared.error };
     const { text, permission, attachments, startingRound } = prepared;
 
-    // 校验全部通过后才占槽位：拒绝若发生在登记之后，槽位会漏掉
-    const controller = running.start(win.id);
+    // 校验全部通过后才占槽位：拒绝若发生在登记之后，槽位会漏掉。
+    // 顺手登记会话 id：中止时要按它作废交接链（需求稿六）
+    const controller = running.start(win.id, payload.sessionId);
     if (!controller) return { ok: false, error: '上一轮还在进行，请稍候或先停止' };
 
     const mcp = await prepareRoundMcp(permission);
@@ -580,7 +586,11 @@ function registerSendIpc(): void {
     }
   });
 
-  registerStopHandler('chat:stop', running, '当前没有进行中的讨论');
+  // 中止成功才作废交接链（需求稿六）：没有任务在跑时点停止不该顺手清链
+  registerStopHandler('chat:stop', running, '当前没有进行中的讨论', (sessionId) => {
+    const db = getDb();
+    if (db) invalidateChainOnStop(db, sessionId);
+  });
   // 收束：不打断当前轮，跑完补一轮只出三项结论（与「停止」是两条路）
   registerConcludeHandler('chat:conclude', running, '当前没有进行中的讨论');
 }

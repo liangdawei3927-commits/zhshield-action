@@ -56,6 +56,20 @@ type Db = NonNullable<Parameters<typeof listChatMessages>[0]>;
  * 也让「Codex → Claude」这条链能在会话里被看到与审计。
  */
 
+/**
+ * 用户中止：这一场的交接链作废（需求稿六第 128 行）。
+ *
+ * 需求稿六：用户中止时「交接链作废」。中止之后用户若再发话，那是一次**新**
+ * 的尝试，不该被上一场残留的深度 / 次数上限卡住 —— 否则「A→B 被中止，
+ * 重来一次」会直接被判「交接深度已到上限」，而这一次什么都还没发生。
+ *
+ * 只清**真的在跑的那个会话**：会话 id 由停表在 stop 之前取好传进来，
+ * 拿不到时根本不调用 —— 宁可不清也不能清错，清错会抹掉另一个话题的防环记录。
+ */
+export function invalidateChainOnStop(db: Db, sessionId: string): void {
+  clearChatHandoffLinks(db, sessionId);
+}
+
 /** 用户亲自发新消息 = 新任务：上一场的交接链到此为止 */
 export function resetHandoffChain(db: Db, sessionId: string): void {
   clearChatHandoffLinks(db, sessionId);
@@ -191,7 +205,7 @@ async function handleConfirmHandoff(
   const capError = roundBudgetRejection(startingRound - 1, mode);
   if (capError) return { ok: false, error: capError };
 
-  const controller = deps.running.start(win.id);
+  const controller = deps.running.start(win.id, payload.sessionId);
   if (!controller) return { ok: false, error: '上一轮还在进行，请稍候或先停止' };
 
   const permission = normalizeChatPermission(payload.permission);

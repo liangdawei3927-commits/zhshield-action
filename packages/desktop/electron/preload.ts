@@ -7,6 +7,7 @@ import type { SentinelEventQuery, DomainReportSource } from '../src/types/electr
 // 各写一遍是本仓库踩过的 duplicated-code 坑（见 chat-contract.ts 头注释）
 import type {
   GroupMember,
+  ConfirmHandoffPayload,
   RemoveAgentPayload,
   SendPayload,
   UpsertAgentPayload,
@@ -316,6 +317,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     upsertAgent: (payload: UpsertAgentPayload) => ipcRenderer.invoke('chat:upsertAgent', payload),
     removeAgent: (payload: RemoveAgentPayload) => ipcRenderer.invoke('chat:removeAgent', payload),
     send: (payload: SendPayload) => ipcRenderer.invoke('chat:send', payload),
+    confirmHandoff: (payload: ConfirmHandoffPayload) =>
+      ipcRenderer.invoke('chat:confirmHandoff', payload),
     stop: () => ipcRenderer.invoke('chat:stop'),
     conclude: () => ipcRenderer.invoke('chat:conclude'),
     // 撤回自己的一条发言（用户气泡下方的「返回」按钮）

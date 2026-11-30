@@ -106,4 +106,22 @@ export type ChatEvent =
       /** 整轮不可撤销的原因（不是 git 仓库 / 脏文件过多 / 备份写失败） */
       unavailableReason?: string;
     }
+  | {
+      /**
+       * 合法交接：本轮已停下，等用户确认是否唤醒目标。
+       *
+       * 与 `error` 分开：交接不是故障，是分工的正常节点；
+       * 用错误条显示会让用户以为出了问题，从而错过确认按钮。
+       */
+      type: 'handoff-proposed';
+      proposal: {
+        fromKey: string;
+        fromName: string;
+        targetKey: string;
+        targetName: string;
+        reason: string;
+        next: string;
+        requiresConfirm: boolean;
+      };
+    }
   | { type: 'error'; message: string };

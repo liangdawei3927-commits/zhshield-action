@@ -13,6 +13,7 @@ import type {
   ToolProgressItem,
   WriteLedgerState,
 } from './chat-contract';
+import type { HandoffProposal } from './chat-handoff';
 import type { StreamingMap } from './chat-logic';
 import { CHAT_MAX_ROUNDS } from './chat-session-mode';
 
@@ -34,6 +35,8 @@ export interface EventSink {
   setToolProgress: (fn: (prev: ProgressMap) => ProgressMap) => void;
   /** 待办清单快照（全量覆盖） */
   setTodos: (fn: (prev: TodoMap) => TodoMap) => void;
+  /** 待确认的交接提案；null 表示没有 */
+  setHandoff: (v: HandoffProposal | null) => void;
 }
 
 /** 每名执行者的待办清单；键是 agentKey */
@@ -93,6 +96,10 @@ export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
       return;
     case 'write-ledger':
       handleWriteLedger(e, sink);
+      return;
+    case 'handoff-proposed':
+      // 只落提案，不自动开轮：确认动作在用户点按钮之后（见 chat:confirmHandoff）
+      sink.setHandoff(e.proposal ?? null);
       return;
     case 'error':
       handleError(e, sink);

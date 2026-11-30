@@ -1,0 +1,188 @@
+/**
+ * 交接确认的 IPC（从 `chat.ts` 拆出：它把那个文件推过 400 行门禁）。
+ *
+ * ## 权威来源是库里的最后一条发言
+ *
+ * 提案只是当时的一条事件；用户点确认时历史可能已经变了（撤回、新发言）。
+ * 这里重新读库、重新解析、重新校验，保证「确认的就是屏幕上看到的那一条」，
+ * 也避免渲染层伪造目标。
+ *
+ * ## 交接链为什么是内存态
+ *
+ * 深度 / 次数 / 防环由主进程校验，链本身按 sessionId 记在内存里。
+ * 应用重启后清零：那只可能让用户多确认一次交接，不会把写权限放给
+ * 没人确认的目标 —— 目标是执行者时，界面本来就要人点头。
+ */
+import { ipcMain, BrowserWindow } from 'electron';
+import {
+  getChatSession,
+  getChatSessionRound,
+  listChatMessages,
+  setChatSessionRound,
+} from '@zh/db';
+import { ensureAgents, toChatMessage } from './chat-agents';
+import { runRound } from './chat-round';
+import { detectHandoffFromSummary } from './chat-autorounds';
+import {
+  extendChain,
+  parseHandoff,
+  validateHandoff,
+  type Handoff,
+  type HandoffLink,
+} from '../../src/agent-chat/chat-handoff';
+import { normalizeChatPermission, type ChatAgent, type ChatMessage } from '../../src/agent-chat/chat-core';
+import { normalizeSessionMode, roundBudgetRejection } from '../../src/agent-chat/chat-session-mode';
+import type { ConfirmHandoffPayload } from '../../src/agent-chat/chat-contract';
+import type { ChatEvent } from './chat-events-type';
+import type { PreparedMcp } from '../mcp-prepare';
+import type { McpTier } from '../mcp-tier';
+import type { RunningRegistry } from './running-registry';
+import { requireDbReady } from '../ipc-context';
+type Db = NonNullable<Parameters<typeof listChatMessages>[0]>;
+
+/** 本场讨论已发生的交接边（sessionId → 边） */
+const chains = new Map<string, HandoffLink[]>();
+
+/** 用户亲自发新消息 = 新任务：上一场的交接链到此为止 */
+export function resetHandoffChain(sessionId: string): void {
+  chains.delete(sessionId);
+}
+
+/** 当前场的交接链（只读视图；调用方不能原地改） */
+export function handoffChainOf(sessionId: string): readonly HandoffLink[] {
+  return chains.get(sessionId) ?? [];
+}
+
+/** 交接确认所需的注入依赖（都来自 `chat.ts`，避免两处各建一份） */
+export interface HandoffIpcDeps {
+  running: RunningRegistry;
+  emit: (win: BrowserWindow, e: ChatEvent) => void;
+  /** 落盘 MCP 配置；失败时内部降级，不抛错 */
+  prepareMcp: (permission: ReturnType<typeof normalizeChatPermission>) => Promise<{
+    prepared: PreparedMcp;
+    tier: McpTier;
+  }>;
+  /** 群公告（每轮现读；没有群 / 没写公告时为空串） */
+  announcementOf: (db: Db, groupId: string | null | undefined) => string;
+}
+
+interface ResolvedHandoff {
+  from: ChatAgent;
+  handoff: Handoff;
+  chain: readonly HandoffLink[];
+  /** 本次读到的完整历史：确认轮直接复用它，不再查第二遍 */
+  messages: ChatMessage[];
+}
+
+/**
+ * 从库里解析并校验交接。
+ *
+ * 失败返回 `{ error }`，成功返回解析出的三方信息与历史快照。
+ * 拆成独立函数是为了让主流程的复杂度留在「开轮」这一件事上。
+ */
+function resolveHandoff(
+  db: Db,
+  sessionId: string,
+  agents: readonly ChatAgent[],
+  targetKey: string,
+): ResolvedHandoff | { error: string } {
+  const messages = listChatMessages(db, sessionId).map(toChatMessage);
+  let last: ChatMessage | undefined;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (!m.failed && m.agentKey && m.content.trim() !== '') {
+      last = m;
+      break;
+    }
+  }
+  if (!last) return { error: '还没有可交接的发言' };
+  const handoff = parseHandoff(last.content);
+  if (!handoff) return { error: '最近一条发言没有交接标记' };
+  const from = agents.find((a) => a.key === last.agentKey);
+  if (!from) return { error: '发起交接的参与者不在群里' };
+
+  const chain = handoffChainOf(sessionId);
+  const decision = validateHandoff({ handoff, from, agents, chain });
+  if (!decision.ok) return { error: decision.reason };
+  if (decision.target.key !== targetKey) {
+    return { error: '交接目标与当前提案不一致，请刷新后重试' };
+  }
+  return { from, handoff, chain, messages };
+}
+
+/**
+ * 确认交接的业务主体：校验通过后只唤醒目标，开一轮并计入总轮次。
+ *
+ * 目标权限按角色推导（审查者 / 顾问一律只读），与普通轮次同一口径。
+ */
+async function handleConfirmHandoff(
+  db: Db,
+  win: BrowserWindow,
+  payload: ConfirmHandoffPayload,
+  deps: HandoffIpcDeps,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const session = getChatSession(db, payload.sessionId);
+  if (!session) return { ok: false, error: '会话不存在' };
+  const agents = await ensureAgents(db, payload.sessionId, session.group_id);
+  const target = agents.find((a) => a.key === payload.targetKey);
+  if (!target) return { ok: false, error: '交接目标不在群里' };
+
+  const resolved = resolveHandoff(db, payload.sessionId, agents, target.key);
+  if ('error' in resolved) return { ok: false, error: resolved.error };
+  const { from, handoff, chain, messages } = resolved;
+
+  const startingRound = getChatSessionRound(db, payload.sessionId) + 1;
+  const mode = normalizeSessionMode(payload.mode);
+  const capError = roundBudgetRejection(startingRound - 1, mode);
+  if (capError) return { ok: false, error: capError };
+
+  const controller = deps.running.start(win.id);
+  if (!controller) return { ok: false, error: '上一轮还在进行，请稍候或先停止' };
+
+  const permission = normalizeChatPermission(payload.permission);
+  // 先记账再开跑：即使这一轮抛错，「这次交接已经发生过」也不该被抹掉
+  chains.set(payload.sessionId, extendChain(chain, from.key, target.key));
+  const mcp = await deps.prepareMcp(permission);
+
+  try {
+    const summary = await runRound({
+      win,
+      db,
+      sessionId: payload.sessionId,
+      projectPath: payload.projectPath ?? null,
+      speakers: [target],
+      history: messages,
+      userInput: '',
+      signal: controller.signal,
+      permission,
+      mode,
+      round: startingRound,
+      handoff: { fromName: from.name, reason: handoff.reason, next: handoff.next },
+      announcement: deps.announcementOf(db, session.group_id),
+      mcp,
+      emit: deps.emit,
+    });
+    if (!controller.signal.aborted) {
+      setChatSessionRound(db, payload.sessionId, startingRound);
+      // 这一轮若又提出交接，同样停下来等下一次确认
+      const next = detectHandoffFromSummary(
+        summary,
+        [target],
+        handoffChainOf(payload.sessionId),
+      );
+      if (next?.ok) deps.emit(win, { type: 'handoff-proposed', proposal: next.proposal });
+    }
+    return { ok: true };
+  } finally {
+    deps.running.done(win.id);
+  }
+}
+
+export function registerHandoffIpc(deps: HandoffIpcDeps): void {
+  ipcMain.handle('chat:confirmHandoff', async (event, payload: ConfirmHandoffPayload) => {
+    const db = await requireDbReady();
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!db || !win) return { ok: false, error: '数据库或窗口不可用' };
+    return handleConfirmHandoff(db, win, payload, deps);
+  });
+}

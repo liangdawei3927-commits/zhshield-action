@@ -177,6 +177,7 @@ function useChatEffects(store: ChatStore, loadSessions: () => Promise<void>): vo
     setRoundInfo,
     setToolProgress,
     setTodos,
+    setHandoff,
   } = store;
 
   useEffect(() => {
@@ -199,6 +200,7 @@ function useChatEffects(store: ChatStore, loadSessions: () => Promise<void>): vo
     setRoundInfo,
     setToolProgress,
     setTodos,
+    setHandoff,
     loadSessions,
   });
 }
@@ -223,6 +225,8 @@ function pickChatView(store: ChatStore) {
     error: store.error,
     writeLedger: store.writeLedger,
     roundInfo: store.roundInfo,
+    handoff: store.handoff,
+    setHandoff: store.setHandoff,
     toolProgress: store.toolProgress,
     todos: store.todos,
     totalCost: store.totalCost,
@@ -237,6 +241,48 @@ function pickChatView(store: ChatStore) {
   };
 }
 
+/**
+ * 所有动作的装配（从 useChat 拆出：它把那个 hook 推过 80 行门禁）。
+ *
+ * 状态与动作分开装配，`useChat` 只剩「把两份拼起来」这一件事。
+ */
+function useChatActionBindings(store: ChatStore, projectPath: string) {
+  const {
+    activeIdRef,
+    agentsRef,
+    mode,
+    permission,
+    setMessages,
+    setAgents,
+    setRunning,
+    setThinking,
+    setStreaming,
+    setError,
+    setWriteLedger,
+    setToolProgress,
+    setTodos,
+    setHandoff,
+  } = store;
+
+  return useChatActions({
+    projectPath,
+    mode,
+    permission,
+    activeIdRef,
+    agentsRef,
+    setMessages,
+    setAgents,
+    setRunning,
+    setThinking,
+    setStreaming,
+    setError,
+    setWriteLedger,
+    setToolProgress,
+    setTodos,
+    setHandoff,
+  });
+}
+
 export function useChat(projectPath: string) {
   const store = useChatStore();
   const {
@@ -246,17 +292,6 @@ export function useChat(projectPath: string) {
     activeIdRef,
     resetSession,
     loadSessionData,
-    agentsRef,
-    setMessages,
-    setAgents,
-    setRunning,
-    setThinking,
-    setStreaming,
-    setWriteLedger,
-    setToolProgress,
-    setTodos,
-    mode,
-    permission,
   } = store;
 
   const { loadSessions, openSession } = useSessionLoad({
@@ -279,23 +314,7 @@ export function useChat(projectPath: string) {
 
   useChatEffects(store, loadSessions);
 
-  const { send, stop, conclude, saveAgent, removeAgent, undoRound, retractMessage } =
-    useChatActions({
-    projectPath,
-    mode,
-    permission,
-    activeIdRef,
-    agentsRef,
-    setMessages,
-    setAgents,
-    setRunning,
-    setThinking,
-    setStreaming,
-    setError,
-    setWriteLedger,
-    setToolProgress,
-    setTodos,
-  });
+  const actions = useChatActionBindings(store, projectPath);
 
   return {
     ...pickChatView(store),
@@ -304,13 +323,7 @@ export function useChat(projectPath: string) {
     createSession,
     removeSession,
     clearSession,
-    send,
-    stop,
-    conclude,
-    saveAgent,
-    removeAgent,
-    undoRound,
-    retractMessage,
+    ...actions,
   };
 }
 

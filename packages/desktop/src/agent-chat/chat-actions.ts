@@ -52,6 +52,8 @@ interface ChatActionsOpts {
   setToolProgress: (v: Record<string, ToolProgressItem[]>) => void;
   /** 发新任务时清空待办清单（旧任务的清单不该挂在新任务上） */
   setTodos: (v: Record<string, TodoItemView[]>) => void;
+  /** 清除待确认交接（发出新消息 / 交接已确认或忽略） */
+  setHandoff: (v: null) => void;
 }
 
 /** 保存（新增或更新）一名参与者 */
@@ -204,13 +206,62 @@ async function dispatchSend(
   }
 }
 
+/**
+ * 发新消息前先作废待确认交接：用户亲自说了新要求，上一份提案不该压在上面。
+ */
+function sendResettingHandoff(
+  opts: ChatActionsOpts,
+  text: string,
+  mention: string[],
+  attachments: PendingAttachment[],
+): Promise<unknown> {
+  opts.setHandoff(null);
+  return dispatchSend(opts, text, mention, attachments);
+}
+
+/**
+ * 确认交接：只唤醒目标，并按目标角色下发权限（主进程会再做一次校验）。
+ *
+ * 失败不重试：校验失败的原因（目标不在群里 / 成环 / 达上限）重试也是同样的
+ * 结果；把原因写进错误横幅，让用户自己判断下一步。
+ */
+async function persistConfirmHandoff(
+  opts: ChatActionsOpts,
+  activeIdRef: React.MutableRefObject<string | null>,
+  targetKey: string,
+): Promise<void> {
+  const live = currentSession({ activeIdRef });
+  const bridge = getBridge();
+  if (!live || !bridge) {
+    opts.setError('当前版本未启用交接接口，请重启应用。');
+    return;
+  }
+  const res = await bridge.confirmHandoff({
+    sessionId: live.sessionId,
+    targetKey,
+    permission: opts.permission,
+    mode: opts.mode,
+    projectPath: opts.projectPath,
+  });
+  if (!res.ok) {
+    opts.setError(res.error ?? '交接失败');
+    return;
+  }
+  opts.setHandoff(null);
+}
+
 export function useChatActions(opts: ChatActionsOpts) {
   const { projectPath, mode, permission, activeIdRef, agentsRef } = opts;
 
   const send = useCallback(
     async (text: string, mention: string[], attachments: PendingAttachment[] = []) =>
-      dispatchSend(opts, text, mention, attachments),
+      sendResettingHandoff(opts, text, mention, attachments),
     [opts],
+  );
+
+  const confirmHandoff = useCallback(
+    async (targetKey: string) => persistConfirmHandoff(opts, activeIdRef, targetKey),
+    [activeIdRef, opts],
   );
 
   const stop = useCallback(async () => {
@@ -265,5 +316,5 @@ export function useChatActions(opts: ChatActionsOpts) {
     [opts],
   );
 
-  return { send, stop, conclude, saveAgent, removeAgent, undoRound, retractMessage };
+  return { send, stop, conclude, saveAgent, removeAgent, undoRound, retractMessage, confirmHandoff };
 }

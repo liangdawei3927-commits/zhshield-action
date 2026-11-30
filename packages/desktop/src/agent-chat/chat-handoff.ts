@@ -46,6 +46,22 @@ export interface HandoffLink {
   to: string;
 }
 
+/**
+ * 发给界面的交接提案。
+ *
+ * 校验结论（requiresConfirm）随提案一起下发：界面据此决定按钮文案是
+ * 「确认唤醒」还是「确认后只读验收」，而不是自己再猜一遍角色。
+ */
+export interface HandoffProposal {
+  fromKey: string;
+  fromName: string;
+  targetKey: string;
+  targetName: string;
+  reason: string;
+  next: string;
+  requiresConfirm: boolean;
+}
+
 /** 单场讨论的交接上限（需求稿第五节） */
 export const HANDOFF_MAX_DEPTH = 2;
 export const HANDOFF_MAX_COUNT = 3;

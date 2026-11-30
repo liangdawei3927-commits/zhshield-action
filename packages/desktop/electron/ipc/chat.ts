@@ -76,6 +76,7 @@ import { registerChatAttachmentIpc } from './chat-attachments';
 import { probeAllCached } from '../agent-channels/registry';
 import { discoverLocalModelsCached } from '../model-local-discovery';
 import { runAutoDiscussion } from './chat-autorounds';
+import { handoffChainOf, registerHandoffIpc, resetHandoffChain } from './chat-handoff-ipc';
 import { prepareMcpConfigs, type PreparedMcp } from '../mcp-prepare';
 import { resolveMcpServerPath } from '../agent-channels/mcp-injection';
 import { normalizeMcpTier, type McpTier } from '../mcp-tier';
@@ -90,6 +91,7 @@ const EVENT_CHANNEL = 'chat:event';
 
 /** 进行中的群聊：按窗口 id 记录，用于中断与防并发 */
 const running = new RunningRegistry();
+
 
 function emit(win: BrowserWindow, event: ChatEvent): void {
   if (win.isDestroyed()) return;
@@ -365,6 +367,8 @@ async function handleSend(
   const { db, win, payload, attachments, permission, controller, mcp, startingRound } = ctx;
   const { text } = ctx;
   const session = getChatSession(db, payload.sessionId);
+  // 用户亲自发新消息 = 新任务：上一场的交接链到此为止
+  resetHandoffChain(payload.sessionId);
   const agents = await ensureAgents(db, payload.sessionId, session?.group_id ?? null);
   if (agents.length === 0) return { ok: false, error: '群里没有参与者' };
 
@@ -417,6 +421,7 @@ async function handleSend(
     permission,
     mcp,
     emit,
+    handoffChain: handoffChainOf(payload.sessionId),
   })
     .catch((err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
@@ -573,4 +578,10 @@ export function registerChatIpc(): void {
   registerSessionRead();
   registerAgentIpc();
   registerSendIpc();
+  registerHandoffIpc({
+    running,
+    emit,
+    prepareMcp: prepareRoundMcp,
+    announcementOf: groupAnnouncementOf,
+  });
 }

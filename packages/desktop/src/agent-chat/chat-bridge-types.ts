@@ -11,6 +11,7 @@ import type {
   BuiltinAgentTemplate,
   ChannelProbeInfo,
   ChatGroupSummary,
+  ConfirmHandoffPayload,
   GroupMember,
   LedgerRoundView,
   RemoveAgentPayload,
@@ -53,6 +54,8 @@ export interface ChatBridge {
   ) => Promise<{ ok: boolean; agent?: ChatAgent; error?: string }>;
   removeAgent: (p: RemoveAgentPayload) => Promise<{ ok: boolean; error?: string }>;
   send: (p: SendPayload) => Promise<{ ok: boolean; userMessage?: ChatMessage; error?: string }>;
+  /** 确认交接：只唤醒目标，按目标角色的权限开一轮（主进程会再校验一次） */
+  confirmHandoff: (p: ConfirmHandoffPayload) => Promise<{ ok: boolean; error?: string }>;
   /** 撤回自己的一条发言（用户气泡下方的「返回」按钮） */
   retractMessage: (p: {
     sessionId: string;

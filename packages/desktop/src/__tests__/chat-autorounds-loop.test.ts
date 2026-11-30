@@ -84,6 +84,10 @@ function makeOpts(
     conclude?: () => boolean;
     limits?: ChatBudgetLimits;
     clock?: () => number;
+    /** 覆盖参与者（交接用例需要多一个只读目标） */
+    speakers?: AutoDiscussionOpts['speakers'];
+    /** 本场已发生的交接边 */
+    handoffChain?: AutoDiscussionOpts['handoffChain'];
   } = {},
 ): { arg: AutoDiscussionOpts; events: ChatEventPayload[]; controller: AbortController } {
   const events: ChatEventPayload[] = [];
@@ -93,7 +97,7 @@ function makeOpts(
     db: {} as RoundOpts['db'],
     sessionId: 's1',
     projectPath: null,
-    speakers: [
+    speakers: over.speakers ?? [
       {
         key: 'claude',
         name: 'Claude',
@@ -103,6 +107,7 @@ function makeOpts(
         sessionId: null,
       },
     ],
+    handoffChain: over.handoffChain,
     history: [],
     userInput: '开始',
     signal: controller.signal,
@@ -292,5 +297,72 @@ describe('自动续跑循环：预算与墙钟硬限', () => {
     const { arg } = makeOpts('debate');
     await runAutoDiscussion(arg);
     expect(hoisted.calls).toHaveLength(CHAT_MAX_ROUNDS);
+  });
+});
+
+describe('自动续跑循环：交接提案', () => {
+  const claude = {
+    key: 'claude',
+    name: 'Claude',
+    provider: 'claude',
+    duty: '',
+    systemPrompt: '',
+    sessionId: null,
+    role: 'executor' as const,
+  };
+  const reviewer = {
+    key: 'review',
+    name: 'Reviewer',
+    provider: 'claude',
+    duty: '',
+    systemPrompt: '',
+    sessionId: null,
+    role: 'reviewer' as const,
+  };
+  const codex = {
+    key: 'codex',
+    name: 'Codex',
+    provider: 'codex',
+    duty: '',
+    systemPrompt: '',
+    sessionId: null,
+    role: 'executor' as const,
+  };
+
+  it('交接给审查者：停下并发提案，不再自动续跑', async () => {
+    hoisted.produce = () => summaryOf([msg('实现完了。\nHANDOFF: Reviewer | 实现结束 | 请验收')]);
+    const { arg, events } = makeOpts('debate', { speakers: [claude, reviewer] });
+    await runAutoDiscussion(arg);
+    expect(hoisted.calls).toHaveLength(1);
+    const props = events.filter((e) => e.type === 'handoff-proposed');
+    expect(props).toHaveLength(1);
+    expect(props[0].proposal?.targetKey).toBe('review');
+    expect(props[0].proposal?.requiresConfirm).toBe(false);
+  });
+
+  it('目标是执行者时标出「必须人确认」', async () => {
+    hoisted.produce = () => summaryOf([msg('该 Codex 接手。\nHANDOFF: Codex')]);
+    const { arg, events } = makeOpts('debate', { speakers: [claude, codex] });
+    await runAutoDiscussion(arg);
+    const props = events.filter((e) => e.type === 'handoff-proposed');
+    expect(props).toHaveLength(1);
+    expect(props[0].proposal?.requiresConfirm).toBe(true);
+  });
+
+  it('目标不存在：拒绝并继续普通轮次，不发提案', async () => {
+    hoisted.produce = () => summaryOf([msg('HANDOFF: 不存在的角色')]);
+    const { arg, events } = makeOpts('exchange');
+    await runAutoDiscussion(arg);
+    const notes = events.filter((e) => e.type === 'round-phase' && e.note);
+    expect(notes.some((e) => e.note?.includes('交接被拒绝'))).toBe(true);
+    expect(events.some((e) => e.type === 'handoff-proposed')).toBe(false);
+  });
+
+  it('执行者自报 DONE 同时提出交接：交接优先，不被 done 吞掉', async () => {
+    hoisted.produce = () => summaryOf([msg('TASK: DONE\nHANDOFF: Reviewer | 完成 | 验收')]);
+    const { arg, events } = makeOpts('execute', { speakers: [claude, reviewer] });
+    await runAutoDiscussion(arg);
+    expect(hoisted.calls).toHaveLength(1);
+    expect(events.some((e) => e.type === 'handoff-proposed')).toBe(true);
   });
 });

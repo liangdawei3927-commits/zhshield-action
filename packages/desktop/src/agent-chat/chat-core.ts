@@ -300,6 +300,13 @@ export interface TurnShape {
   closing?: boolean;
   /** 执行档续轮：上一轮执行者自报的「下一步」 */
   taskNextStep?: string;
+  /**
+   * 交接轮：目标接手时的上下文。
+   *
+   * 与 `autoTurn` 分开：自动续轮是「同一件事接着跑」，交接是「换人接手」，
+   * 两者对模型的指令不同（后者必须说清是谁交来的、为什么、下一步要什么）。
+   */
+  handoff?: { fromName: string; reason: string; next: string };
 }
 
 /** `buildChatPrompt` 的入参：拆成具名类型，免得签名里挂着一整段 inline 类型 */
@@ -385,6 +392,8 @@ function incomingLine(
   incoming: string,
 ): string {
   const { userInput } = opts;
+  // 交接轮没有用户发言：用一句明确的接手指令，避免退化成「你（人类）刚说：「」」
+  if (opts.handoff) return '请按上面的交接说明接手。\n\n';
   if (incoming) {
     return (
       `请针对以上发言继续讨论。你可以同意、反驳、补充，或提出新问题。` +
@@ -406,6 +415,9 @@ function incomingLine(
  * 模板化清单，用户读到的不是观点而是目录。
  */
 function openingAsk(opts: BuildPromptOpts, peerHint: string, autoMode: ChatSessionMode | undefined): string {
+  if (opts.handoff) {
+    return `${peerHint}你刚接手 ${opts.handoff.fromName} 交来的活。先按上面的交接说明接手，不要从头开始。`;
+  }
   if (autoMode !== undefined) {
     return `${peerHint}${autoRoundNote(autoMode, opts.round ?? 1, opts.taskNextStep)}`;
   }
@@ -418,20 +430,34 @@ function openingAsk(opts: BuildPromptOpts, peerHint: string, autoMode: ChatSessi
   return `${peerHint}你（人类）说：「${opts.userInput}」\n\n${ask}`;
 }
 
+/** 模式段：先定「这轮在干什么」；无模式时返回空串，后续拼接逐字不变 */
+function modePromptHead(opts: BuildPromptOpts): string {
+  if (opts.mode === undefined) return '';
+  const block =
+    opts.closing === true
+      ? chatModeClosingBlock(opts.mode, opts.round ?? 1)
+      : chatModePromptBlock(opts.mode, opts.round ?? 1);
+  return block === '' ? '' : `${block}\n\n`;
+}
+
+/** 交接段：说清是谁交来的、为什么、下一步要什么；没有交接时为空串 */
+function handoffPromptHead(handoff: BuildPromptOpts['handoff']): string {
+  if (!handoff) return '';
+  return (
+    `【交接】${handoff.fromName} 把这件活交给了你。` +
+    `交接原因：${handoff.reason || '未说明'}。` +
+    `下一步要求：${handoff.next || '按你的判断继续'}。` +
+    `请直接接手，不要从头重做。\n\n`
+  );
+}
+
 export function buildChatPrompt(opts: BuildPromptOpts): string {
   const { agent, history, roundSoFar, firstTime, peers } = opts;
-  // 模式段放在最前：先定「这轮在干什么」，再看人格与历史
-  const modeBlock =
-    opts.mode === undefined
-      ? ''
-      : opts.closing === true
-        ? chatModeClosingBlock(opts.mode, opts.round ?? 1)
-        : chatModePromptBlock(opts.mode, opts.round ?? 1);
-  // 空串时后续拼接逐字不变；非空时与人格段之间留一个空行
-  const modeHead = modeBlock === '' ? '' : `${modeBlock}\n\n`;
+  const modeHead = modePromptHead(opts);
   // 群公告排在模式段之后、人格段之前：先定「这轮干什么、群里有什么约定」，
   // 再让它以自己的人格参与。空公告时为空串，后续拼接逐字不变。
   const announceHead = announcementPromptBlock(opts.announcement);
+  const handoffHead = handoffPromptHead(opts.handoff);
   // 自动续轮必须同时有模式：没有模式的旧调用方不会走到这条路径
   const autoMode = opts.autoTurn === true ? opts.mode : undefined;
   // 附件段落为空串时后续拼接**逐字不变**（旧行为不受影响）
@@ -453,7 +479,7 @@ export function buildChatPrompt(opts: BuildPromptOpts): string {
   const peerHint = peers && peers.length > 0 ? `（群里还有：${peers.join('、')}）\n\n` : '';
 
   if (!firstTime) {
-    const parts = [modeHead, announceHead, roleBlock];
+    const parts = [modeHead, announceHead, handoffHead, roleBlock];
     if (incoming) parts.push(`本轮其他人的发言：\n\n${incoming}\n\n`);
     parts.push(incomingLine(opts, autoMode, peerHint, incoming));
     if (attachBlock) parts.push(`\n\n${attachBlock}\n\n`);
@@ -467,7 +493,7 @@ export function buildChatPrompt(opts: BuildPromptOpts): string {
     .map(messageLine)
     .join('\n\n');
 
-  const parts = [modeHead, announceHead, roleBlock];
+  const parts = [modeHead, announceHead, handoffHead, roleBlock];
   if (prior) parts.push(`群聊此前的记录：\n\n${prior}\n\n`);
   if (incoming) parts.push(`本轮其他人的发言：\n\n${incoming}\n\n`);
   parts.push(openingAsk(opts, peerHint, autoMode));

@@ -39,12 +39,18 @@ import {
   type ChatBudgetLimits,
 } from '../../src/agent-chat/chat-budget';
 import {
+  parseHandoff,
+  validateHandoff,
+  type HandoffLink,
+  type HandoffProposal,
+} from '../../src/agent-chat/chat-handoff';
+import {
   needsConvergenceJudge,
   shouldStopByConvergence,
 } from '../../src/agent-chat/chat-converge';
 import { CHAT_MAX_ROUNDS, roundPhase } from '../../src/agent-chat/chat-session-mode';
 import { parseTaskSignal, type TaskSignal } from '../../src/agent-chat/chat-task';
-import type { ChatMessage } from '../../src/agent-chat/chat-core';
+import type { ChatAgent, ChatMessage } from '../../src/agent-chat/chat-core';
 import { runVerdict } from './chat-judge';
 import { runRound, type RoundOpts, type RoundSummary } from './chat-round';
 
@@ -67,6 +73,8 @@ export type AutoDiscussionOpts = Omit<RoundOpts, 'round' | 'autoTurn' | 'closing
   limits?: ChatBudgetLimits;
   /** 可注入时钟（测试墙钟用）；缺省 `Date.now` */
   clock?: () => number;
+  /** 本场讨论已发生的交接边（防环与上限用），由主进程的内存表传入 */
+  handoffChain?: readonly HandoffLink[];
 };
 
 /** 广播轮次指示（第 N/10 轮 + 阶段 + 本轮说明）；没有模式（旧调用方）时不发 */
@@ -105,6 +113,67 @@ function lastStatement(messages: readonly ChatMessage[]): string {
     if (!m.failed && m.content.trim() !== '') return m.content;
   }
   return '';
+}
+
+/** 本轮最后一条有效发言的整条消息（自报标记与交接标记都在它末尾） */
+function lastMessageOf(messages: readonly ChatMessage[]): ChatMessage | undefined {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (!m.failed && m.content.trim() !== '') return m;
+  }
+  return undefined;
+}
+
+/**
+ * 从一轮的总结里识别交接提案。
+ *
+ * 返回 null = 没有交接；`{ ok:false }` = 写了标记但校验不过（不产生任何动作，
+ * 调用方按普通轮次继续）；`{ ok:true }` = 合法提案，交给界面确认。
+ *
+ * 导出给 `chat.ts` 的确认流复用：两条路径必须用同一套解析与校验，
+ * 否则「界面上确认了、主进程却按另一套规则放行」只是时间问题。
+ */
+export function detectHandoffFromSummary(
+  summary: RoundSummary,
+  speakers: readonly ChatAgent[],
+  chain: readonly HandoffLink[] = [],
+): { ok: true; proposal: HandoffProposal } | { ok: false; reason: string } | null {
+  const msg = lastMessageOf(summary.messages);
+  if (!msg) return null;
+  const handoff = parseHandoff(msg.content);
+  if (!handoff) return null;
+  const from = speakers.find((s) => s.key === msg.agentKey);
+  if (!from) return null;
+
+  const decision = validateHandoff({ handoff, from, agents: speakers, chain });
+  if (!decision.ok) return { ok: false, reason: decision.reason };
+  return {
+    ok: true,
+    proposal: {
+      fromKey: from.key,
+      fromName: from.name,
+      targetKey: decision.target.key,
+      targetName: decision.target.name,
+      reason: handoff.reason,
+      next: handoff.next,
+      requiresConfirm: decision.requiresConfirm,
+    },
+  };
+}
+
+/** 识别并把「为什么拒绝」播给用户；没有交接或校验不过都返回 null */
+function proposeHandoff(
+  opts: AutoDiscussionOpts,
+  round: number,
+  summary: RoundSummary,
+): HandoffProposal | null {
+  const d = detectHandoffFromSummary(summary, opts.speakers, opts.handoffChain ?? []);
+  if (d === null) return null;
+  if (!d.ok) {
+    announceRound(opts, round, false, `交接被拒绝：${d.reason}，按普通轮次继续`);
+    return null;
+  }
+  return d.proposal;
 }
 
 /**
@@ -178,6 +247,8 @@ interface LoopState {
   noNewStreak: number;
   /** 本场讨论已花掉的费用（发言 + 收敛判定）；预算硬限据此判断 */
   spentUsd: number;
+  /** 本轮提出的合法交接；非 null 时停止自动续跑，等用户确认 */
+  handoff: HandoffProposal | null;
 }
 
 /** 把本轮的收敛结论并进连击数，顺带把「为什么这样判」播给用户 */
@@ -234,7 +305,11 @@ async function advanceOneRound(
         ? state.noProgress + 1
         : 0
       : state.noProgress;
-  const check = await checkConvergence(opts, round, summary);
+  // 有交接就不再花一次收敛判定的钱：这一轮已经确定要停下来等用户确认
+  const handoff = proposeHandoff(opts, round, summary);
+  const check = handoff
+    ? { noNew: false, costUsd: 0 }
+    : await checkConvergence(opts, round, summary);
   return {
     round,
     summary,
@@ -242,6 +317,7 @@ async function advanceOneRound(
     noProgress,
     noNewStreak: absorbConvergence(opts, round, check, state.noNewStreak),
     spentUsd: state.spentUsd + summary.costUsd + check.costUsd,
+    handoff,
   };
 }
 
@@ -258,7 +334,10 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
   // 「10 轮封顶」提前耗尽，用户少看几轮
   if (!signal.aborted) setChatSessionRound(db, sessionId, startingRound);
 
-  const firstCheck = await checkConvergence(opts, startingRound, opening);
+  const handoff = proposeHandoff(opts, startingRound, opening);
+  const firstCheck = handoff
+    ? { noNew: false, costUsd: 0 }
+    : await checkConvergence(opts, startingRound, opening);
   let state: LoopState = {
     round: startingRound,
     summary: opening,
@@ -267,6 +346,7 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
     noProgress: opts.mode === 'execute' && opening.changedFiles === 0 ? 1 : 0,
     noNewStreak: absorbConvergence(opts, startingRound, firstCheck, 0),
     spentUsd: opening.costUsd + firstCheck.costUsd,
+    handoff,
   };
 
   /** 当前已触发的硬限；空数组表示还能再开一轮 */
@@ -286,14 +366,22 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
       await runClosingRound(opts, state.round, roundOpts);
       return;
     }
+    // 硬限优先于一切「还要不要再跑」的判断：预算/墙钟用尽时，连交接也不能开新轮
+    if (hit.length > 0) {
+      announceRound(opts, state.round, false, budgetNote(hit, limits));
+      return;
+    }
+    // 合法交接：停止自动续跑，把「要不要花下一轮的钱」交给用户确认。
+    // 放在 terminal 之前是刻意的 —— 执行者自报 DONE 后交接给审查者，
+    // 正是这个功能的主路径，不能被 done 提前吞掉。
+    if (state.handoff) {
+      opts.emit(opts.win, { type: 'handoff-proposed', proposal: state.handoff });
+      return;
+    }
     const terminal = terminalAction(opts, state);
     if (terminal === 'done') return;
     if (terminal === 'no-progress') {
       announceRound(opts, state.round, false, NO_PROGRESS_NOTE);
-      return;
-    }
-    if (hit.length > 0) {
-      announceRound(opts, state.round, false, budgetNote(hit, limits));
       return;
     }
     if (terminal === 'converged') {

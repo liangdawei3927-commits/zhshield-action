@@ -27,6 +27,7 @@ import { ChatComposer } from '../agent-chat/ChatViews';
 import { AgentBar } from '../agent-chat/AgentBar';
 import { ExecuteWorkbench } from '../agent-chat/ExecWorkbench';
 import { ChatErrorBanner, WriteLedgerBanner, composerDisclaimer } from '../agent-chat/TopicBanners';
+import { HandoffBanner } from '../agent-chat/HandoffBanner';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import type { useT } from '../i18n';
 
@@ -324,6 +325,7 @@ function TopicBanners({
   chat: ReturnType<typeof useChat>;
   t: T;
 }) {
+  const handoff = chat.handoff;
   return (
     <>
       {/* 账本横幅在错误条之上：它比「某家报错」更需要被看见 —— 撤销窗口只有这一轮 */}
@@ -332,6 +334,15 @@ function TopicBanners({
           ledger={ledger}
           onUndo={() => void chat.undoRound(ledger.roundId)}
           t={t}
+        />
+      )}
+      {/* 交接提案需要用户点头才开下一轮：放在错误条之上，不让它被报错淹没 */}
+      {handoff && (
+        <HandoffBanner
+          proposal={handoff}
+          running={chat.running}
+          onConfirm={() => void chat.confirmHandoff(handoff.targetKey)}
+          onDismiss={() => chat.setHandoff(null)}
         />
       )}
       {error && <ChatErrorBanner text={error} />}

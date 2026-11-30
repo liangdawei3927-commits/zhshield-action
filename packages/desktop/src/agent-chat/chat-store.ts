@@ -29,6 +29,7 @@ import type {
   ToolProgressItem,
   WriteLedgerState,
 } from './chat-contract';
+import type { HandoffProposal } from './chat-handoff';
 import { DEFAULT_CHAT_SESSION_MODE, type ChatSessionMode } from './chat-session-mode';
 import { loadChatMode, loadChatPermission, saveChatMode, saveChatPermission } from './chat-prefs';
 import type { StreamingMap } from './chat-logic';
@@ -62,6 +63,14 @@ export interface ChatStore {
    */
   roundInfo: RoundInfo | null;
   setRoundInfo: React.Dispatch<React.SetStateAction<RoundInfo | null>>;
+  /**
+   * 待确认的交接提案；null = 当前没有交接。
+   *
+   * 它是**暂停点**：自动续跑一旦提出合法交接就停下等用户点确认，
+   * 确认后才按目标角色开一轮；忽略则留在本轮成果里，什么都不发生。
+   */
+  handoff: HandoffProposal | null;
+  setHandoff: React.Dispatch<React.SetStateAction<HandoffProposal | null>>;
   /**
    * 执行者自报的待办清单（按 agentKey 分组、全量覆盖）。
    *
@@ -131,6 +140,7 @@ function useStateBundle() {
   const [error, setError] = useState<string | null>(null);
   const [writeLedger, setWriteLedger] = useState<WriteLedgerState | null>(null);
   const [roundInfo, setRoundInfo] = useState<RoundInfo | null>(null);
+  const [handoff, setHandoff] = useState<HandoffProposal | null>(null);
   const [toolProgress, setToolProgress] = useState<Record<string, ToolProgressItem[]>>({});
   const [todos, setTodos] = useState<Record<string, TodoItemView[]>>({});
   const [totalCost, setTotalCost] = useState(0);
@@ -167,6 +177,8 @@ function useStateBundle() {
     setWriteLedger,
     roundInfo,
     setRoundInfo,
+    handoff,
+    setHandoff,
     toolProgress,
     setToolProgress,
     todos,
@@ -213,6 +225,8 @@ export function useChatStore(): ChatStore {
     s.setTotalCost(0);
     // 轮次指示属于上一个话题：留着会让新话题一打开就显示「第 9/10 轮」
     s.setRoundInfo(null);
+    // 交接提案属于上一个话题：留着会让用户确认一个已经不存在的交接
+    s.setHandoff(null);
     // 工作台同理：上一个话题的时间线留在新话题里，用户会以为它还在干活
     s.setToolProgress({});
     s.setTodos({});
@@ -235,6 +249,7 @@ export function useChatStore(): ChatStore {
       s.setRunning(false);
       s.setTotalCost(0);
       s.setRoundInfo(null);
+      s.setHandoff(null);
       s.setToolProgress({});
       s.setTodos({});
       // 装载另一个话题时同样沿用用户记忆的模式与权限档，不退回默认。

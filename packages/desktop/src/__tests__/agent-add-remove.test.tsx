@@ -251,10 +251,18 @@ describe('AgentForm：保存 / 收起靠右，且不提供厂商切换', () => {
   it('不再渲染「Agent 通道」下拉，厂商在创建时已定', () => {
     const html = renderForm();
     expect(html).not.toContain('Agent 通道');
-    expect(html).not.toContain('<select');
-    // 其余四个字段仍在：Agent名 / 模型（选择器）/ 一句话职责 / 人格提示词
+    // 2026-11-30：表单新增「角色」下拉（执行者/审查者/顾问）。这里锁的仍是
+    // 「厂商不可切换」而不是「一个 select 都不能有」—— 逐个排除厂商选项
+    expect(html).not.toContain('<option>claude');
+    expect(html).not.toContain('<option>codex');
+    // 选中项会被渲染成 `<option value="executor" selected="">`，故按值匹配
+    expect(html).toContain('value="executor"');
+    expect(html).toContain('value="reviewer"');
+    expect(html).toContain('value="advisor"');
+    // 其余字段仍在：Agent名 / 模型（选择器）/ 一句话职责 / 角色 / 人格提示词
     expect(html).toContain('Agent名');
     expect(html).toContain('一句话职责（界面显示）');
+    expect(html).toContain('角色（决定能否改文件）');
     expect(html).toContain('人格提示词');
     // 2026-12-01：Agent名固定成只读文本（不可改名/删除），故只剩一个原生 input：一句话职责
     expect(html.split('<input').length - 1).toBe(1);

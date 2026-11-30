@@ -37,6 +37,7 @@ import {
 } from '../../src/agent-chat/chat-core';
 import { chatModeSerial, type ChatSessionMode } from '../../src/agent-chat/chat-session-mode';
 import { canWriteFiles } from '../../src/agent-chat/chat-permission';
+import { speakerPermission } from '../../src/agent-chat/chat-role';
 import { getChannel, providerLabel, verifyCommand } from '../agent-channels/registry';
 import type { ChannelRunResult, ToolCall, TodoItem } from '../agent-channels/types';
 import { mcpConfigPathFor, type PreparedMcp } from '../mcp-prepare';
@@ -305,7 +306,8 @@ async function runConcurrent(
         prompt: buildPrompt(agent, []),
         projectPath: opts.projectPath,
         signal: opts.signal,
-        permission: opts.permission,
+        // 按发言人下发：审查者 / 顾问即使本轮选了写档也只读
+        permission: speakerPermission(agent.role, opts.permission),
         mcp: opts.mcp,
         onStream: sinks.stream,
         onTool: sinks.tool,
@@ -348,7 +350,7 @@ async function runSerial(
       ),
       projectPath: opts.projectPath,
       signal: opts.signal,
-      permission: opts.permission,
+      permission: speakerPermission(agent.role, opts.permission),
       mcp: opts.mcp,
       onStream: sinks.stream,
       onTool: sinks.tool,
@@ -517,7 +519,9 @@ function makePromptBuilder(
       attachments: opts.attachments,
       firstTime: agent.sessionId === null,
       peers,
-      permission: opts.permission,
+      // 模型收到的授权说明必须与它实际拿到的档位一致：审查者看到
+      // 「你可以改文件」却写不了，会把失败归因成环境坏了
+      permission: speakerPermission(agent.role, opts.permission),
       mode: opts.mode,
       round: opts.round,
       autoTurn: opts.autoTurn,

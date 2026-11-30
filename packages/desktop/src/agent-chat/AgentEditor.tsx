@@ -14,6 +14,7 @@
  */
 import { useState } from 'react';
 import type { ChatAgent } from './chat-core';
+import { chatAgentRoleLabel } from './chat-role';
 import type { ChannelProbeInfo } from './chat-contract';
 import { channelAvailability, type ChannelAvailability } from './channel-availability';
 import { SecondaryButton } from '../components/ui/SecondaryButton';
@@ -135,6 +136,13 @@ function AgentRow({
               {agent.sessionId ? '已建立会话' : '尚未发言'}
             </span>
           )}
+          {/* 角色常显：分工是「谁能改文件」的唯一可见依据，不能藏在编辑表单里 */}
+          <span
+            className="text-[11px] text-zh-ink-2"
+            title="角色决定默认权限：审查者 / 顾问只读"
+          >
+            {chatAgentRoleLabel(agent.role)}
+          </span>
         </div>
         <p className="text-[12px] text-zh-ink-2 m-0 mt-0.5 leading-snug truncate">{agent.duty}</p>
       </div>

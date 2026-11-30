@@ -17,6 +17,7 @@
 import type { ChatAttachmentRef, ChatSessionRow, UpsertChatAgentParams } from '@zh/db';
 import type { ChatPermission } from './chat-core';
 import type { ChatSessionMode } from './chat-session-mode';
+import type { ChatAgentRole } from './chat-role';
 
 /** 会话摘要（列表用）：直接取 DB 行形状，避免两处字段漂移 */
 export type SessionSummary = Pick<
@@ -87,6 +88,8 @@ export interface GroupMember {
   model: string | null;
   duty: string;
   systemPrompt: string;
+  /** 角色：执行 / 审查 / 顾问；省略等同 executor */
+  role?: ChatAgentRole;
 }
 
 /**

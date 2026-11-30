@@ -33,6 +33,7 @@ import type { ChatGroupRow } from '@zh/db';
 import { BUILTIN_AGENTS } from '../../src/agent-chat/chat-core';
 import { DEFAULT_GROUP_PROVIDERS, PROVIDER_CATALOG } from '../../src/agent-chat/provider-catalog';
 import type { ChatGroupSummary, GroupMember } from '../../src/agent-chat/chat-contract';
+import { normalizeChatAgentRole } from '../../src/agent-chat/chat-role';
 import { toGroupMember } from './chat-agents';
 import { getDb, requireDbReady, whenDbReady } from '../ipc-context';
 
@@ -116,6 +117,7 @@ function syncProviders(
       model: tpl?.model ?? null,
       name: tpl?.name ?? provider,
       duty: tpl?.duty ?? '',
+      role: tpl?.role ?? 'executor',
       systemPrompt: tpl?.systemPrompt ?? '',
       sortOrder: index,
     });
@@ -271,6 +273,7 @@ function registerMemberIpc(): void {
       model: payload.model,
       name: payload.name.trim(),
       duty: payload.duty.trim(),
+      role: normalizeChatAgentRole(payload.role),
       systemPrompt: payload.systemPrompt,
     });
     return { ok: true, member: toGroupMember(row) };

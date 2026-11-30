@@ -27,6 +27,7 @@ import {
 } from '@zh/db';
 import { BUILTIN_AGENTS, type ChatAgent, type ChatMessage } from '../../src/agent-chat/chat-core';
 import type { GroupMember } from '../../src/agent-chat/chat-contract';
+import { normalizeChatAgentRole } from '../../src/agent-chat/chat-role';
 
 /** DB 行 → 会话内参与者 */
 export function toChatAgent(row: ChatAgentRow): ChatAgent {
@@ -36,6 +37,7 @@ export function toChatAgent(row: ChatAgentRow): ChatAgent {
     provider: row.provider,
     model: row.model,
     duty: row.duty,
+    role: normalizeChatAgentRole(row.role),
     systemPrompt: row.system_prompt,
     sessionId: row.agent_session_id,
   };
@@ -50,6 +52,7 @@ export function toGroupMember(row: ChatGroupMemberRow): GroupMember {
     model: row.model,
     duty: row.duty,
     systemPrompt: row.system_prompt,
+    role: normalizeChatAgentRole(row.role),
   };
 }
 
@@ -88,6 +91,7 @@ function seedFrom(
     duty: string;
     agent_key?: string;
     key?: string;
+    role?: string;
     systemPrompt?: string;
     system_prompt?: string;
   }>,
@@ -100,6 +104,7 @@ function seedFrom(
       model: m.model ?? null,
       name: m.name,
       duty: m.duty,
+      role: m.role ?? 'executor',
       systemPrompt: m.systemPrompt ?? m.system_prompt ?? '',
       sortOrder: index,
     });

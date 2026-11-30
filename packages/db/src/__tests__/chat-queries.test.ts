@@ -39,6 +39,7 @@ const MIGRATION = join(__dirname, '../../migrations/015_chat_sessions.sql');
 const MIGRATION_016 = join(__dirname, '../../migrations/016_chat_groups.sql');
 const MIGRATION_019 = join(__dirname, '../../migrations/019_chat_message_attachments.sql');
 const MIGRATION_020 = join(__dirname, '../../migrations/020_chat_round_seq.sql');
+const MIGRATION_022 = join(__dirname, '../../migrations/022_chat_agent_role.sql');
 
 beforeEach(async () => {
   // mkdtemp 到子目录：AGENTS.md 记录过「往 tmpdir 根写夹具」导致用例恒红的坑
@@ -53,6 +54,8 @@ beforeEach(async () => {
   db.exec(readFileSync(MIGRATION_019, 'utf-8'));
   // 020 加了 chat_session.round_seq，自动续跑靠它判上限
   db.exec(readFileSync(MIGRATION_020, 'utf-8'));
+  // 022 给两张成员表加了 role：upsertChatAgent 会写这一列
+  db.exec(readFileSync(MIGRATION_022, 'utf-8'));
 });
 
 afterEach(() => {

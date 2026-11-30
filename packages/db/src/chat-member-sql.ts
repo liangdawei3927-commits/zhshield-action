@@ -7,23 +7,7 @@
  * 某处漏了 `?? 0`（sortOrder 变成 undefined，SQLite 会拒绝绑定）或
  * `?? null`（model 变 undefined）时，只有运行到那一行才会炸。
  */
-export function memberSharedOf(params: {
-  agentKey: string;
-  provider: string;
-  model?: string | null;
-  name: string;
-  duty: string;
-  systemPrompt: string;
-  sortOrder?: number;
-}): {
-  agentKey: string;
-  provider: string;
-  model: string | null;
-  name: string;
-  duty: string;
-  systemPrompt: string;
-  sortOrder: number;
-} {
+export function memberSharedOf(params: ChatMemberSharedInput): ChatMemberSharedFields {
   return {
     agentKey: params.agentKey,
     provider: params.provider,
@@ -31,6 +15,7 @@ export function memberSharedOf(params: {
     name: params.name,
     duty: params.duty,
     systemPrompt: params.systemPrompt,
+    role: params.role ?? 'executor',
     sortOrder: params.sortOrder ?? 0,
   };
 }
@@ -55,6 +40,7 @@ export function memberSharedOf(params: {
  */
 
 import type Database from 'better-sqlite3';
+import type { ChatMemberSharedFields, ChatMemberSharedInput } from './types-chat';
 
 /**
  * 写完成员行后读回它。
@@ -85,6 +71,7 @@ export function onConflictUpdateMember(containerKey: string): string {
        name = excluded.name,
        duty = excluded.duty,
        system_prompt = excluded.system_prompt,
+       role = excluded.role,
        sort_order = excluded.sort_order`;
 }
 
@@ -105,15 +92,7 @@ export function upsertMemberRow<T>(db: Database.Database, spec: {
   /** 承载容器键的列名：chat_agent 是 session_id，chat_group_member 是 group_id */
   containerKey: string;
   /** 两张表共有的七列，按固定顺序 */
-  shared: {
-    agentKey: string;
-    provider: string;
-    model: string | null;
-    name: string;
-    duty: string;
-    systemPrompt: string;
-    sortOrder: number;
-  };
+  shared: ChatMemberSharedFields;
   containerValue: string;
   /** chat_agent 独有的会话钥匙；组成员表传 undefined 表示没有这一列 */
   agentSessionId?: string | null;
@@ -127,6 +106,7 @@ export function upsertMemberRow<T>(db: Database.Database, spec: {
     'name',
     'duty',
     'system_prompt',
+    'role',
     ...(hasSessionKey ? ['agent_session_id'] : []),
     'sort_order',
   ];
@@ -138,6 +118,7 @@ export function upsertMemberRow<T>(db: Database.Database, spec: {
     spec.shared.name,
     spec.shared.duty,
     spec.shared.systemPrompt,
+    spec.shared.role,
     ...(hasSessionKey ? [spec.agentSessionId ?? null] : []),
     spec.shared.sortOrder,
   ];

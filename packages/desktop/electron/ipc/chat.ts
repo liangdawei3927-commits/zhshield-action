@@ -55,6 +55,7 @@ import {
   type ChatMessage,
   type ChatPermission,
 } from '../../src/agent-chat/chat-core';
+import { normalizeChatAgentRole } from '../../src/agent-chat/chat-role';
 import type {
   RemoveAgentPayload,
   SendPayload,
@@ -202,26 +203,41 @@ function registerSessionRead(): void {
 }
 
 /** 参与者与通道探测 */
+/**
+ * `chat:upsertAgent` 的校验与落库（从 registerAgentIpc 拆出，守住 80 行门禁）。
+ *
+ * 校验放这里而不是散在 handler 里：失败原因都沿同一形状返回，调用方只负责
+ * 等库就绪与短路「数据库不可用」。
+ */
+function upsertAgentFromPayload(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  payload: UpsertAgentPayload,
+): { ok: true; agent: ReturnType<typeof toChatAgent> } | { ok: false; error: string } {
+  if (!payload.name.trim()) return { ok: false, error: '参与者名不能为空' };
+  if (!payload.provider.trim()) return { ok: false, error: '必须指定厂商通道' };
+
+  const row = upsertChatAgent(db, {
+    sessionId: payload.sessionId,
+    agentKey: payload.agentKey,
+    provider: payload.provider,
+    model: payload.model ?? null,
+    name: payload.name.trim(),
+    duty: payload.duty.trim(),
+    // 脏值一律落到 executor：角色决定默认权限，不能在 IPC 边界猜
+    role: normalizeChatAgentRole(payload.role),
+    // 人格提示词可以为空：留给该厂商的默认风格
+    systemPrompt: payload.systemPrompt,
+    sortOrder: payload.sortOrder ?? 0,
+  });
+  return { ok: true, agent: toChatAgent(row) };
+}
+
 function registerAgentIpc(): void {
   ipcMain.handle('chat:upsertAgent', async (_e, payload: UpsertAgentPayload) => {
     await whenDbReady();
     const db = getDb();
     if (!db) return { ok: false, error: '数据库不可用' };
-    if (!payload.name.trim()) return { ok: false, error: '参与者名不能为空' };
-    if (!payload.provider.trim()) return { ok: false, error: '必须指定厂商通道' };
-
-    const row = upsertChatAgent(db, {
-      sessionId: payload.sessionId,
-      agentKey: payload.agentKey,
-      provider: payload.provider,
-      model: payload.model ?? null,
-      name: payload.name.trim(),
-      duty: payload.duty.trim(),
-      // 人格提示词可以为空：留给该厂商的默认风格
-      systemPrompt: payload.systemPrompt,
-      sortOrder: payload.sortOrder ?? 0,
-    });
-    return { ok: true, agent: toChatAgent(row) };
+    return upsertAgentFromPayload(db, payload);
   });
 
   /**

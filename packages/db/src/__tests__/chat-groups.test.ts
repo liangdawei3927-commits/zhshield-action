@@ -79,6 +79,9 @@ function apply016(seed?: () => void): void {
   db.exec(readFileSync(join(__dirname, '../../migrations/016_chat_groups.sql'), 'utf-8'));
   db.exec(readFileSync(join(__dirname, '../../migrations/017_chat_group_announcement.sql'), 'utf-8'));
   db.exec(readFileSync(join(__dirname, '../../migrations/021_chat_group_read_state.sql'), 'utf-8'));
+  // 022 给两张成员表加了 role：`upsertChatAgent` 现在会写这一列，
+  // 少了它报的是 `no column named role`（位置在 INSERT，看不出是缺迁移）
+  db.exec(readFileSync(join(__dirname, '../../migrations/022_chat_agent_role.sql'), 'utf-8'));
 }
 
 /** 按 015 schema 插一条会话（row 里的 group_id 会被忽略） */
@@ -88,6 +91,27 @@ function insertLegacySession(id: string, title: string, projectId: string | null
     projectId,
     title,
   );
+}
+
+/**
+ * 按 015 schema 插一条参与者。
+ *
+ * 与 `insertLegacySession` 同一条纪律：`seed` 跑在 016 之前，此刻的表还是
+ * 015 的形状（没有 role），必须用当时的列清单插，否则就是「拿新代码造旧数据」。
+ */
+function insertLegacyAgent(
+  sessionId: string,
+  agentKey: string,
+  provider: string,
+  name: string,
+  duty: string,
+  prompt: string,
+  sortOrder = 0,
+): void {
+  db.prepare(
+    `INSERT INTO chat_agent (session_id, agent_key, provider, name, duty, system_prompt, sort_order)
+     VALUES (?,?,?,?,?,?,?)`,
+  ).run(sessionId, agentKey, provider, name, duty, prompt, sortOrder);
 }
 
 describe('迁移 016：表结构与索引', () => {
@@ -262,23 +286,10 @@ describe('迁移 016：存量会话回填', () => {
   it('存量会话的参与者被并进默认群的成员表', () => {
     apply016(() => {
       insertLegacySession('old', 'T', '/p');
-      upsertChatAgent(db, {
-        sessionId: 'old',
-        agentKey: 'claude',
-        provider: 'claude',
-        name: 'Claude',
-        duty: 'd',
-        systemPrompt: 'p',
-      });
-      upsertChatAgent(db, {
-        sessionId: 'old',
-        agentKey: 'codex',
-        provider: 'codex',
-        name: 'Codex',
-        duty: 'd2',
-        systemPrompt: 'p2',
-        sortOrder: 1,
-      });
+      // 用 015 时代的 SQL 直接插：此刻 chat_agent 还没有 role 列（022 之后才有），
+      // 走 upsertChatAgent 会写当前 schema，成了「拿新代码造旧数据」
+      insertLegacyAgent('old', 'claude', 'claude', 'Claude', 'd', 'p', 0);
+      insertLegacyAgent('old', 'codex', 'codex', 'Codex', 'd2', 'p2', 1);
     });
     const group = listChatGroups(db, '/p')[0]!;
     const members = listChatGroupMembers(db, group.id);

@@ -1,0 +1,96 @@
+/**
+ * 参与者角色与「角色 → 权限」的唯一推导入口（2026-11-30）。
+ *
+ * ## 为什么角色要独立于 duty
+ *
+ * duty 是给用户和模型看的一句话介绍，用户随时可改；拿它做调度匹配，
+ * 改一个字分工就失效。角色是枚举，调度与权限都按它走，可单测、可回归。
+ *
+ * ## 为什么审查者 / 顾问强制只读
+ *
+ * 整轮权限过去是「一个档位套所有人」：用户选手动 / 自动后，同轮的审查者
+ * 也拿到写权限，于是「干活的」和「检查的」变成同一个角色。角色分工要成立，
+ * 权限必须按发言人下发 —— 审查者即使在本轮写档里也只读。
+ *
+ * ## 为什么提示词只给审查者 / 顾问加一段
+ *
+ * 执行者的行为与过去完全一致（提示词逐字不变），避免这次改动把存量讨论的
+ * 表现悄悄换掉；审查者 / 顾问则需要明确的「不要动手」说明，否则它们拿到
+ * 只读权限后仍会在正文里假装改了文件。
+ */
+import { normalizeChatPermission, type ChatPermission } from './chat-permission';
+
+export type ChatAgentRole = 'executor' | 'reviewer' | 'advisor';
+
+/** 缺省角色：与迁移前的「本轮统一权限」行为一致 */
+export const DEFAULT_CHAT_AGENT_ROLE: ChatAgentRole = 'executor';
+
+export interface ChatAgentRoleSpec {
+  id: ChatAgentRole;
+  label: string;
+  /** 菜单里的一行小字：这个角色到底能做什么 */
+  hint: string;
+}
+
+export const CHAT_AGENT_ROLE_SPECS: readonly ChatAgentRoleSpec[] = [
+  {
+    id: 'executor',
+    label: '执行者',
+    hint: '可改文件、跑命令；权限跟随本轮档位（默认角色）',
+  },
+  {
+    id: 'reviewer',
+    label: '审查者',
+    hint: '只读验收，不改文件；即使本轮选了写档也只读',
+  },
+  {
+    id: 'advisor',
+    label: '顾问',
+    hint: '只出判断与建议，不动文件',
+  },
+];
+
+const VALID = new Set<string>(CHAT_AGENT_ROLE_SPECS.map((s) => s.id));
+
+/** 唯一归一化入口：脏值、缺值一律落到最保守的默认角色 */
+export function normalizeChatAgentRole(value: unknown): ChatAgentRole {
+  return typeof value === 'string' && VALID.has(value)
+    ? (value as ChatAgentRole)
+    : DEFAULT_CHAT_AGENT_ROLE;
+}
+
+export function chatAgentRoleLabel(value: ChatAgentRole | string | undefined): string {
+  const id = normalizeChatAgentRole(value);
+  return CHAT_AGENT_ROLE_SPECS.find((s) => s.id === id)?.label ?? '执行者';
+}
+
+/**
+ * 某个发言人本轮实际拿到的权限。
+ *
+ * - 执行者：跟随用户在界面上选的档位（保持存量行为）。
+ * - 审查者 / 顾问：一律 plan（只读）。这是角色分工的硬边界，不能被
+ *   「本轮统一授权」顺带放开。
+ */
+export function speakerPermission(
+  role: ChatAgentRole | string | undefined,
+  base: ChatPermission | undefined,
+): ChatPermission {
+  if (normalizeChatAgentRole(role) === 'executor') return normalizeChatPermission(base);
+  return 'plan';
+}
+
+/**
+ * 角色对应的提示词段；执行者返回空串（保持存量提示词逐字不变）。
+ */
+export function rolePromptBlock(role: ChatAgentRole | string | undefined): string {
+  const id = normalizeChatAgentRole(role);
+  if (id === 'reviewer') {
+    return '你在本次工作中是**审查者**：只读验收，不改任何文件、不运行会写盘的命令。' +
+      '结论固定为「通过 / 不通过 + 理由 + 需要谁改什么」；发现问题只说怎么改，不要自己动手。';
+  }
+  if (id === 'advisor') {
+    return '你在本次工作中是**顾问**：只给判断、依据与建议，不修改任何文件、不执行改盘操作。' +
+      '建议要能落到具体的人与下一步动作。';
+  }
+  return '';
+}

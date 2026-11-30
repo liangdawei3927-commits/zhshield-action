@@ -73,6 +73,7 @@ async function persistAgent(
     model: agent.model ?? null,
     name: agent.name,
     duty: agent.duty,
+    role: agent.role ?? 'executor',
     systemPrompt: agent.systemPrompt,
     sortOrder: refs.agentsRef.current.findIndex((a) => a.key === agent.key),
   });

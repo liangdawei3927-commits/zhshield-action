@@ -39,6 +39,8 @@ export interface ChatGroupMemberRow {
   name: string;
   duty: string;
   system_prompt: string;
+  /** 参与者角色：executor / reviewer / advisor（迁移 022） */
+  role: string;
   sort_order: number;
   created_at: string;
 }
@@ -129,6 +131,8 @@ export interface ChatAgentRow {
   name: string;
   duty: string;
   system_prompt: string;
+  /** 参与者角色：executor / reviewer / advisor（迁移 022） */
+  role: string;
   /** 该参与者的 CLI 会话 id；首次发言后才有值 */
   agent_session_id: string | null;
   sort_order: number;
@@ -187,8 +191,33 @@ export interface UpsertChatAgentParams {
   name: string;
   duty: string;
   systemPrompt: string;
+  /** 参与者角色；省略时按 executor（与迁移前的行为一致） */
+  role?: string;
   agentSessionId?: string | null;
   sortOrder?: number;
+}
+
+/**
+ * 两张成员表共有的列（chat_agent / chat_group_member）。
+ *
+ * 提取成类型而不是两处各写一份字面量：字段一旦漂移（比如某处漏了 role），
+ * 只有运行到绑定参数那一步才会暴露，而报错位置在 SQL 的 INSERT。
+ */
+export type ChatMemberSharedInput = Pick<
+  UpsertChatAgentParams,
+  'agentKey' | 'provider' | 'model' | 'name' | 'duty' | 'systemPrompt' | 'role' | 'sortOrder'
+>;
+
+/** 归一化后的共有字段：role 必有值，model 可为 null */
+export interface ChatMemberSharedFields {
+  agentKey: string;
+  provider: string;
+  model: string | null;
+  name: string;
+  duty: string;
+  systemPrompt: string;
+  role: string;
+  sortOrder: number;
 }
 
 /**

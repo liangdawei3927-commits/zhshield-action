@@ -18,6 +18,11 @@ import { SecondaryButton } from '../components/ui/SecondaryButton';
 import { ProviderBadge } from './ProviderLogo';
 import { ModelPicker } from './ModelPicker';
 import { providerDisplayName } from './provider-catalog';
+import {
+  CHAT_AGENT_ROLE_SPECS,
+  normalizeChatAgentRole,
+  type ChatAgentRole,
+} from './chat-role';
 
 /**
  * 表单字段组（从 AgentForm 拆出：输入多了会让该组件被判 oversized）
@@ -37,14 +42,21 @@ function AgentFields({
   provider,
   model,
   duty,
+  role,
   prompt,
   onChange,
 }: {
   provider: string;
   model: string;
   duty: string;
+  role: ChatAgentRole;
   prompt: string;
-  onChange: (patch: { model?: string; duty?: string; prompt?: string }) => void;
+  onChange: (patch: {
+    model?: string;
+    duty?: string;
+    role?: ChatAgentRole;
+    prompt?: string;
+  }) => void;
 }) {
   const inputCls =
     'zh-input-breathe w-full mt-1 px-2 py-1.5 text-[13px] rounded border border-zh-line bg-zh-card text-zh-ink outline-none focus:border-brand';
@@ -90,8 +102,45 @@ function AgentFields({
         </label>
       </div>
 
+      <RoleField role={role} onChange={(r) => onChange({ role: r })} />
+
       <PromptField value={prompt} inputCls={inputCls} onChange={(v) => onChange({ prompt: v })} />
     </>
+  );
+}
+
+/**
+ * 角色选择（从 AgentFields 拆出：它把该组件推过 80 行门禁）。
+ *
+ * 角色决定默认权限：审查者 / 顾问即便本轮选了写档也只读，所以必须
+ * 在编辑表单里可见可改，而不是藏进别处。
+ * 下拉框不接呼吸动效：呼吸是提示「在这里输入」，下拉没有输入动作。
+ */
+function RoleField({
+  role,
+  onChange,
+}: {
+  role: ChatAgentRole;
+  onChange: (role: ChatAgentRole) => void;
+}) {
+  const cls =
+    'w-full mt-1 px-2 py-1.5 text-[13px] rounded border border-zh-line bg-zh-card text-zh-ink outline-none focus:border-brand h-8';
+  return (
+    <label className="block mb-2">
+      <span className="text-[12px] text-zh-ink-2">角色（决定能否改文件）</span>
+      <select
+        value={role}
+        onChange={(e) => onChange(normalizeChatAgentRole(e.target.value))}
+        className={cls}
+        title={CHAT_AGENT_ROLE_SPECS.find((s) => s.id === role)?.hint}
+      >
+        {CHAT_AGENT_ROLE_SPECS.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.label} —— {s.hint}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -134,6 +183,7 @@ export function AgentForm({
   const [draft, setDraft] = useState({
     model: initial.model ?? '',
     duty: initial.duty,
+    role: normalizeChatAgentRole(initial.role ?? 'executor'),
     prompt: initial.systemPrompt,
   });
   const [saving, setSaving] = useState(false);
@@ -148,6 +198,7 @@ export function AgentForm({
       // 空串表示交给 CLI 决定，不写死模型名（模型名会过期）
       model: draft.model.trim() === '' ? null : draft.model.trim(),
       duty: draft.duty.trim(),
+      role: draft.role,
       // 提示词原样保存：前后空白在提示词里可能有意义（分段）
       systemPrompt: draft.prompt,
     });

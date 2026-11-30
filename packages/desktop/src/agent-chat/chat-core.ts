@@ -29,6 +29,7 @@ import {
   chatModePromptBlock,
   type ChatSessionMode,
 } from './chat-session-mode';
+import { rolePromptBlock, type ChatAgentRole } from './chat-role';
 import { autoRoundNote } from './chat-autorun';
 
 /** 一个群聊参与者：真实厂商 + 可选人格 */
@@ -41,6 +42,13 @@ export interface ChatAgent {
   model?: string | null;
   /** 一句话职责，界面直接显示 */
   duty: string;
+  /**
+   * 角色：执行者 / 审查者 / 顾问。
+   *
+   * 省略等同 executor —— 存量数据与旧调用方拿到的是迁移前的行为。
+   * 审查者 / 顾问的只读由 `speakerPermission` 在调度层强制，不依赖提示词。
+   */
+  role?: ChatAgentRole;
   /** 人格提示词；空串表示只用人格中的默认风格 */
   systemPrompt: string;
   /** 该参与者的 claude/codex/gemini 会话 id；null 表示还没发过言 */
@@ -437,7 +445,10 @@ export function buildChatPrompt(opts: BuildPromptOpts): string {
   const incoming =
     roundSoFar.length > 0 ? roundSoFar.map(messageLine).join('\n\n') : '';
 
-  const roleBlock = agent.systemPrompt.trim() ? `${agent.systemPrompt}\n\n` : '';
+  // 角色段只对审查者 / 顾问生成文字；执行者返回空串，保持存量提示词逐字不变
+  const roleHint = rolePromptBlock(agent.role);
+  const roleText = [roleHint, agent.systemPrompt.trim()].filter(Boolean).join('\n\n');
+  const roleBlock = roleText ? `${roleText}\n\n` : '';
 
   const peerHint = peers && peers.length > 0 ? `（群里还有：${peers.join('、')}）\n\n` : '';
 

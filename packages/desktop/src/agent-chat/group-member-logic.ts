@@ -55,6 +55,7 @@ export function buildMember(provider: string, existing: readonly { key: string }
     model: tpl?.model ?? null,
     duty: tpl?.duty ?? '',
     systemPrompt: tpl?.systemPrompt ?? '',
+    role: tpl?.role ?? 'executor',
   };
 }
 
@@ -67,6 +68,7 @@ export function memberToAgent(member: GroupMember): ChatAgent {
     model: member.model,
     duty: member.duty,
     systemPrompt: member.systemPrompt,
+    role: member.role ?? 'executor',
     // 新加入当前会话的人还没发过言：不带任何别的会话的钥匙
     sessionId: null,
   };

@@ -150,6 +150,37 @@ describe('collectLedgerEntries：dirtyBefore 决定撤销时从哪取原文', ()
     expect(entries.map((e) => e.path)).toEqual(['src/a.ts']);
   });
 
+  it('按人归属：多人轮次按路径记到具体发言人', () => {
+    // 写档强制串行，轮内多执行者各改一部分是常态；
+    // 账本要回答的是「这个文件是谁动的」，只能记在 file 行上
+    const c = capture([]);
+    const entries = collectLedgerEntries(
+      c,
+      [stamp('src/a.ts', 10, 100, '??'), stamp('src/b.ts', 10, 100, '??')],
+      { byAgent: new Map([['src/b.ts', 'codex']]) },
+    );
+    expect(entries.map((e) => [e.path, e.agentKey])).toEqual([
+      ['src/a.ts', null],
+      ['src/b.ts', 'codex'],
+    ]);
+  });
+
+  it('单人轮次用 sole 兜底：不必逐人快照也能归属', () => {
+    const c = capture([]);
+    const entries = collectLedgerEntries(c, [stamp('src/a.ts', 10, 100, '??')], {
+      byAgent: new Map(),
+      sole: 'claude',
+    });
+    expect(entries[0]?.agentKey).toBe('claude');
+  });
+
+  it('没有归属信息时留空，绝不猜一个人名', () => {
+    // 旧账本与算不出逐人快照的轮次属于这一类：宁可为空，也不能归错人
+    const c = capture([]);
+    const entries = collectLedgerEntries(c, [stamp('src/a.ts', 10, 100, '??')]);
+    expect(entries[0]?.agentKey ?? null).toBeNull();
+  });
+
   it('size 仍是 -1 的「轮前已不存在」不算 dirtyBefore', () => {
     // size=-1 是 snapshotWorkspace 对 stat 失败的记法（文件当时被删了）
     const c = capture([stamp('src/gone.ts', -1, -1)], { 'src/gone.ts': 'x' });

@@ -225,7 +225,14 @@ export interface ChatEventPayload {
    * 主进程直接带上来，是为了让界面不必为了显示一个列表再走一趟 IPC ——
    * 撤销时仍会按 `roundId` 从库里取权威明细。
    */
-  files?: Array<{ path: string; changeKind?: 'created' | 'modified' | 'deleted' }>;
+  files?: Array<{
+    path: string;
+    changeKind?: 'created' | 'modified' | 'deleted';
+    /** 改动归属的显示名；无法归属时为 undefined（旧账本 / 算不出逐人快照） */
+    agentName?: string;
+  }>;
+  // 注：上面这份是「IPC 收到的原始形状」（字段全可选，因为边界是 any），
+  // 与 `WriteLedgerFile`（内部已归一化）刻意不同形，不能合并。
   /** `write-ledger` 专用：整轮不可撤销的原因（非 git 仓库 / 备份失败等） */
   unavailableReason?: string;
   /** `round-phase` 专用：本轮序号、总硬顶与阶段 */
@@ -293,9 +300,23 @@ export interface RoundInfo {
  * `chat-events` 会绕成 `store → events → logic → store` 的循环。
  * 这里只放类型，编译后消失，两边都拿得到同一份定义。
  */
+/**
+ * 账本里的一条文件改动。
+ *
+ * 主进程（`electron/ipc/chat-events-type.ts`）与渲染层共用这一份：
+ * 两处各写一遍会被重构门禁判成 duplicated-code，而那正是「改一处忘另一处」
+ * 这类只在运行时炸的缺陷的温床（IPC 边界是 any，编译器看不见）。
+ */
+export interface WriteLedgerFile {
+  path: string;
+  changeKind: 'created' | 'modified' | 'deleted';
+  /** 改动归属的显示名；无法归属时为 undefined（旧账本 / 算不出逐人快照） */
+  agentName?: string;
+}
+
 export interface WriteLedgerState {
   roundId: string;
-  files: Array<{ path: string; changeKind: 'created' | 'modified' | 'deleted' }>;
+  files: WriteLedgerFile[];
   /** 非空表示这一轮退不回去，界面要明说而不是给一个点不动的按钮 */
   unavailableReason: string | null;
 }

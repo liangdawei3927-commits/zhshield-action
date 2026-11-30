@@ -48,6 +48,8 @@ export interface ChatWriteFileRow {
   /** 0 / 1：轮前是否已有未提交改动 */
   dirty_before: number;
   backup_rel: string | null;
+  /** 改动归属（迁移 024）；NULL = 旧账本或无法归属 */
+  agent_key: string | null;
   restored_at: string | null;
 }
 
@@ -66,6 +68,12 @@ export interface InsertChatWriteFileParams {
   dirtyBefore: boolean;
   /** 备份文件名；NULL 表示撤回原文要走 `base_commit` */
   backupRel: string | null;
+  /**
+   * 这个文件是哪位参与者改的；NULL = 无法归属（旧账本 / 多执行者未存逐人快照）。
+   *
+   * 宁可留空也不猜：账本是审计记录，猜错比留空更糟。
+   */
+  agentKey?: string | null;
 }
 
 /**
@@ -83,7 +91,7 @@ export function insertChatWriteRound(
     'INSERT INTO chat_write_round (id, session_id, project_path, base_commit, status, unavailable_reason, file_count) VALUES (?, ?, ?, ?, ?, ?, ?)',
   );
   const insertFile = db.prepare(
-    'INSERT INTO chat_write_file (round_id, path, change_kind, dirty_before, backup_rel) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO chat_write_file (round_id, path, change_kind, dirty_before, backup_rel, agent_key) VALUES (?, ?, ?, ?, ?, ?)',
   );
 
   db.transaction(() => {
@@ -97,7 +105,14 @@ export function insertChatWriteRound(
       files.length,
     );
     for (const f of files) {
-      insertFile.run(round.id, f.path, f.changeKind, f.dirtyBefore ? 1 : 0, f.backupRel);
+      insertFile.run(
+        round.id,
+        f.path,
+        f.changeKind,
+        f.dirtyBefore ? 1 : 0,
+        f.backupRel,
+        f.agentKey ?? null,
+      );
     }
   })();
 

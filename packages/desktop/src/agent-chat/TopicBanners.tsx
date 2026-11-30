@@ -46,7 +46,11 @@ export function WriteLedgerBanner({
   t: T;
 }) {
   const unavailable = ledger.unavailableReason !== null;
-  const shown = ledger.files.slice(0, 3).map((f) => f.path);
+  // 能归属到人时带上名字：用户要回答的是「这个文件是谁改的」，
+  // 只列路径时还得自己回看发言去猜
+  const shown = ledger.files
+    .slice(0, 3)
+    .map((f) => (f.agentName ? `${f.path}（${f.agentName}）` : f.path));
   const more = ledger.files.length > 3 ? ` 等 ${ledger.files.length} 个文件` : '';
 
   return (

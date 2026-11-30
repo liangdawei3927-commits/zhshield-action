@@ -22,7 +22,6 @@ import { randomUUID } from 'node:crypto';
 import {
   addChatSessionCost,
   appendChatMessage,
-  insertChatWriteRound,
   setChatAgentSessionId,
   type ChatAttachmentRef,
 } from '@zh/db';
@@ -44,12 +43,9 @@ import { mcpConfigPathFor, type PreparedMcp } from '../mcp-prepare';
 import { mcpPromptNote } from '../agent-channels/mcp-injection';
 import type { McpTier } from '../mcp-tier';
 import { finishWriteAudit, snapshotWorkspace, type WorkspaceSnapshot } from './chat-write-audit';
-import {
-  beginWriteRound,
-  collectLedgerEntries,
-  shouldRecordRound,
-  type RoundCapture,
-} from './chat-write-ledger';
+import { makeAttribution, trackSpeakerChanges } from './chat-round-attribution';
+import { recordWriteLedger } from './chat-round-ledger';
+import { beginWriteRound, type RoundAttribution, type RoundCapture } from './chat-write-ledger';
 import type { ChatEvent } from './chat-events-type';
 import { makeRoundSinks, type RoundSinks } from './chat-round-sinks';
 import { toChatMessage } from './chat-agents';
@@ -332,6 +328,8 @@ async function runSerial(
   opts: RoundOpts,
   buildPrompt: PromptBuilder,
   sinks: RoundSinks,
+  /** 多执行者时逐人快照：写档强制串行，故「这一位在跑」= 这段时间 */
+  attribution?: RoundAttribution,
 ): Promise<SpokenResult[]> {
   const { win, db, sessionId, speakers, emit } = opts;
   const done: SpokenResult[] = [];
@@ -364,6 +362,10 @@ async function runSerial(
       onTodo: sinks.todo,
     });
     done.push(r);
+    // 只有能写的人值得一次快照：审查者 / 顾问只读，不会改动任何文件
+    if (attribution && canWriteFiles(speakerPermission(agent.role, opts.permission))) {
+      await trackSpeakerChanges(opts.projectPath as string, attribution, agent.key);
+    }
   }
 
   return done;
@@ -415,69 +417,6 @@ function reportAllFailed(opts: RoundOpts, results: SpokenResult[], warning: stri
       (warning ? `\n${warning}` : ''),
   });
   return true;
-}
-
-/**
- * 本轮改动记账（改动账本）。
- *
- * ## 为什么落库失败必须吞掉
- *
- * 账本是**附加价值**，不是讨论的必要环节。数据库写不进去（磁盘满、表锁）时，
- * 正确的行为是「这一轮照常结束，只是没有撤销入口」，而不是让整轮群聊以一条
- * 红色错误收场 —— 用户已经等了几十秒的讨论，不该因为一块附带功能丢掉。
- *
- * ## 为什么「算不出改动」时仍然要记
- *
- * `collectLedgerEntries` 只在 `after` 快照可用时能算出文件列表。但
- * `capture.unavailableReason` 非空（轮前脏文件过多 / 备份写失败）本身就是
- * 一条用户必须知道的事实：这一轮**退不回去**。把它记成 `unavailable` 状态，
- * 界面能明确说「本轮改动无法撤销」；不记的话用户点撤销才发现，正是本仓
- * 反复拒绝的假开关。
- */
-function recordWriteLedger(opts: {
-  db: RoundOpts['db'];
-  sessionId: string;
-  capture: RoundCapture | null;
-  after: WorkspaceSnapshot | null;
-  emit: (win: BrowserWindow, e: ChatEvent) => void;
-  win: BrowserWindow;
-}): number {
-  const { capture, after } = opts;
-  if (!capture) return 0;
-
-  const entries = after?.ok ? collectLedgerEntries(capture, after.stamps) : [];
-  if (!shouldRecordRound(capture, entries)) return entries.length;
-
-  try {
-    insertChatWriteRound(
-      opts.db,
-      {
-        id: capture.roundId,
-        sessionId: opts.sessionId,
-        projectPath: capture.projectPath,
-        baseCommit: capture.baseCommit,
-        status: capture.unavailableReason === null ? 'done' : 'unavailable',
-        unavailableReason: capture.unavailableReason,
-      },
-      entries.map((e) => ({
-        path: e.path,
-        changeKind: e.changeKind,
-        dirtyBefore: e.dirtyBefore,
-        backupRel: e.backupRel,
-      })),
-    );
-  } catch {
-    // 见函数头：账本落不上不该拖垮一轮讨论；改动仍然发生了，条数照实返回
-    return entries.length;
-  }
-
-  opts.emit(opts.win, {
-    type: 'write-ledger',
-    roundId: capture.roundId,
-    files: entries.map((e) => ({ path: e.path, changeKind: e.changeKind })),
-    unavailableReason: capture.unavailableReason ?? undefined,
-  });
-  return entries.length;
 }
 
 /**
@@ -569,6 +508,7 @@ async function closeRound(
   opts: RoundOpts,
   ctx: { before: WorkspaceSnapshot | null; capture: RoundCapture | null },
   results: SpokenResult[],
+  attribution?: RoundAttribution,
 ): Promise<RoundSummary> {
   const { win, db, sessionId, emit } = opts;
   const { before, capture } = ctx;
@@ -581,7 +521,16 @@ async function closeRound(
 
   const after = before !== null ? await snapshotWorkspace(opts.projectPath as string) : null;
   const warning = await finishWriteAudit(opts.projectPath, opts.permission, before, after);
-  const changedFiles = recordWriteLedger({ db, sessionId, capture, after, emit, win });
+  const changedFiles = recordWriteLedger({
+    db,
+    sessionId,
+    capture,
+    after,
+    emit,
+    win,
+    attribution,
+    agents: opts.groupAgents ?? opts.speakers,
+  });
 
   // 统一落库并推送：两种模式的收尾逻辑不分叉
   emitDone(opts, results);
@@ -624,8 +573,9 @@ export async function runRound(opts: RoundOpts): Promise<RoundSummary> {
   const serial =
     opts.mode === undefined ? opts.serial === true : chatModeSerial(opts.mode);
   const sinks = makeRoundSinks({ win: opts.win, speakers, emit: opts.emit });
+  const attribution = makeAttribution(opts.speakers, opts.permission, ctx.before);
   const results = shouldRunSerial(serial, opts.permission)
-    ? await runSerial(opts, makePromptBuilder(opts, peers), sinks)
+    ? await runSerial(opts, makePromptBuilder(opts, peers), sinks, attribution)
     : await runConcurrent(opts, makePromptBuilder(opts, peers), sinks);
-  return closeRound(opts, ctx, results);
+  return closeRound(opts, ctx, results, attribution);
 }

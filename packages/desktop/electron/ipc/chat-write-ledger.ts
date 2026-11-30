@@ -219,6 +219,23 @@ export async function beginWriteRound(opts: {
 export type LedgerEntry = InsertChatWriteFileParams;
 
 /**
+ * 一轮的改动归属。
+ *
+ * - `sole`：本轮只有一个能写的人 —— 全部改动直接归它，不必逐人快照；
+ * - `byAgent`：多个能写的人时，每跑完一位取一次快照，把这段时间变化的文件
+ *   记到它名下（写档强制串行，所以「这段时间」等于「这一位在跑」）。
+ *
+ * 两者都没有时，条目落 `agent_key = NULL`：旧账本与算不出归属的轮次
+ * 宁可留空，也不能猜一个名字。
+ */
+export interface RoundAttribution {
+  byAgent: Map<string, string>;
+  sole?: string;
+  /** 逐人快照的基准；每跑完一位前移到最新 */
+  stamps?: readonly FileStamp[];
+}
+
+/**
  * 轮后记账：把「本轮真正改了哪些文件」算出来。
  *
  * `after` 由调用方传入（与 `finishWriteAudit` 共用一次快照，避免重复跑 git status）。
@@ -227,6 +244,8 @@ export type LedgerEntry = InsertChatWriteFileParams;
 export function collectLedgerEntries(
   capture: RoundCapture,
   after: readonly FileStamp[],
+  /** 改动归属：路径 → 参与者 key；单人轮次用 `sole` 兜底 */
+  attribution?: { byAgent: ReadonlyMap<string, string>; sole?: string },
 ): LedgerEntry[] {
   return findLedgerChanges(capture.before, after)
     // 账本自己的备份目录必须自己排除，不能指望用户的 .gitignore 恰好写了
@@ -239,6 +258,8 @@ export function collectLedgerEntries(
       changeKind: c.kind,
       dirtyBefore: capture.before.some((f) => f.path === c.path && f.size >= 0),
       backupRel: capture.backups[c.path] ?? null,
+      // 宁可留空也不猜：归错人比没有归属更糟（账本是审计记录）
+      agentKey: attribution?.byAgent.get(c.path) ?? attribution?.sole ?? null,
     }));
 }
 

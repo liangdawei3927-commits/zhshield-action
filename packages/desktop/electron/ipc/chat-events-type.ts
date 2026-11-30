@@ -7,7 +7,12 @@
  *
  * 每条 agent 事件都带 provider / providerLabel：跨厂商群聊里
  * 「这条是谁说的」是首要信息，界面要据此配色与分区显示。
+ *
+ * 形状相同的载荷一律从 `chat-contract.ts` 派生，不在这里重写：
+ * 重写会被门禁判成 duplicated-code，而「改一端忘另一端」的缺陷
+ * 在 IPC 边界（any）上编译器抓不到。
  */
+import type { WriteLedgerFile } from '../../src/agent-chat/chat-contract';
 
 export interface AgentEventBase {
   agentKey: string;
@@ -102,7 +107,7 @@ export type ChatEvent =
       /** 账本轮次 id，撤销时按它取明细 */
       roundId: string;
       /** 本轮改了哪些文件（供界面直接列出，不必再查库） */
-      files: Array<{ path: string; changeKind: 'created' | 'modified' | 'deleted' }>;
+      files: WriteLedgerFile[];
       /** 整轮不可撤销的原因（不是 git 仓库 / 脏文件过多 / 备份写失败） */
       unavailableReason?: string;
     }

@@ -24,6 +24,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { isUsefulSelection, selectionLineSpan, type LineSpan } from './selection-to-range';
+import { createRestoreTimer, type RestoreTimer } from '../components/ui/restore-timer';
 
 /** 工具条相对选区的位置（容器坐标系，已做边界夹取） */
 interface ToolbarPos {
@@ -193,6 +194,18 @@ export function SelectionToolbar({ hostRef, onCopyLines }: SelectionToolbarProps
    * 到底有没有复制成功，然后反复点。
    */
   const [copied, setCopied] = useState<string | null>(null);
+  /**
+   * 「已复制」1.5 秒后自己消失。
+   *
+   * 连点要去重（否则第一个定时器会提前抹掉第二次提示）、卸载要清
+   * （否则关掉面板后还会对已卸载组件写 state），两条都在
+   * `createRestoreTimer` 里，见那里的注释。
+   */
+  const restoreRef = useRef<RestoreTimer | null>(null);
+  if (restoreRef.current === null) {
+    restoreRef.current = createRestoreTimer(() => setCopied(null), 1500);
+  }
+  useEffect(() => () => restoreRef.current?.dispose(), []);
 
   if (!span || !pos) return null;
 
@@ -213,7 +226,7 @@ export function SelectionToolbar({ hostRef, onCopyLines }: SelectionToolbarProps
         onClick={() => {
           onCopyLines(span);
           setCopied(key);
-          window.setTimeout(() => setCopied(null), 1500);
+          restoreRef.current?.schedule();
         }}
         className="text-[12px] px-2 h-6 rounded border border-zh-line bg-zh-bg text-zh-ink cursor-pointer hover:bg-zh-card transition-colors whitespace-nowrap"
         title={t('docs.copySelectionHint')}

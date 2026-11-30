@@ -21,7 +21,8 @@
  * - **正在生成**（流式增量）—— 首个 token 约 20 秒才到，这期间必须让用户看到在动
  * - **失败**（红底 + 原因）—— 空台词 ≠ 没说话
  */
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createRestoreTimer, type RestoreTimer } from '../components/ui/restore-timer';
 import type { ChatAgent, ChatMessage } from './chat-core';
 import type { StreamingMap } from './chat-logic';
 import { catalogEntry, providerColor, providerDisplayName } from './provider-catalog';
@@ -212,14 +213,24 @@ function UserMessageActions({
   onRetract?: (m: ChatMessage) => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /**
+   * 「已复制」1.5 秒后自己消失。
+   *
+   * 定时器的生命周期交给 `createRestoreTimer`：卸载要清（否则切会话后会对
+   * 已卸载组件写 state）、连点要去重（否则第一个定时器会提前抹掉第二次提示）。
+   * 消息列表里有几十条，每条都持有一个定时器，这两条都不是理论问题。
+   */
+  const restoreRef = useRef<RestoreTimer | null>(null);
+  if (restoreRef.current === null) {
+    restoreRef.current = createRestoreTimer(() => setCopied(false), 1500);
+  }
+  useEffect(() => () => restoreRef.current?.dispose(), []);
 
   /** 复制正文到系统剪贴板；Electron 渲染层有 `navigator.clipboard`，无则静默降级 */
   const copy = (): void => {
     const done = (): void => {
       setCopied(true);
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => setCopied(false), 1500);
+      restoreRef.current?.schedule();
     };
     const clip = navigator.clipboard;
     if (clip?.writeText) void clip.writeText(message.content).then(done, done);

@@ -63,27 +63,31 @@ describe('outOfScopePaths：档位范围真的参与判定', () => {
   const before = [stamp('docs/readme.md')];
   const after = [stamp('docs/readme.md', 12), stamp('src/a.ts'), stamp('pnpm-lock.yaml')];
 
-  it('docs 档把源码与锁文件都判为越界', () => {
-    expect(outOfScopePaths('docs', before, after)).toEqual(['pnpm-lock.yaml', 'src/a.ts']);
+  it('manual 档只在锁文件上越界', () => {
+    expect(outOfScopePaths('manual', before, after)).toEqual(['pnpm-lock.yaml']);
   });
 
-  it('code 档只把锁文件判为越界', () => {
-    expect(outOfScopePaths('code', before, after)).toEqual(['pnpm-lock.yaml']);
+  it('auto 档项目内文件都放行', () => {
+    expect(outOfScopePaths('auto', before, after)).toEqual([]);
   });
 
-  it('all 档项目内文件都放行', () => {
-    expect(outOfScopePaths('all', before, after)).toEqual([]);
+  it('plan 档什么都不放行（它本就不该动文件）', () => {
+    expect(outOfScopePaths('plan', before, after)).toEqual([
+      'docs/readme.md',
+      'pnpm-lock.yaml',
+      'src/a.ts',
+    ]);
   });
 });
 
 describe('auditWarning：措辞是「检测到 / 请检查」，不是「已阻止」', () => {
   it('干净一轮返回 null，不打扰用户', () => {
-    expect(auditWarning('code', [])).toBeNull();
+    expect(auditWarning('manual', [])).toBeNull();
   });
 
   it('越界时带档位、文件名、可操作指引，并如实说明系统无法强制阻止', () => {
-    const w = auditWarning('docs', ['src/a.ts', 'package.json']);
-    expect(w).toContain('【改文档】');
+    const w = auditWarning('manual', ['src/a.ts', 'package.json']);
+    expect(w).toContain('【手动模式】');
     expect(w).toContain('src/a.ts');
     expect(w).toContain('package.json');
     expect(w).toContain('检测到');
@@ -95,15 +99,15 @@ describe('auditWarning：措辞是「检测到 / 请检查」，不是「已阻�
 
   it('超过 5 个越界文件时折叠，不刷屏', () => {
     const many = Array.from({ length: 8 }, (_, i) => `src/f${i}.ts`);
-    const w = auditWarning('docs', many);
+    const w = auditWarning('manual', many);
     expect(w).toContain('等 8 个文件');
     expect(w).toContain('src/f0.ts');
     expect(w).not.toContain('src/f7.ts');
   });
 
   it('无法核对时明确给出原因，绝不静默跳过', () => {
-    const w = auditWarning('all', [], '当前目录不是可用的 Git 仓库');
-    expect(w).toContain('【全允许】');
+    const w = auditWarning('auto', [], '当前目录不是可用的 Git 仓库');
+    expect(w).toContain('【自动模式】');
     expect(w).toContain('无法自动核对');
     expect(w).toContain('git diff');
   });

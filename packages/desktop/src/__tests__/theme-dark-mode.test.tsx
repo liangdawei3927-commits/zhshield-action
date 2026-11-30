@@ -30,15 +30,39 @@ import { fileURLToPath } from 'node:url';
 const SRC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CSS = readFileSync(join(SRC_DIR, 'index.css'), 'utf-8');
 
-/** 取出某个选择器块里的 `--zh-x: R G B;` 三元组（浅色 `:root` / 深色 `[data-theme='dracula']`） */
-function tokensOf(selector: string): Record<string, string> {
+/**
+ * 取出某个选择器块里**所有** `--zh-*: value;` 声明（不限于颜色三元组）。
+ *
+ * 早先只抓 `--zh-x: R G B;` 三元组，因为当时唯一要查的缺陷是「颜色 token 写错名」。
+ * 但 token 里还有长度类（`--zh-header-nav-h: 60px`）、字体栈等非颜色值 ——
+ * 判断「这个变量存不存在」时必须把它们算进去，否则引用一个真实存在的
+ * 布局变量会被误报成未定义（2026-11-30 看图浮层踩到）。
+ */
+function declarationsOf(body: string): string[] {
+  const names: string[] = [];
+  for (const m of body.matchAll(/--(zh-[a-z0-9-]+)\s*:/g)) names.push(m[1] as string);
+  return names;
+}
+
+/** 某个选择器块的声明体 */
+function blockOf(selector: string): string {
   const at = CSS.indexOf(selector);
   expect(at, `index.css 里找不到 ${selector}`).toBeGreaterThan(-1);
   const start = CSS.indexOf('{', at) + 1;
   const end = CSS.indexOf('}', start);
-  const body = CSS.slice(start, end);
+  return CSS.slice(start, end);
+}
+
+/**
+ * 取出某个选择器块里的 `--zh-x: R G B;` 三元组（浅色 `:root` / 深色 `[data-theme='dracula']`）。
+ *
+ * 只收颜色：对比度计算需要对三通道做算术，长度 / 字体栈塞进来会让 `luminance` 读出 NaN。
+ */
+function tokensOf(selector: string): Record<string, string> {
   const map: Record<string, string> = {};
-  for (const m of body.matchAll(/--(zh-[a-z0-9-]+):\s*([0-9]+ [0-9]+ [0-9]+);/g)) {
+  for (const m of blockOf(selector).matchAll(
+    /--(zh-[a-z0-9-]+):\s*([0-9]+ [0-9]+ [0-9]+);/g,
+  )) {
     map[m[1] as string] = m[2] as string;
   }
   return map;
@@ -46,6 +70,16 @@ function tokensOf(selector: string): Record<string, string> {
 
 const LIGHT = tokensOf(':root');
 const DARK: Record<string, string> = { ...LIGHT, ...tokensOf("[data-theme='dracula']") };
+
+/**
+ * 所有已定义的 `--zh-*` 名字（颜色 + 长度 + 字体栈…），三个主题块合起来。
+ *
+ * 用于「引用了就必须定义」那条：它问的是**存在性**，不是颜色。
+ */
+const DEFINED = new Set<string>([
+  ...declarationsOf(blockOf(':root')),
+  ...declarationsOf(blockOf("[data-theme='dracula']")),
+]);
 
 /** 相对亮度（WCAG 2.1） */
 function luminance(rgb: string): number {
@@ -99,10 +133,26 @@ describe('主题 token：引用了就必须定义', () => {
     const undefinedRefs: string[] = [];
     for (const { path, source } of chatSources()) {
       for (const m of stripComments(source).matchAll(/var\(--(zh-[a-z0-9-]+)/g)) {
-        if (!LIGHT[m[1] as string]) undefinedRefs.push(`${path}: --${m[1]}`);
+        if (!DEFINED.has(m[1] as string)) undefinedRefs.push(`${path}: --${m[1]}`);
       }
     }
     expect(undefinedRefs).toEqual([]);
+  });
+
+  /**
+   * 自证这条检查**不是靠空集合过关**。
+   *
+   * `DEFINED` 早先只收颜色三元组，于是布局类 token（`--zh-header-nav-h: 60px`）
+   * 会被误报成未定义；修法是改成收所有 `--zh-*` 声明。但放宽之后必须确认
+   * 「真的没有的变量」仍会被抓到 —— 否则这条断言就退化成永远为真。
+   * 这里用一个**必然不存在**的名字走同一条判定路径。
+   */
+  it('检查本身有效：不存在的变量会被判为未定义', () => {
+    const probe = 'zz-definitely-absent';
+    expect(DEFINED.has(probe)).toBe(false);
+    // 颜色类与布局类都必须真的在集合里（两类各取一个代表）
+    expect(DEFINED.has('zh-bg-primary')).toBe(true);
+    expect(DEFINED.has('zh-header-nav-h')).toBe(true);
   });
 
   it('深色主题覆盖了四套语义色阶的「底纹档」与「文字档」', () => {
@@ -151,7 +201,7 @@ describe('深色下的对比度（WCAG，正文 ≥4.5 / 次要 ≥3）', () => 
     { label: '缺失成员提示', fg: 'zh-warning-700', bg: 'zh-warning-50', min: 4.5 },
     { label: '删除确认警告块', fg: 'zh-danger-700', bg: 'zh-danger-100', min: 4.5 },
     { label: '停止按钮', fg: 'zh-danger-700', bg: 'zh-danger-50', min: 4.5 },
-    { label: '管理Agent 按钮', fg: 'zh-brand-700', bg: 'zh-brand-50', min: 4.5 },
+    { label: '群管理 按钮', fg: 'zh-brand-700', bg: 'zh-brand-50', min: 4.5 },
     { label: '输入框文字', fg: 'zh-ink', bg: 'zh-bg-tertiary', min: 4.5 },
     { label: '时间戳（卡片底）', fg: 'zh-muted', bg: 'zh-bg-tertiary', min: 3 },
   ];

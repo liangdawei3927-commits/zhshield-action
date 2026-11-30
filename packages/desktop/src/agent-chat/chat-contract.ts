@@ -67,6 +67,14 @@ export interface ChatGroupSummary {
    * 的主要线索 —— 只看群名 + 成员色点，五个群长得几乎一样。
    */
   lastMessage: GroupLastMessage | null;
+  /**
+   * 是否有「上次读之后 AI 的发言」（迁移 021 的 `last_read_at` 与消息时间比较得出）。
+   *
+   * 由主进程算好再回传，而不是让渲染层拿消息列表自己数 —— 侧边栏只拿到
+   * 最后一条摘要，数不出「中间漏了几条」。红点只在 `unread && !active` 时画：
+   * 当前正打开着的群，红点没有意义。
+   */
+  unread: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -125,8 +133,8 @@ export interface SendPayload {
   /** @deprecated 请改用 `mode`；旧二档开关，仅在未传 `mode` 时生效 */
   serial?: boolean;
   /**
-   * 权限档位；主进程会再归一化一次，缺省/脏值一律按 discuss 处理。
-   * 任何写档（docs / code / all）下主进程强制串行，多家并发写同一工作区必然互相覆盖。
+   * 权限档位；主进程会再归一化一次，缺省/脏值一律按 plan 处理。
+   * 手动 / 自动两档下主进程强制串行，多家并发写同一工作区必然互相覆盖。
    */
   permission?: ChatPermission;
 }

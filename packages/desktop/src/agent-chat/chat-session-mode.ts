@@ -101,8 +101,8 @@ export function chatModeHint(mode: ChatSessionMode): string {
 /**
  * 换话题 / 新建话题时的模式回落：执行档降回交流，其余不动。
  *
- * 执行档是唯一会改文件的一档，且它会顺带把权限抬到「可改代码」。换话题时
- * 权限已被强制退回只讨论，模式若还停在「执行」，界面就会出现「执行 + 只讨论」
+ * 执行档是唯一会改文件的一档，且它会顺带把权限抬到「手动」。换话题时
+ * 权限已被强制退回规划，模式若还停在「执行」，界面就会出现「执行 + 规划」
  * 这种自相矛盾的组合，下一句话直接空转。另外三档只是讨论，跨话题继承无害。
  */
 export function modeOnSessionSwitch(mode: ChatSessionMode): ChatSessionMode {

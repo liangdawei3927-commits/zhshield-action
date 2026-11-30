@@ -16,6 +16,7 @@
 import type { ChatPageVm } from './chat-page-core';
 import { EmptyTopicView, RemoveGroupDialog, TopicPane } from './chat-page-views';
 import { GroupEditorDialog } from './GroupEditorDialog';
+import { AttachmentPreview } from './AttachmentPreview';
 import { DocReader } from '../docs/DocReader';
 import { verifyScopeLabel } from '../agent-verify/verify-logic';
 import { useT } from '../i18n';
@@ -78,6 +79,7 @@ export function ChatCenter({ vm }: { vm: ChatPageVm }) {
           projectPath={vm.projectPath}
           onPickAttachment={vm.attach.pick}
           onRemoveAttachment={vm.attach.remove}
+          onPreviewAttachment={vm.setAttachmentPreview}
           showAgents={vm.showAgents}
           bottomRef={vm.bottomRef}
           setDraft={vm.setDraft}
@@ -96,11 +98,17 @@ export function ChatCenter({ vm }: { vm: ChatPageVm }) {
   );
 }
 
-/** 两个页面级弹窗：删群确认 + 群设置（新建） */
+/** 页面级弹窗：删群确认 + 群设置 + 附件大图 */
 export function ChatPageDialogs({ vm }: { vm: ChatPageVm }) {
   const target = vm.pendingRemoveGroup;
   return (
     <>
+      {/*
+        看图浮层。挂这里而不是输入卡片里：卡片是 `Bounce`（带 transform），
+        `fixed` 后代会被它当成包含块，遮罩就只盖住那张卡片了。
+      */}
+      <AttachmentPreview item={vm.attachmentPreview} onClose={() => vm.setAttachmentPreview(null)} />
+
       <RemoveGroupDialog
         target={target}
         onConfirm={() => {

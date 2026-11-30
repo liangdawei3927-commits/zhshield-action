@@ -76,6 +76,7 @@ describe('WorkBuddy 官方 LOGO', () => {
       providers: ['workbuddy'],
       lastActiveAt: '2026-11-26 23:41:00',
       lastMessage: null,
+      unread: false,
       created_at: '2026-11-26 23:41:00',
       updated_at: '2026-11-26 23:41:00',
     };
@@ -110,6 +111,7 @@ describe('WorkBuddy 官方 LOGO', () => {
       providers: ['claude', 'codex', 'cursor', 'workbuddy'],
       lastActiveAt: '2026-11-26 23:41:00',
       lastMessage: null,
+      unread: false,
       created_at: '2026-11-26 23:41:00',
       updated_at: '2026-11-26 23:41:00',
     };

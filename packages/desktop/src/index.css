@@ -486,3 +486,28 @@ body {
     transform: translateX(300%);
   }
 }
+
+/* ─── 群行未读红点：1 秒一个呼吸周期（不透明度 100% ↔ 60%） ───
+ * 用低频呼吸而不是快闪：侧边栏长期在视野里，高频频闪既刺眼又有光敏风险
+ * （WCAG 2.3.1 的判据是每秒 3 次以上的闪烁）。系统开了「减弱动态效果」
+ * 时直接停掉动画 —— 红点本身仍在，只是不再呼吸，信息不依赖动画传达。
+ */
+@keyframes zh-unread-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+.zh-unread-dot {
+  animation: zh-unread-pulse 1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zh-unread-dot {
+    animation: none;
+  }
+}

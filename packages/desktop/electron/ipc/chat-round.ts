@@ -143,7 +143,7 @@ export interface SpeakOpts {
   prompt: string;
   projectPath: string | null;
   signal: AbortSignal;
-  /** 档位缺省/脏值一律按 discuss 处理，绝不在这一层猜 */
+  /** 档位缺省/脏值一律按 plan 处理，绝不在这一层猜 */
   permission?: ChatPermission;
   /**
    * 本轮已落盘的 MCP 配置与档位；缺省表示不接码盾 MCP。
@@ -478,7 +478,7 @@ function recordWriteLedger(opts: {
  * 全仓遍历），且都必须早于任何一家开跑 —— 等 Agent 动过文件再备份，备份到的
  * 就是它改完之后的样子，那个账本毫无意义。
  *
- * 只讨论档两者都不做：它跑的是只读 CLI，不会动文件；留个空账本只会让撤销列表
+ * 规划档两者都不做：它跑的是只读 CLI，不会动文件；留个空账本只会让撤销列表
  * 里多出一堆点不动的轮次。
  */
 async function openRound(opts: RoundOpts): Promise<{

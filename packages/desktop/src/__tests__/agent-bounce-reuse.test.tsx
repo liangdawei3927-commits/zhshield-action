@@ -41,6 +41,7 @@ const COMPOSER: ComposerProps = {
   onConclude: () => {},
   onPickAttachment: () => {},
   onRemoveAttachment: () => {},
+  onPreviewAttachment: () => {},
 };
 
 function railHtml(): string {

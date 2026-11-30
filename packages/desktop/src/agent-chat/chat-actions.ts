@@ -146,6 +146,27 @@ function formatSkipped(skipped: UndoRoundReply['skipped']): string {
 }
 
 /**
+ * 撤回自己的一条发言（用户气泡下方的「返回」按钮）。
+ *
+ * ## 为什么成功后直接从本地列表里移除，而不是重新拉整个会话
+ *
+ * 撤回的是一条用户发言，界面上的效果就是「这句话消失了」；本地列表按 id
+ * 过滤即可，重新走一趟 `getSession` 会把所有消息重建一遍（多一次 IPC，
+ * 也会把正在流式的状态冲掉）。库里的删除才是真源，本地只是跟随。
+ */
+async function dispatchRetract(opts: ChatActionsOpts, messageId: string): Promise<boolean> {
+  const live = currentSession({ activeIdRef: opts.activeIdRef });
+  if (!live) return false;
+  const res = await live.bridge.retractMessage({ sessionId: live.sessionId, messageId });
+  if (!res.ok) {
+    opts.setError(res.error ?? '撤回失败');
+    return false;
+  }
+  opts.setMessages((prev) => prev.filter((m) => m.id !== messageId));
+  return true;
+}
+
+/**
  * 发送一条用户发言。
  *
  * 只把「源文件路径 + 展示名」送给主进程：落盘由它在发送时完成，
@@ -237,5 +258,11 @@ export function useChatActions(opts: ChatActionsOpts) {
     [opts],
   );
 
-  return { send, stop, conclude, saveAgent, removeAgent, undoRound };
+  /** 撤回自己的一条发言（用户气泡下方的「返回」按钮） */
+  const retractMessage = useCallback(
+    async (messageId: string) => dispatchRetract(opts, messageId),
+    [opts],
+  );
+
+  return { send, stop, conclude, saveAgent, removeAgent, undoRound, retractMessage };
 }

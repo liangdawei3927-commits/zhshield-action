@@ -26,7 +26,7 @@ import type { GroupMember } from './chat-contract';
 import type { ChatGroupSummary } from './chat-contract';
 import { parseMentions } from './chat-core';
 import { resolveGroupSession } from './chat-session-sync';
-import { getBridge } from './chat-bridge-types';
+import { getBridge, getGroupsBridge } from './chat-bridge-types';
 import { attachmentLimitError, mergeAttachments, type PendingAttachment } from './chat-attachments';
 
 /**
@@ -112,17 +112,26 @@ export function useSessionSync(opts: {
  *
  * 只在**条数**变化时拉：流式增量的每个字都拉会把 IPC 打满，而预览本来
  * 也只需要「说完的那一句」。首帧跳过，避免一进页面就多打一次查询。
+ *
+ * 顺带把「当前打开着的群」标成已读：用户正看着它，新消息一落库就推进
+ * 已读位点。否则切到别的群时，侧边栏会给自己刚读完的群亮红点 ——
+ * 看上去就是「明明刚看完，却说有新消息」。
  */
-function useGroupPreviewSync(opts: { reload: () => Promise<void>; messageCount: number }): void {
-  const { reload, messageCount } = opts;
+function useGroupPreviewSync(opts: {
+  reload: () => Promise<void>;
+  messageCount: number;
+  activeGroupId: string | null;
+}): void {
+  const { reload, messageCount, activeGroupId } = opts;
   const syncedRef = useRef(false);
   useEffect(() => {
     if (!syncedRef.current) {
       syncedRef.current = true;
       return;
     }
+    if (activeGroupId) void getGroupsBridge()?.markRead(activeGroupId);
     void reload();
-  }, [messageCount, reload]);
+  }, [messageCount, reload, activeGroupId]);
 }
 
 /** 页面级副作用与选中逻辑（滚到底 / 首次建群 / 成员刷新 + 会话对齐） */
@@ -185,7 +194,11 @@ export function useChatPageEffects(opts: {
   }, [activeGroupId, groups.loadMembers]);
 
   const { retry } = useSessionSync({ activeGroupId, chat });
-  useGroupPreviewSync({ reload: groups.reload, messageCount: chat.messages.length });
+  useGroupPreviewSync({
+    reload: groups.reload,
+    messageCount: chat.messages.length,
+    activeGroupId,
+  });
 
   return { bottomRef, retry };
 }

@@ -53,6 +53,11 @@ export interface ChatBridge {
   ) => Promise<{ ok: boolean; agent?: ChatAgent; error?: string }>;
   removeAgent: (p: RemoveAgentPayload) => Promise<{ ok: boolean; error?: string }>;
   send: (p: SendPayload) => Promise<{ ok: boolean; userMessage?: ChatMessage; error?: string }>;
+  /** 撤回自己的一条发言（用户气泡下方的「返回」按钮） */
+  retractMessage: (p: {
+    sessionId: string;
+    messageId: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
   stop: () => Promise<{ ok: boolean; error?: string }>;
   /**
    * 收束：停下论证并产出三项结论，**不打断当前轮**。
@@ -81,6 +86,13 @@ export interface ChatBridge {
   openAttachment: (p: { path: string }) => Promise<{ ok: boolean; error?: string }>;
   builtinAgents: () => Promise<BuiltinAgentTemplate[]>;
   probeChannels: () => Promise<{ ok: boolean; channels?: ChannelProbeInfo[] }>;
+  /**
+   * 本机模型清单：provider → 该通道「本家」口径下读到的模型名。
+   *
+   * 读不到的通道缺省（不是空数组也要当「没有」处理）：渲染层据此回落到内置清单。
+   * 结果在主进程侧带 60 秒缓存，菜单每次打开都可以放心调。
+   */
+  listModels: () => Promise<{ ok: boolean; providers?: Record<string, string[]> }>;
   /** 列出该会话最近几轮的改动账本（新→旧） */
   listWriteRounds: (sessionId: string) => Promise<{
     ok: boolean;
@@ -118,6 +130,8 @@ export interface ChatGroupsBridge {
     providers: string[];
   }) => Promise<{ ok: boolean; error?: string }>;
   remove: (groupId: string) => Promise<{ ok: boolean; error?: string }>;
+  /** 进群即读：推进该群的已读位点（侧边栏红点的唯一清除入口） */
+  markRead: (groupId: string) => Promise<{ ok: boolean; error?: string }>;
   members: (groupId: string) => Promise<{ ok: boolean; members: GroupMember[]; error?: string }>;
   upsertMember: (
     p: GroupMember & { groupId: string },

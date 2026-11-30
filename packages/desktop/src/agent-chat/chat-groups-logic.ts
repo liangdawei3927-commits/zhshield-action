@@ -242,12 +242,26 @@ export function useChatGroups(projectPath: string): ChatGroupsState {
     });
   const memberApi = useMemberActions({ setMembers, setError, reload });
 
+  /**
+   * 选中群 = 进群读消息。
+   *
+   * 顺序是「先本地清红点、再写已读位点」：等列表重新拉回来才清的话，
+   * 点下去会有一段红点仍亮着的空档，看起来像点了没反应。写库失败不回滚本地 ——
+   * 下次 reload 会按库里的真实位点重算，未读不会因此被永久吞掉。
+   */
+  const selectGroup = useCallback((id: string | null) => {
+    setActiveGroupId(id);
+    if (id === null) return;
+    setGroups((prev) => prev.map((g) => (g.id === id && g.unread ? { ...g, unread: false } : g)));
+    void getGroupsBridge()?.markRead(id);
+  }, []);
+
   return {
     groups,
     loading,
     error,
     activeGroupId,
-    selectGroup: setActiveGroupId,
+    selectGroup,
     reload,
     createGroup,
     updateGroup,

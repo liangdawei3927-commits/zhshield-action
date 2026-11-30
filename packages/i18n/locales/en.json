@@ -2360,12 +2360,11 @@
   "chat": {
     "emptyHint": "Start the first round",
     "emptyHint2": "Type below, or use @ to pick which Agents should answer",
-    "disclaimerDocs": "Docs only: Agents may edit .md files and docs/ folders. Answers run serially; actual changes are checked after the round.",
-    "disclaimerCode": "Code enabled: docs, source, tests and project config may change. Dependency manifests, lockfiles and CI stay untouched; answers run serially.",
-    "disclaimerAll": "Full access: any file in this project and local commands. Answers run serially — commit or back up first. Changes are checked after the round.",
     "ledgerTitle": "This round changed {count} file(s): ",
     "ledgerUndo": "Undo this round",
-    "ledgerUnavailable": "This round can't be undone: {reason}. Check with git yourself."
+    "ledgerUnavailable": "This round can't be undone: {reason}. Check with git yourself.",
+    "disclaimerManual": "Manual mode: the Agent asks before every file change and only proceeds once you approve. Answers run serially; actual changes are checked after the round.",
+    "disclaimerAuto": "Auto mode: the Agent decides which files to change and commands to run, and only asks when it is unsure. Answers run serially — commit or back up first."
   },
   "agentVerify": {
     "button": "Cross-check with agents",

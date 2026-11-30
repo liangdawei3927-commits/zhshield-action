@@ -17,7 +17,8 @@ import type { ChatMessage } from '../agent-chat/chat-core';
 import type { ChatAgent } from '../agent-chat/chat-core';
 
 const AGENTS = [
-  { key: 'a1', name: '架构师', provider: 'claude', duty: '结构', systemPrompt: '' },
+  { key: 'a1', name: '架构师', provider: 'claude', model: null, duty: '结构', systemPrompt: '' },
+  { key: 'a2', name: 'Claude', provider: 'claude', model: 'opus', duty: '推理', systemPrompt: '' },
 ] as unknown as ChatAgent[];
 
 const USER_MSG: ChatMessage = {
@@ -71,5 +72,75 @@ describe('用户发言的行头', () => {
   it('我自己说的话里出现「你」字（正文）不受影响', () => {
     const html = render([{ ...USER_MSG, content: '你觉得呢' }]);
     expect(html).toContain('你觉得呢');
+  });
+});
+
+/**
+ * 署名后面那一格写的是「当前模型」，不是重复的厂商名（2026-12-01）。
+ *
+ * 用户原话：「每个厂商名字后面有用其他颜色的文字重复了一下名字，这个多余了，
+ * 把后面重复的那个名字改成当前 Agent 选择的模型，这样用户一眼就知道当前用的是
+ * 哪个模型」。故这里守三层：有模型写模型名、无模型写「默认」、用户发言没有这一格。
+ */
+describe('Agent 发言的行头：署名后面是模型', () => {
+  const agentMsg: ChatMessage = {
+    id: 'm3',
+    kind: 'agent',
+    agentKey: 'a2',
+    name: 'Claude',
+    content: '我来',
+    failed: false,
+    createdAt: new Date(2026, 11, 1, 12, 0).getTime(),
+    attachments: [],
+  };
+
+  /** 角标取的是「该参与者当前选的模型」，故每个用例自造一份成员快照 */
+  const renderWith = (model: string | null): string =>
+    renderToStaticMarkup(
+      <MessageStream
+        messages={[agentMsg]}
+        streaming={{}}
+        thinking={null}
+        agents={
+          [
+            { key: 'a2', name: 'Claude', provider: 'claude', model, duty: '推理', systemPrompt: '' },
+          ] as unknown as ChatAgent[]
+        }
+      />,
+    );
+
+  it('写了模型的成员：角标显示模型名，不再重复厂商名', () => {
+    const html = renderWith('opus');
+    expect(html).toContain('data-model-badge="opus"');
+    expect(html).toContain('>Opus</span>');
+    expect(html).toContain('title="当前模型：Opus"');
+    // 署名后面不该再出现一枚「claude」角标（那正是用户说的重复）
+    expect(html).not.toContain('title="来自 claude"');
+  });
+
+  it('没指定模型的成员：角标写「默认」，不写「跟随 CLI 默认」把行挤成两行', () => {
+    const html = renderWith(null);
+    expect(html).toContain('data-model-badge=""');
+    expect(html).toContain('>默认</span>');
+    expect(html).not.toContain('跟随 CLI 默认');
+  });
+
+  it('清单外的模型名按同一套规则派生显示名，且原始值不被吞掉', () => {
+    const html = renderWith('gpt-6.1-sol');
+    // 显示名与菜单同源（model-vendor 的命名规则），不再是裸 id
+    expect(html).toContain('>GPT 6.1 SOL</span>');
+    // 但原始值必须还在：它是写进 CLI 的那串参数
+    expect(html).toContain('data-model-badge="gpt-6.1-sol"');
+  });
+
+  it('本机读到的 Claude 档位写成「Opus 5.5 LOW」，不重复厂商前缀', () => {
+    const html = renderWith('claude-opus-5-5-low');
+    expect(html).toContain('>Opus 5.5 LOW</span>');
+    expect(html).not.toContain('Claude Opus');
+  });
+
+  it('用户自己的发言没有这一格（模型只属于 Agent）', () => {
+    const html = render([USER_MSG]);
+    expect(html).not.toContain('data-model-badge');
   });
 });

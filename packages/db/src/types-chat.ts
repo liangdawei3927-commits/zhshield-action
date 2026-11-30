@@ -16,6 +16,13 @@ export interface ChatGroupRow {
   name: string;
   /** 群公告；空串 = 没写（迁移 017）。属于团队配置，不随会话复制 */
   announcement: string;
+  /**
+   * 用户读到的时间点（迁移 021）。空串 = 从未读过。
+   *
+   * 与 `updated_at` 是两件事：后者是「群最近有活动」，改名/拉人都可能推进；
+   * 这一列只在用户真正进群读消息时前进，是未读红点唯一的判定依据。
+   */
+  last_read_at: string;
   created_at: string;
   updated_at: string;
 }

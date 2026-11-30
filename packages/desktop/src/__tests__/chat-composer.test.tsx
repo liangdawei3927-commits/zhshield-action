@@ -56,8 +56,8 @@ const BASE: ComposerProps = {
   running: false,
   disabled: false,
   mode: 'exchange',
-  permission: 'discuss',
-  // 默认只讨论档不再显示那行提示
+  permission: 'plan',
+  // 默认规划档不再显示那行提示
   disclaimer: '',
   attachments: [],
   onDraft: () => {},
@@ -69,6 +69,7 @@ const BASE: ComposerProps = {
   onConclude: () => {},
   onPickAttachment: () => {},
   onRemoveAttachment: () => {},
+  onPreviewAttachment: () => {},
 };
 
 /**
@@ -104,7 +105,7 @@ function buttonTag(h: string, marker: string): string {
 }
 
 describe('输入区：单一卡片容器', () => {
-  it('输入框、选人胶囊、发送按钮同属一张圆角卡片；只讨论档不再显示说明行', () => {
+  it('输入框、选人胶囊、发送按钮同属一张圆角卡片；规划档不再显示说明行', () => {
     const h = html();
     const card = h.indexOf('rounded-xl');
     const input = h.indexOf('<textarea');
@@ -170,8 +171,8 @@ describe('输入区：工具行', () => {
     expect(h).toContain('border-brand-600 bg-brand-100 text-brand-700');
   });
 
-  it('写档说明行是 11px 危险色 + 小图标；默认只讨论档不再占这一行', () => {
-    const h = html({ permission: 'docs', disclaimer: '已允许改文档：仅文档文件。' });
+  it('写档说明行是 11px 危险色 + 小图标；默认规划档不再占这一行', () => {
+    const h = html({ permission: 'manual', disclaimer: '手动模式：每次改文件都先问你。' });
     expect(h).toContain('text-[11px] leading-relaxed text-danger-700');
     expect(h).toContain('m-0 mt-2 flex items-center');
     expect(h).not.toContain('opacity-80');
@@ -228,9 +229,7 @@ describe('输入区：会话模式（下拉）', () => {
   it('默认交流态：触发器显示「交流」，收起时不渲染其他三档', () => {
     const h = html();
     expect(h).toContain('会话模式：交流，点击选择');
-    expect(buttonTag(h, '会话模式：交流')).toContain(
-      'border-brand-200 bg-brand-50 text-brand-700',
-    );
+    expect(buttonTag(h, '会话模式：交流')).toContain('border-brand-200 bg-brand-50 text-brand-700');
     // 收起时菜单不渲染：辩论 / 反驳 / 执行 都不在初始态
     expect(h).not.toContain('role="menu"');
     expect(h).not.toContain('>辩论<');
@@ -255,29 +254,28 @@ describe('输入区：会话模式（下拉）', () => {
   });
 });
 
-describe('输入区：写权限下拉（默认只讨论）', () => {
-  it('默认只讨论：选择器排在选人之前，卡片品牌色，菜单与确认条都不在初始态', () => {
+describe('输入区：运行模式下拉（默认规划模式）', () => {
+  it('默认规划：选择器排在选人之前，卡片品牌色，菜单与确认条都不在初始态', () => {
     const h = html();
-    expect(h).toContain('只讨论');
-    expect(h).toContain('写权限：只讨论，点击选择档位');
-    expect(h.indexOf('写权限：只讨论')).toBeLessThan(h.indexOf('让谁回答：所有Agent'));
+    expect(h).toContain('规划模式');
+    expect(h).toContain('运行模式：规划模式，点击选择档位');
+    expect(h.indexOf('运行模式：规划模式')).toBeLessThan(h.indexOf('让谁回答：所有Agent'));
     expect(h).toContain('border-brand-200 bg-zh-card');
     expect(h).not.toContain('border-danger-300 bg-zh-card');
     // 下拉与二次确认都是点击后才出现，SSR 初始态不该有
     expect(h).not.toContain('role="menu"');
     expect(h).not.toContain('role="alert"');
-    expect(h).not.toContain('改文档');
-    expect(h).not.toContain('全允许');
+    expect(h).not.toContain('手动模式');
+    expect(h).not.toContain('自动模式');
   });
 
   for (const [perm, label] of [
-    ['docs', '改文档'],
-    ['code', '改代码'],
-    ['all', '全允许'],
+    ['manual', '手动模式'],
+    ['auto', '自动模式'],
   ] as const) {
-    it(`写档「${label}」：整卡危险色、模式选择器仍可用，强制串行只在菜单说明里`, () => {
+    it(`可写档「${label}」：整卡危险色、模式选择器仍可用，强制串行只在菜单说明里`, () => {
       const h = html({ permission: perm, mode: 'debate', disclaimer: `当前档位：${label}` });
-      expect(h).toContain(`写权限：${label}，点击选择档位`);
+      expect(h).toContain(`运行模式：${label}，点击选择档位`);
       expect(h).toContain('border-danger-300 bg-zh-card');
       expect(h).toContain(`当前档位：${label}`);
       // 写档必须把范围警示显示出来，不能因为默认档删了提示就一起丢掉
@@ -290,7 +288,7 @@ describe('输入区：写权限下拉（默认只讨论）', () => {
     });
   }
 
-  it('只讨论档不出现「强制串行」的说明', () => {
+  it('规划档不出现「强制串行」的说明', () => {
     expect(html()).not.toContain('强制串行');
   });
 });
@@ -311,17 +309,17 @@ describe('输入区：三颗胶囊统一品牌浅底（与管理Agent同款）',
 
   it('默认态三颗都在，且都带同款底色', () => {
     const h = html();
-    expect(buttonTag(h, '写权限：只讨论')).toContain(TONE);
+    expect(buttonTag(h, '运行模式：规划模式')).toContain(TONE);
     expect(buttonTag(h, '让谁回答：所有Agent')).toContain(TONE);
     expect(buttonTag(h, '会话模式：交流')).toContain(TONE);
-    // 恰好三处：多一处说明有人把常态色用到了别的按钮上
-    expect(countOf(h, TONE)).toBe(3);
+    // 恰好四处：三颗状态胶囊 + 附件「＋」（2026-11-30 用户要求 ＋ 也统一成同款底色）
+    expect(countOf(h, TONE)).toBe(4);
   });
 
-  it('写权限态是危险色，不被常态色覆盖', () => {
-    const h = html({ permission: 'docs', disclaimer: '当前档位：改文档' });
-    expect(buttonTag(h, '写权限：改文档')).toContain('bg-danger-50');
-    expect(buttonTag(h, '写权限：改文档')).not.toContain(TONE);
+  it('可写模式态是危险色，不被常态色覆盖', () => {
+    const h = html({ permission: 'manual', disclaimer: '当前档位：手动模式' });
+    expect(buttonTag(h, '运行模式：手动模式')).toContain('bg-danger-50');
+    expect(buttonTag(h, '运行模式：手动模式')).not.toContain(TONE);
   });
 
   it('模式触发器始终带品牌浅底（无论当前是哪一档），是当前档的回显', () => {
@@ -347,7 +345,12 @@ describe('品牌浅底：只有 pill-tone 一份定义', () => {
      * 权限胶囊、@ 选择器。拆文件时这份清单要跟着搬 —— 否则这条用例会变成
      * 「检查一个已经不存在的消费方」，绿得毫无意义。
      */
-    for (const file of ['AgentBar.tsx', 'PermissionPicker.tsx', 'MentionPicker.tsx']) {
+    for (const file of [
+      'AgentBar.tsx',
+      'PermissionPicker.tsx',
+      'MentionPicker.tsx',
+      'ComposerAttachments.tsx',
+    ]) {
       const src = readFileSync(join(SRC, 'agent-chat', file), 'utf-8');
       expect(src, `${file} 没引 pill-tone`).toContain("from './pill-tone'");
       // 拷贝一份就会在改主题色时漂移，且漂移的那颗在深色模式下最先露馅
@@ -373,7 +376,7 @@ describe('输入区：附件', () => {
   it('只有一个 ＋ 号入口，排在最左（权限胶囊之前），不再是两枚文字按钮', () => {
     const h = html();
     const attach = h.indexOf('aria-label="添加附件"');
-    const permission = h.indexOf('aria-label="写权限：只讨论，点击选择档位"');
+    const permission = h.indexOf('aria-label="运行模式：规划模式，点击选择档位"');
     const send = h.indexOf('aria-label="发送"');
 
     expect(attach).toBeGreaterThan(-1);
@@ -383,11 +386,14 @@ describe('输入区：附件', () => {
     // 旧的「图片 / 文件」两枚入口不再存在
     expect(h).not.toContain('aria-label="添加图片"');
     expect(h).not.toContain('aria-label="添加文件"');
-    // ＋ 是动作不是状态：底色用中性填充（不是品牌浅底），也不带 aria-pressed。
-    // 另外必须**确实有底色** —— 白底描边圆点混在一行浅底胶囊里像禁用项。
+    // 2026-11-30 用户要求「＋ 改成和输入框其它三个按钮一样的背景色外圈」：
+    // 现在 ++ 与权限/@/并发三颗胶囊同色（品牌浅底 + 品牌描边），不再是一颗中性灰点。
     const tag = buttonTag(h, 'aria-label="添加附件"');
-    expect(tag).toContain('bg-zh-panel');
-    expect(tag).not.toContain('bg-brand-50');
+    expect(tag).toContain('bg-brand-50');
+    expect(tag).toContain('border-brand-200');
+    expect(tag).toContain('text-brand-700');
+    expect(tag).not.toContain('bg-zh-panel');
+    // 底色变了不代表它变成「状态」：仍是动作，不带 aria-pressed
     expect(tag).not.toContain('aria-pressed');
   });
 
@@ -403,6 +409,16 @@ describe('输入区：附件', () => {
     expect(h).toContain('aria-label="移除附件 设计稿.png"');
     // 图片给缩略图（data URL）
     expect(h).toContain('src="data:image/png;base64,AAA"');
+  });
+
+  it('缩略图是可点的按钮（用户 2026-11-30 报「点击无法查看」）', () => {
+    // 缩略图只有 32px，看不清选得对不对；草稿还没发出去，也没法从消息区回看，
+    // 所以点开大图是这一步唯一能自证的方式 —— 裸 <img> 没有 onClick 就是死图。
+    const h = html({ attachments: [ATTACH] });
+    const tag = buttonTag(h, 'aria-label="预览附件 设计稿.png"');
+    expect(tag).toContain('<button');
+    // 可点性也要能看出来：放大光标比只给 title 更早被察觉
+    expect(tag).toContain('cursor-zoom-in');
   });
 
   it('项目外的附件标注出来（Agent 可能读不到），项目内不标', () => {

@@ -5,17 +5,32 @@
  * 按 agent：用户一眼就能看出「Claude 和 Codex 在哪一点上分歧」。
  * 同厂商多开（降级模式）时共用一色，靠名字区分。
  *
+ * ## 署名后面那枚角标写的是「模型」，不是厂商标（2026-12-01）
+ *
+ * 原来那一格重复了厂商名：左边「Claude」、右边又是一枚「claude」角标 ——
+ * 因为 Agent 名固定成厂商名之后（见 `AgentFormCard`），两处必然一模一样。
+ * 用户原话：「这个多余了，把后面重复的那个名字改成当前 Agent 选择的模型，
+ * 这样用户一眼就知道当前用的是哪个模型」。
+ *
+ * 于是角标换成该成员当前的模型（`displayModelName`，如 Opus / GPT 5.2 Codex）：
+ * 厂商由徽标与颜色承载，模型由这一格承载，两件事不再互相复读。
+ * 没指定模型时写「默认」，表示这一格由该 CLI 自己决定。
+ *
  * 三种状态必须视觉可分：
  * - 正常发言
  * - **正在生成**（流式增量）—— 首个 token 约 20 秒才到，这期间必须让用户看到在动
  * - **失败**（红底 + 原因）—— 空台词 ≠ 没说话
  */
+import { useRef, useState, type ReactNode } from 'react';
 import type { ChatAgent, ChatMessage } from './chat-core';
 import type { StreamingMap } from './chat-logic';
-import { catalogEntry, providerColor } from './provider-catalog';
+import { catalogEntry, providerColor, providerDisplayName } from './provider-catalog';
+import { displayModelName } from './model-catalog';
+import { modelDisplayName } from './model-vendor';
 import { formatClock } from './message-nav-logic';
 import { ProviderBadge } from './ProviderLogo';
 import { BubbleAttachments } from './MessageAttachments';
+import { ComposerGlyph } from './composer-glyphs';
 
 /**
  * 厂商配色：与一级侧边栏共用 `provider-catalog` 这一真源。
@@ -60,50 +75,72 @@ export function agentColor(agents: readonly ChatAgent[], key: string | null): st
 /** 气泡左侧锚点：用户消息不画（整行 row-reverse 时它会落在时间尾巴上） */
 function BubbleAnchor({
   isUser,
-  providerLabel,
+  provider,
   color,
 }: {
   isUser: boolean;
-  providerLabel?: string;
+  provider?: string;
   color: string;
 }) {
   if (isUser) return null;
-  return providerLabel ? (
+  return provider ? (
     <span className="shrink-0 mt-1.5">
-      <ProviderBadge provider={providerLabel} size={16} />
+      <ProviderBadge provider={provider} size={16} />
     </span>
   ) : (
     <span className="shrink-0 w-2 h-2 rounded-full mt-2" style={{ background: color }} />
   );
 }
 
-/** 气泡顶部一行：署名 + 来源徽标 + 时间 + 生成中/失败状态 */
+/**
+ * 该成员当前模型在角标里写什么。
+ *
+ * 指定了模型 → 用菜单里的中文名（`displayModelName`，清单外的值原样回显）；
+ * 没指定 → 「默认」，表示「由该 CLI 自己决定」，比写「跟随 CLI 默认」短一半，
+ * 不会再把这行挤成两行。
+ *
+ * 本机读到、但不在内置清单里的档位（`claude-opus-5-5-low` 这类）走
+ * `modelDisplayName` 现算：角标与菜单必须同一个写法，否则用户会以为
+ * 「群里用的」和「菜单里选的」是两个模型。
+ */
+function modelBadgeText(agent: ChatAgent): string {
+  const value = agent.model ?? '';
+  if (value.trim() === '') return '默认';
+  const known = displayModelName(agent.provider, value);
+  if (known !== value) return known;
+  return modelDisplayName(value, providerDisplayName(agent.provider));
+}
+
+/** 气泡顶部一行：署名 + 当前模型角标 + 时间 + 生成中/失败状态 */
 function BubbleMeta({
   message,
   color,
   streaming,
-  providerLabel,
+  agent,
   isUser,
 }: {
   message: ChatMessage;
   color: string;
   streaming?: boolean;
-  providerLabel?: string;
+  agent?: ChatAgent;
   isUser: boolean;
 }) {
+  const model = agent ? modelBadgeText(agent) : null;
   return (
     <div className={`flex items-center gap-1.5 mb-1 ${isUser ? 'justify-end' : ''}`}>
       <span className="text-[13px] font-medium text-zh-ink">
         {/* 自己说的话署「我」，不署「你」：读到「你」会以为在指对面 */}
         {isUser ? '我' : message.name}
       </span>
-      {providerLabel && !isUser && (
+      {model && !isUser && (
         <span
           className="text-[12px] px-1.5 rounded"
           style={{ background: `${color}1a`, color }}
-          title={`来自 ${providerLabel}`}
+          title={`当前模型：${model}`}
+          /* 角标内容随成员换模型而变，给测试与排查留一个钩子 */
+          data-model-badge={agent?.model ?? ''}
         >
-          {providerLabel}
+          {model}
         </span>
       )}
       <span className="text-[12px] text-zh-muted">{formatClock(message.createdAt)}</span>
@@ -149,16 +186,113 @@ function BubbleBody({
   );
 }
 
+/**
+ * 用户气泡下方的一排动作按钮：复制 / 重新编辑发送 / 撤回（2026-06-16 用户要求）。
+ *
+ * ## 为什么要分开「复制」与「重新编辑」
+ *
+ * 复制是**取走一份**，原文还在；重新编辑是**把这条收回**，原文不再占位。
+ * 用户把两件事描述成两颗按钮，说明他要的是两种不同的动作，不能让一颗按钮两头讨好。
+ *
+ * ## 为什么「撤回」单独一颗、且不复用「重新编辑」
+ *
+ * 撤回只是删掉；重新编辑除了删掉还要把正文带回输入框。共用一棵实现会让
+ * 「只想收回、不想再改」的人被强行推进编辑态 —— 他其实只想把这句话抹掉。
+ *
+ * 三颗按钮都只在**用户自己发的、已落库的发言**上出现（见 `Bubble` 的判据）：
+ * AI 发言是讨论记录，不该被撤回；流式中的临时气泡也还没有 id 可删。
+ */
+function UserMessageActions({
+  message,
+  onEdit,
+  onRetract,
+}: {
+  message: ChatMessage;
+  onEdit?: (m: ChatMessage) => void;
+  onRetract?: (m: ChatMessage) => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** 复制正文到系统剪贴板；Electron 渲染层有 `navigator.clipboard`，无则静默降级 */
+  const copy = (): void => {
+    const done = (): void => {
+      setCopied(true);
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setCopied(false), 1500);
+    };
+    const clip = navigator.clipboard;
+    if (clip?.writeText) void clip.writeText(message.content).then(done, done);
+  };
+
+  return (
+    <div className="mt-1 flex items-center justify-end gap-0.5">
+      <MessageActionButton
+        label={copied ? '已复制' : '复制这条发言'}
+        onClick={copy}
+        active={copied}
+      >
+        <ComposerGlyph kind={copied ? 'check' : 'copy'} />
+      </MessageActionButton>
+      {onEdit && (
+        <MessageActionButton label="重新编辑并发送" onClick={() => onEdit(message)}>
+          <ComposerGlyph kind="pencil" />
+        </MessageActionButton>
+      )}
+      {onRetract && (
+        <MessageActionButton label="撤回这条发言" onClick={() => onRetract(message)}>
+          <ComposerGlyph kind="undo" />
+        </MessageActionButton>
+      )}
+    </div>
+  );
+}
+
+/** 单颗动作按钮：默认几乎不可见（次级色），悬停才浮出墨色，不抢正文的视觉权重 */
+function MessageActionButton({
+  label,
+  onClick,
+  active,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  /** 复制成功瞬间转成品牌色 + 对勾，给一次「已经进剪贴板」的确定反馈 */
+  active?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className={`inline-flex h-6 w-6 items-center justify-center rounded-md border-none cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 bg-transparent ${
+        active ? 'text-brand-700' : 'text-zh-muted hover:text-zh-ink hover:bg-zh-panel'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
 function Bubble({
   message,
   color,
   streaming,
-  providerLabel,
+  agent,
+  onEditMessage,
+  onRetractMessage,
 }: {
   message: ChatMessage;
   color: string;
   streaming?: boolean;
-  providerLabel?: string;
+  /** 该消息的参与者快照：徽标取它的厂商，角标取它当前的模型 */
+  agent?: ChatAgent;
+  /** 「重新编辑发送」：把这条发言收回并带回输入框（页面层接线） */
+  onEditMessage?: (m: ChatMessage) => void;
+  /** 「撤回」：删掉这条发言（页面层接线） */
+  onRetractMessage?: (m: ChatMessage) => void;
 }) {
   const isUser = message.kind === 'user';
   // `id` 是右侧发言导航的落点；`scroll-mt-4` 让跳过去的气泡不贴着栏头
@@ -167,13 +301,13 @@ function Bubble({
       id={`msg-${message.id}`}
       className={`flex gap-2 scroll-mt-4 ${isUser ? 'flex-row-reverse' : ''}`}
     >
-      <BubbleAnchor isUser={isUser} providerLabel={providerLabel} color={color} />
+      <BubbleAnchor isUser={isUser} provider={agent?.provider} color={color} />
       <div className={`min-w-0 max-w-[85%] ${isUser ? 'text-right' : ''}`}>
         <BubbleMeta
           message={message}
           color={color}
           streaming={streaming}
-          providerLabel={providerLabel}
+          agent={agent}
           isUser={isUser}
         />
         <BubbleBody message={message} isUser={isUser} streaming={streaming} />
@@ -181,6 +315,14 @@ function Bubble({
         <div className={isUser ? 'flex flex-col items-end' : ''}>
           <BubbleAttachments items={message.attachments} />
         </div>
+        {/* 只有自己发的、且已落库的发言才带这三颗动作（AI 发言与流式中不显示） */}
+        {isUser && !streaming && (
+          <UserMessageActions
+            message={message}
+            onEdit={onEditMessage}
+            onRetract={onRetractMessage}
+          />
+        )}
       </div>
     </div>
   );
@@ -191,16 +333,20 @@ export function MessageStream({
   streaming,
   thinking,
   agents,
+  onEditMessage,
+  onRetractMessage,
 }: {
   messages: readonly ChatMessage[];
   streaming: StreamingMap;
   thinking: { key: string; name: string } | null;
   agents: readonly ChatAgent[];
+  /** 「重新编辑发送」：把这条发言收回并带回输入框（页面层接线） */
+  onEditMessage?: (m: ChatMessage) => void;
+  /** 「撤回」：删掉这条发言（页面层接线） */
+  onRetractMessage?: (m: ChatMessage) => void;
 }) {
-  const labelOf = (key: string): string | undefined => {
-    const a = agents.find((x) => x.key === key);
-    return a?.provider ? String(a.provider) : undefined;
-  };
+  const agentOf = (key: string | null): ChatAgent | undefined =>
+    key ? agents.find((x) => x.key === key) : undefined;
 
   return (
     <div className="space-y-3.5">
@@ -209,7 +355,9 @@ export function MessageStream({
           key={m.id}
           message={m}
           color={agentColor(agents, m.agentKey)}
-          providerLabel={m.agentKey ? labelOf(m.agentKey) : undefined}
+          agent={agentOf(m.agentKey)}
+          onEditMessage={onEditMessage}
+          onRetractMessage={onRetractMessage}
         />
       ))}
 
@@ -231,7 +379,7 @@ export function MessageStream({
               attachments: [],
             }}
             color={agentColor(agents, key)}
-            providerLabel={labelOf(key)}
+            agent={agent}
             streaming
           />
         );

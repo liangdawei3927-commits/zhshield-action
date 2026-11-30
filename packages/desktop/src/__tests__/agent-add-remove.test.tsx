@@ -108,6 +108,32 @@ describe('AgentEditor：成员行布局与图标动作', () => {
     expect(h).toContain('aria-label="移除 Claude"');
   });
 
+  it('每行都能直接换模型：模型胶囊排在铅笔之前（2026-11-30 用户要求）', () => {
+    const h = renderPanel();
+    const duty = h.indexOf('Claude 的职责');
+    const chip = h.indexOf('aria-label="模型：跟随 CLI 默认，点击选择"');
+    const pencil = h.indexOf('aria-label="编辑 Claude"');
+    expect(duty).toBeGreaterThan(-1);
+    expect(chip).toBeGreaterThan(duty);
+    expect(pencil).toBeGreaterThan(chip);
+  });
+
+  it('模型胶囊显示该成员当前使用的模型名，而不是空壳按钮', () => {
+    const h = renderToStaticMarkup(
+      <AgentEditor
+        agents={[{ ...AGENT('claude', 'claude', 'Claude'), model: 'opus' }]}
+        channels={CHANNELS}
+        onSave={async () => true}
+        onRemove={async () => true}
+        onAddProvider={vi.fn(async () => {})}
+        unusedProviders={[]}
+        running={false}
+        onClose={() => {}}
+      />,
+    );
+    expect(h).toContain('aria-label="模型：Opus，点击选择"');
+  });
+
   it('没有未加入厂商时不渲染快捷补齐区', () => {
     expect(renderPanel({ unused: [] })).not.toContain('一键补齐');
   });
@@ -169,14 +195,17 @@ describe('AgentForm：保存 / 收起靠右，且不提供厂商切换', () => {
       </I18nProvider>,
     );
 
-  it('Agent名 · 模型合成一格：官方 LOGO + 名称 + 行尾模型下拉', () => {
+  it('Agent名 · 模型合成一格：官方 LOGO + 固定名称 + 行尾模型下拉', () => {
     const html = renderForm();
     // 只取合并后的那一个 label：LOGO 的 svg path 很长，按 label 边界切更稳
     const at = html.indexOf('>Agent名 · 模型</span>');
     expect(at).toBeGreaterThan(-1);
     const label = html.slice(at, html.indexOf('</label>', at));
     expect(label).toContain('data-provider="claude"');
-    expect(label).toContain('value="Claude"');
+    // 2026-12-01：名称固定成只读文本，合并框里不再有改名输入框
+    expect(label).toContain('>Claude</span>');
+    expect(label).not.toContain('<input');
+    expect(label).not.toContain('如：Claude');
     expect(label).toContain('aria-haspopup="menu"');
     expect(label).toContain('aria-label="模型：跟随 CLI 默认，点击选择"');
   });
@@ -227,8 +256,8 @@ describe('AgentForm：保存 / 收起靠右，且不提供厂商切换', () => {
     expect(html).toContain('Agent名');
     expect(html).toContain('一句话职责（界面显示）');
     expect(html).toContain('人格提示词');
-    // 模型改成选择器后只剩两个原生 input：Agent名 + 一句话职责
-    expect(html.split('<input').length - 1).toBe(2);
+    // 2026-12-01：Agent名固定成只读文本（不可改名/删除），故只剩一个原生 input：一句话职责
+    expect(html.split('<input').length - 1).toBe(1);
     expect(html).toContain('<textarea');
     expect(html).toContain('aria-haspopup="menu"');
   });

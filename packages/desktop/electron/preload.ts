@@ -318,6 +318,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     send: (payload: SendPayload) => ipcRenderer.invoke('chat:send', payload),
     stop: () => ipcRenderer.invoke('chat:stop'),
     conclude: () => ipcRenderer.invoke('chat:conclude'),
+    // 撤回自己的一条发言（用户气泡下方的「返回」按钮）
+    retractMessage: (payload: { sessionId: string; messageId: string }) =>
+      ipcRenderer.invoke('chat:retractMessage', payload),
     // 附件：选文件走主进程的原生对话框（渲染层拿不到可用的绝对路径）
     pickAttachments: () => ipcRenderer.invoke('chat:pickAttachments'),
     // 图片缩略图按需读（主进程限定「本应用管理的附件路径」才返回）
@@ -329,6 +332,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     builtinAgents: () => ipcRenderer.invoke('chat:builtinAgents'),
     // 探测各家 CLI 是否可用（只查可执行文件，不发真实请求）
     probeChannels: () => ipcRenderer.invoke('chat:probeChannels'),
+    // 本机模型清单（各家配置文件 + opencode models；读不到时返回空表）
+    listModels: () => ipcRenderer.invoke('chat:listModels'),
     // 改动账本：列出可撤销的轮次 / 整轮撤销（撤销是真的写盘，主进程会先复核磁盘现状）
     listWriteRounds: (sessionId: string) =>
       ipcRenderer.invoke('chat:listWriteRounds', sessionId),
@@ -360,6 +365,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('chatGroups:setProviders', payload),
     // 删除会连带删掉组内全部话题：界面必须先确认
     remove: (groupId: string) => ipcRenderer.invoke('chatGroups:delete', groupId),
+    // 进群即读：推进已读位点，侧边栏红点随之消失
+    markRead: (groupId: string) => ipcRenderer.invoke('chatGroups:markRead', groupId),
     members: (groupId: string) => ipcRenderer.invoke('chatGroups:members', groupId),
     upsertMember: (payload: GroupMember & { groupId: string }) =>
       ipcRenderer.invoke('chatGroups:upsertMember', payload),

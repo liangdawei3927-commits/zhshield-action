@@ -289,6 +289,16 @@ function GroupRow({
           >
             {group.name}
           </span>
+          {/* 未读红点只标「没打开着的群」：当前正读的那个群亮红点没有意义。
+              呼吸动画住在 `index.css`（.zh-unread-dot），系统开「减弱动态效果」时降级为静止 */}
+          {group.unread && !active && (
+            <span
+              className="zh-unread-dot shrink-0 self-center w-1.5 h-1.5 rounded-full bg-red-500"
+              role="img"
+              aria-label="有新消息"
+              title="有新消息"
+            />
+          )}
           <span className={`shrink-0 text-[11px] ${active ? 'text-white/70' : 'text-zh-muted'}`}>
             {time}
           </span>

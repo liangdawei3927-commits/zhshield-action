@@ -32,7 +32,7 @@ import { Bounce } from '../components/ui/Bounce';
  */
 const COMPOSER_CARD =
   'rounded-xl border border-brand-200 bg-zh-card shadow-sm transition-colors duration-150 focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-100';
-/** 写档（改文档 / 改代码 / 全允许）：整卡换危险色，让高权限在余光里也能看见 */
+/** 可写档（手动 / 自动）：整卡换危险色，让高权限在余光里也能看见 */
 const COMPOSER_CARD_WRITE =
   'rounded-xl border border-danger-300 bg-zh-card shadow-sm transition-colors duration-150 focus-within:border-danger-400 focus-within:ring-2 focus-within:ring-danger-100';
 /**
@@ -169,7 +169,7 @@ function ComposerInput({
   );
 }
 
-/** 底部范围提示：只讨论档为空串，整行不渲染（不占高度） */
+/** 底部范围提示：规划档为空串，整行不渲染（不占高度） */
 function ComposerDisclaimer({ text, writing }: { text: string; writing: boolean }) {
   if (text.trim() === '') return null;
   return (
@@ -256,7 +256,7 @@ export interface ChatComposerProps {
   disabled: boolean;
   mode: ChatSessionMode;
   permission: ChatPermission;
-  /** 当前档位对应的说明文案；空串表示不渲染说明行（默认只讨论档） */
+  /** 当前档位对应的说明文案；空串表示不渲染说明行（默认规划档） */
   disclaimer: string;
   placeholder?: string;
   /**
@@ -280,6 +280,8 @@ export interface ChatComposerProps {
   /** 打开原生文件选择框（桌面 / 下载 / 文稿，任意文件） */
   onPickAttachment: () => void;
   onRemoveAttachment: (path: string) => void;
+  /** 点缩略图看大图：浮层由页面层渲染（输入卡片有 transform，会裁掉 fixed） */
+  onPreviewAttachment: (item: PendingAttachment) => void;
 }
 
 /** 底部输入区：权限档位 + @ 指定发言人 + 发言模式 + 附件 + 文本框，全部收进一张卡片 */
@@ -288,7 +290,7 @@ export function ChatComposer(props: ChatComposerProps) {
   const { disclaimer, placeholder, onDraft, onMention } = props;
   const { onMode, onPermission, onSend, onStop, onConclude } = props;
   const { attachments = [], projectPath, picking = false } = props;
-  const { onPickAttachment, onRemoveAttachment } = props;
+  const { onPickAttachment, onRemoveAttachment, onPreviewAttachment } = props;
 
   // 只带附件也能发：用户「拍张图问这是什么」时不会先打一句正文
   const canSend = !disabled && !running && (draft.trim() !== '' || attachments.length > 0);
@@ -307,6 +309,7 @@ export function ChatComposer(props: ChatComposerProps) {
           attachments={attachments}
           projectPath={projectPath}
           onRemove={onRemoveAttachment}
+          onPreview={onPreviewAttachment}
         />
 
         <ComposerInput
@@ -353,7 +356,7 @@ export function ChatComposer(props: ChatComposerProps) {
         />
       )}
 
-      {/* 只讨论档不占这一行；只有放开写权限时才提示该档范围与核对方式 */}
+      {/* 规划档不占这一行；只有放开写权限时才提示该档范围与核对方式 */}
       <ComposerDisclaimer text={disclaimer} writing={writing} />
     </div>
   );

@@ -17,30 +17,41 @@ import { PrimaryButton } from '../components/ui/PrimaryButton';
 import { SecondaryButton } from '../components/ui/SecondaryButton';
 import { ProviderBadge } from './ProviderLogo';
 import { ModelPicker } from './ModelPicker';
+import { providerDisplayName } from './provider-catalog';
 
-/** 表单字段组（从 AgentForm 拆出：输入多了会让该组件被判 oversized） */
+/**
+ * 表单字段组（从 AgentForm 拆出：输入多了会让该组件被判 oversized）
+ *
+ * ## 2026-12-01：厂商 LOGO 与名称固定，不支持修改删除
+ *
+ * 用户原话：「把厂商 LOGO 和名字固定写死，不支持修改删除」。理由与
+ * 「provider 不能在编辑里改」同源：一个参与者就是「某一家的某一个 CLI」，
+ * 名字可改会让「这行到底是谁在说话」失去锚点。故名称从输入框改成
+ * 厂商目录里的只读显示名（`providerDisplayName`）—— 不可改、不可清空、无删除入口。
+ *
+ * 布局也随之重排：`[LOGO] [固定名称] │ [模型选择器]`，分割线紧贴名称之后，
+ * 剩下的宽度整套留给模型名。原来名称输入框占满整条，分割线被挤到最右侧，
+ * 「跟随 CLI 默认」这种稍长的值就放不下了（用户截图里那处挤压即由此而来）。
+ */
 function AgentFields({
   provider,
-  name,
   model,
   duty,
   prompt,
   onChange,
 }: {
   provider: string;
-  name: string;
   model: string;
   duty: string;
   prompt: string;
-  onChange: (patch: { name?: string; model?: string; duty?: string; prompt?: string }) => void;
+  onChange: (patch: { model?: string; duty?: string; prompt?: string }) => void;
 }) {
   const inputCls =
     'zh-input-breathe w-full mt-1 px-2 py-1.5 text-[13px] rounded border border-zh-line bg-zh-card text-zh-ink outline-none focus:border-brand';
 
   return (
     <>
-      {/* 2026-11-27：Agent名 + 模型合成一格（LOGO + 名称 + 行尾模型下拉），
-          与「一句话职责」并成一行。两列各占一半，窄面板里名称用 min-w-0 让位。 */}
+      {/* Agent名 + 模型合成一格（LOGO + 固定名称 + 行尾模型下拉），与「一句话职责」并成一行 */}
       <div className="grid grid-cols-2 gap-2 mb-2">
         <label className="block">
           <span className="text-[12px] text-zh-ink-2">Agent名 · 模型</span>
@@ -49,18 +60,21 @@ function AgentFields({
             data-provider={provider}
           >
             <ProviderBadge provider={provider} size={18} />
-            <input
-              value={name}
-              onChange={(e) => onChange({ name: e.target.value })}
-              className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[13px] text-zh-ink"
-              placeholder="如：Claude"
-            />
-            <span className="shrink-0 border-l border-zh-line pl-1.5">
+            {/* 名称固定：只读文本，不再有输入框（也就没有「清空 / 改名」这条路）。
+                max-w 是给最长的那家（WorkBuddy）兜底的：真放不下就省略号，不撑破格子。 */}
+            <span
+              className="max-w-[88px] shrink-0 truncate text-[13px] text-zh-ink"
+              title="厂商与名称固定，不支持修改或删除"
+            >
+              {providerDisplayName(provider)}
+            </span>
+            {/* 分割线紧贴名称：左侧不再被输入框占宽，剩下的宽度全给模型名 */}
+            <span className="flex min-w-0 flex-1 items-center border-l border-zh-line pl-1.5">
               <ModelPicker
                 provider={provider}
                 value={model}
                 onChange={(v) => onChange({ model: v })}
-                compact
+                variant="inline"
               />
             </span>
           </span>
@@ -118,7 +132,6 @@ export function AgentForm({
   onCancel: () => void;
 }) {
   const [draft, setDraft] = useState({
-    name: initial.name,
     model: initial.model ?? '',
     duty: initial.duty,
     prompt: initial.systemPrompt,
@@ -127,14 +140,11 @@ export function AgentForm({
   const [note, setNote] = useState<string | null>(null);
 
   const submit = async () => {
-    if (!draft.name.trim()) {
-      setNote('Agent名不能为空');
-      return;
-    }
     setSaving(true);
     const ok = await onSave({
       ...initial,
-      name: draft.name.trim(),
+      // 名称固定为厂商显示名（表单里没有改名入口，这里也不接受别名）
+      name: providerDisplayName(initial.provider),
       // 空串表示交给 CLI 决定，不写死模型名（模型名会过期）
       model: draft.model.trim() === '' ? null : draft.model.trim(),
       duty: draft.duty.trim(),

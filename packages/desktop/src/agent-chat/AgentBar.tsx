@@ -15,6 +15,7 @@ import { PANEL_GUTTER, PANEL_HEADER_WRAP, VIEW_SLOT } from './panel-header';
 import { BRAND_PILL_TONE } from './pill-tone';
 import { chatModeLabel } from './chat-session-mode';
 import { ViewToggle } from '../components/ui/ViewToggle';
+import { GroupAnnouncementToggle } from './GroupAnnouncementButton';
 
 /** 成员列表：按厂商着色，标注可用性 */
 function AgentChips({
@@ -143,6 +144,9 @@ function ToolGlyph({ kind }: { kind: 'manage' }) {
  */
 export function AgentBar({
   title,
+  announcement = '',
+  announcementOpen = false,
+  onToggleAnnouncement,
   agents,
   channels,
   thinkKey,
@@ -155,6 +159,12 @@ export function AgentBar({
 }: {
   /** 当前群名 —— 一个群就是一个会话，这里就是这段会话的标题 */
   title: string;
+  /** 群公告；空串 = 没写（栏头不摆图标）。收成图标贴在群名后、成员条前 */
+  announcement?: string;
+  /** 公告卡片是否展开（受控）：只驱动图标高亮与 aria，卡片本体在消息区顶部 */
+  announcementOpen?: boolean;
+  /** 点小喇叭开合公告卡片 */
+  onToggleAnnouncement?: () => void;
   agents: readonly ChatAgent[];
   channels: readonly ChannelProbeInfo[];
   thinkKey: string | null;
@@ -172,6 +182,13 @@ export function AgentBar({
       <span className="text-[13px] font-medium text-zh-ink truncate max-w-[220px]" title={title}>
         {title}
       </span>
+      {/* 群公告收成一颗小喇叭：贴在群名后、成员条前。点开让卡片浮到消息区顶部，
+          不再占聊天高度（卡片本体在 MessageArea 里，状态挂在 TopicPane） */}
+      <GroupAnnouncementToggle
+        text={announcement}
+        open={announcementOpen}
+        onToggle={onToggleAnnouncement ?? (() => {})}
+      />
       <span className="w-px h-3.5 shrink-0" style={{ background: 'rgb(var(--zh-line))' }} />
       <AgentChips agents={agents} channels={channels} thinkKey={thinkKey} streaming={streaming} />
 
@@ -182,12 +199,12 @@ export function AgentBar({
       )}
 
       {/* 工具按钮成组：窄窗口换行时一起走，不会散落到成员徽标之间。
-          加成员的入口已收进「管理Agent」面板（用户 2026-11-26 要求删掉栏头裸「+」）。
+          加成员的入口已收进「群管理」面板（用户 2026-11-26 要求删掉栏头裸「+」）。
           「停止」也一并撤掉：输入框右下角的红色方块暂停键是唯一入口。 */}
       <span className="inline-flex items-center gap-2">
-        <button type="button" onClick={onToggleManage} title="管理Agent" className={MANAGE_BTN}>
+        <button type="button" onClick={onToggleManage} title="群管理" className={MANAGE_BTN}>
           <ToolGlyph kind="manage" />
-          管理Agent
+          群管理
         </button>
       </span>
 

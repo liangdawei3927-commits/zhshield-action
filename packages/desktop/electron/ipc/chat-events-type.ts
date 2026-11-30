@@ -88,14 +88,14 @@ export type ChatEvent =
       totalCostUsd: number;
       /** 本轮总 token（各家能报的都算上） */
       totalTokens: number;
-      /** 写档的范围核对告警；无越界 / 只讨论档时为 undefined */
+      /** 写档的范围核对告警；无越界 / 规划档时为 undefined */
       warning?: string;
     }
   | {
       /**
        * 本轮改动已记账，界面据此显示「撤销本轮」入口。
        *
-       * 只讨论档、没动文件的轮次、以及账本落库失败时**不发**这条 ——
+       * 规划档、没动文件的轮次、以及账本落库失败时**不发**这条 ——
        * 界面缺省就是「没有可撤销的改动」，比挂一个点不动的按钮诚实。
        */
       type: 'write-ledger';

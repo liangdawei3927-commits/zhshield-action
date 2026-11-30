@@ -81,6 +81,7 @@ export function readBackMember<T>(
  * 两张成员表的 ON CONFLICT 子句（调用方各自拼上自己的容器键） */
 export function onConflictUpdateMember(containerKey: string): string {
   return `ON CONFLICT(${containerKey}, agent_key) DO UPDATE SET
+       model = excluded.model,
        name = excluded.name,
        duty = excluded.duty,
        system_prompt = excluded.system_prompt,

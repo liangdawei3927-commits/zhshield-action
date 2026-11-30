@@ -42,6 +42,7 @@ const GROUP: ChatGroupSummary = {
   providers: ['claude', 'codex'],
   lastActiveAt: '2026-11-25T00:00:00.000Z',
   lastMessage: null,
+  unread: false,
   created_at: '2026-11-25T00:00:00.000Z',
   updated_at: '2026-11-25T00:00:00.000Z',
 };
@@ -350,11 +351,25 @@ describe('入口接线：「+」= 新建（弹窗），行尾不再有编辑入�
     expect(surface).not.toContain('groups.setGroupProviders');
   });
 
-  it('公告有渲染出口：消息区顶部横幅（无公告则整块不渲染）', () => {
+  it('公告有渲染出口：栏头小喇叭开关 + 顶部浮出的卡片（空公告不渲染）', () => {
+    // 2026-11-30 用户要求「群公告收成一个图标跟在群名称的后面 Agent 的前面，
+    // 这样就不占用聊天页面」——横幅从消息区移除，改由栏头一颗图标 + 浮层承担。
     const views = readFileSync(resolve(SRC_DIR, 'agent-chat/chat-page-views.tsx'), 'utf-8');
-    expect(views).toContain('text={p.announcement}');
-    expect(views).toContain('line-clamp-3');
-    // 空公告要早退，避免留一条空气泡
-    expect(views).toMatch(/const body = text\.trim\(\);\s*\n\s*if \(body === ''\) return null;/);
+    const bar = readFileSync(resolve(SRC_DIR, 'agent-chat/AgentBar.tsx'), 'utf-8');
+    const badge = readFileSync(
+      resolve(SRC_DIR, 'agent-chat/GroupAnnouncementButton.tsx'),
+      'utf-8',
+    );
+    // 栏头是受控开关；卡片在消息区顶部浮出
+    expect(bar).toContain('<GroupAnnouncementToggle');
+    expect(views).toContain('<GroupAnnouncementCard');
+    // 卡片保留原来的横幅外观：三行截断
+    expect(badge).toContain('line-clamp-3');
+    // 进出场过渡：靠 opacity / translate 过渡，关闭态不挡消息点击
+    expect(badge).toContain('transition-all');
+    expect(badge).toContain('opacity-0');
+    expect(badge).toContain('pointer-events-none');
+    // 空公告要早退，避免留一张空卡片
+    expect(badge).toContain("if (body === '') return null;");
   });
 });

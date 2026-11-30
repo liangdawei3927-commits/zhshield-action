@@ -11,16 +11,21 @@
 import type { useChat } from '../agent-chat/chat-logic';
 import type { useChatGroups } from '../agent-chat/chat-groups-logic';
 import type { ChatGroupSummary, GroupMember, WriteLedgerState } from '../agent-chat/chat-contract';
+import type { ChatMessage } from '../agent-chat/chat-core';
 import type { PendingAttachment } from '../agent-chat/chat-attachments';
-import type { ChatPermission } from '../agent-chat/chat-permission';
 import { memberToAgent } from '../agent-chat/group-member-logic';
 import { AgentEditorSlot } from '../agent-chat/agent-editor-slot';
-import { MessageStream } from '../agent-chat/MessageStream';
+import type { GroupProfilePatch } from '../agent-chat/GroupProfileEditor';
+import {
+  GroupAnnouncementCard,
+  useAnnouncementToggle,
+} from '../agent-chat/GroupAnnouncementButton';
+import { MessageScrollBody } from '../agent-chat/MessageScrollBody';
 import { MessageNavigator } from '../agent-chat/MessageNavigator';
 import { hasNavigator } from '../agent-chat/message-nav-logic';
 import { ChatComposer } from '../agent-chat/ChatViews';
 import { AgentBar } from '../agent-chat/AgentBar';
-import { ExecuteWorkbench, TodoPanel, ToolTrace } from '../agent-chat/ExecWorkbench';
+import { ExecuteWorkbench } from '../agent-chat/ExecWorkbench';
 import { ChatErrorBanner, WriteLedgerBanner, composerDisclaimer } from '../agent-chat/TopicBanners';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import type { useT } from '../i18n';
@@ -75,35 +80,6 @@ export function EmptyTopicView({
   );
 }
 
-/**
- * 群公告横幅（空公告整块不渲染，不留空行）。
- *
- * 刻意不做「可关闭」：公告是团队约定，关掉之后没有任何地方能再看到它，
- * 用户只能怀疑「我上次写的公告是不是没保存」。真不想看就去编辑里清空。
- *
- * 超过三行折起来（`line-clamp-3`），完整内容在 `title` 里 —— 公告写成长文
- * 也不该把消息区挤到只剩一条缝。
- */
-function GroupAnnouncement({ text }: { text: string }) {
-  const body = text.trim();
-  if (body === '') return null;
-  return (
-    <div className="shrink-0 px-4 pt-2">
-      <div className="flex gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2">
-        <span className="shrink-0 text-[11px] font-semibold leading-relaxed text-brand-700">
-          群公告
-        </span>
-        <span
-          className="min-w-0 text-[12px] leading-relaxed text-zh-ink whitespace-pre-line line-clamp-3"
-          title={body}
-        >
-          {body}
-        </span>
-      </div>
-    </div>
-  );
-}
-
 /** 群里有、本话题没有：老话题是快照，不自动跟进新成员，必须提示原因 */
 function MissingMembersBar({
   missing,
@@ -149,6 +125,9 @@ export interface DocsEntry {
 function TopicHeader({
   chat,
   groupName,
+  announcement,
+  announcementOpen,
+  onToggleAnnouncement,
   missing,
   docsEntry,
   onToggleManage,
@@ -156,6 +135,11 @@ function TopicHeader({
 }: {
   chat: ReturnType<typeof useChat>;
   groupName: string;
+  /** 群公告；收成群名后的一颗小喇叭图标 */
+  announcement: string;
+  /** 公告卡片是否展开（受控） */
+  announcementOpen: boolean;
+  onToggleAnnouncement: () => void;
   missing: readonly GroupMember[];
   docsEntry: DocsEntry;
   onToggleManage: () => void;
@@ -165,6 +149,9 @@ function TopicHeader({
     <>
       <AgentBar
         title={groupName}
+        announcement={announcement}
+        announcementOpen={announcementOpen}
+        onToggleAnnouncement={onToggleAnnouncement}
         agents={chat.agents}
         channels={chat.channels}
         thinkKey={chat.thinking?.key ?? null}
@@ -180,47 +167,44 @@ function TopicHeader({
   );
 }
 
-/**
- * 消息区空态提示。
- *
- * 要落在消息区正中，而不是顶部往下垫一段 padding：用户看到的第一屏
- * 应该就是「这里能干什么」，而不是一片空白加一句贴顶的话。
- * 成员编辑面板打开时不居中，提示留在面板下方（面板才是此刻的主角）。
- */
-function MessageEmptyHint({ centered, t }: { centered: boolean; t: T }) {
-  return (
-    <div
-      className={
-        centered
-          ? 'flex-1 flex flex-col items-center justify-center text-center'
-          : 'text-center py-12'
-      }
-    >
-      <p className="text-[15px] font-medium text-zh-ink m-0 mb-2">{t('chat.emptyHint')}</p>
-      <p className="text-[12px] text-zh-ink-2 m-0">{t('chat.emptyHint2')}</p>
-    </div>
-  );
+interface MessageAreaProps {
+  chat: ReturnType<typeof useChat>;
+  showAgents: boolean;
+  setShowAgents: (v: boolean) => void;
+  /** 群名 / 群公告：面板顶部「群资料」的回显 */
+  groupName: string;
+  announcement: string;
+  /** 公告卡片是否浮出（浮层，不占布局；打开管理面板时不叠在面板上） */
+  announcementOpen: boolean;
+  /** 保存群名 / 群公告 */
+  onUpdateGroup: (patch: GroupProfilePatch) => Promise<boolean>;
+  onRemoveAgent: (agentKey: string) => Promise<boolean>;
+  onAddProvider: (provider: string) => Promise<void>;
+  unusedProviders: readonly { provider: string; label: string }[];
+  bottomRef: React.RefObject<HTMLDivElement>;
+  t: T;
+  /** 用户气泡下方的「重新编辑发送」（页面层接线；缺省则不渲染该按钮） */
+  onEditMessage?: (m: ChatMessage) => void;
+  /** 用户气泡下方的「撤回」（页面层接线；缺省则不渲染该按钮） */
+  onRetractMessage?: (m: ChatMessage) => void;
 }
 
 export function MessageArea({
   chat,
   showAgents,
   setShowAgents,
+  groupName,
+  announcement,
+  announcementOpen,
+  onUpdateGroup,
   onRemoveAgent,
   onAddProvider,
   unusedProviders,
   bottomRef,
   t,
-}: {
-  chat: ReturnType<typeof useChat>;
-  showAgents: boolean;
-  setShowAgents: (v: boolean) => void;
-  onRemoveAgent: (agentKey: string) => Promise<boolean>;
-  onAddProvider: (provider: string) => Promise<void>;
-  unusedProviders: readonly { provider: string; label: string }[];
-  bottomRef: React.RefObject<HTMLDivElement>;
-  t: T;
-}) {
+  onEditMessage,
+  onRetractMessage,
+}: MessageAreaProps) {
   const empty = chat.messages.length === 0 && !chat.running;
   const centered = empty && !showAgents;
   const withNav = hasNavigator(chat.messages);
@@ -236,6 +220,9 @@ export function MessageArea({
       {showAgents && (
         <AgentEditorSlot
           chat={chat}
+          groupName={groupName}
+          announcement={announcement}
+          onUpdateGroup={onUpdateGroup}
           onRemoveAgent={onRemoveAgent}
           onAddProvider={onAddProvider}
           unusedProviders={unusedProviders}
@@ -243,27 +230,20 @@ export function MessageArea({
         />
       )}
 
-      <div className="flex-1 min-h-0 overflow-auto flex flex-col">
-        <div className={`py-4 pl-5 flex-1 flex flex-col ${withNav ? 'pr-7' : 'pr-5'}`}>
-          {empty && <MessageEmptyHint centered={centered} t={t} />}
+      {/* 群公告卡片：浮在聊天页顶部、盖在消息之上，不占布局高度。
+          打开管理面板时收起，免得两张面板叠在一起。 */}
+      <GroupAnnouncementCard text={announcement} open={announcementOpen && !showAgents} />
 
-          {/* 只给讨论档：执行档的信息已经在栏头那块工作台里了，
-              这里再画一遍就是同一批调用出现两次（2026-11-28 截图中确认） */}
-          {chat.mode !== 'execute' && (
-            <>
-              <TodoPanel todos={chat.todos} running={chat.running} />
-              <ToolTrace progress={chat.toolProgress} running={chat.running} />
-            </>
-          )}
-          <MessageStream
-            messages={chat.messages}
-            streaming={chat.streaming}
-            thinking={chat.thinking}
-            agents={chat.agents}
-          />
-          <div ref={bottomRef} />
-        </div>
-      </div>
+      <MessageScrollBody
+        chat={chat}
+        empty={empty}
+        centered={centered}
+        withNav={withNav}
+        t={t}
+        onEditMessage={onEditMessage}
+        onRetractMessage={onRetractMessage}
+        bottomRef={bottomRef}
+      />
 
       {/* 贴在滚动区内侧：`right-2`（8px）让开 6px 宽的滚动条，两者不叠在一起 */}
       {withNav && (
@@ -301,6 +281,8 @@ export interface TopicPaneProps {
   setShowAgents: (v: boolean) => void;
   onPickAttachment: () => void;
   onRemoveAttachment: (path: string) => void;
+  /** 点缩略图看大图（浮层挂在页面根节点，见 ChatPageDialogs） */
+  onPreviewAttachment: (item: PendingAttachment) => void;
   onRemoveAgent: (agentKey: string) => Promise<boolean>;
   onAddProvider: (provider: string) => Promise<void>;
   unusedProviders: readonly { provider: string; label: string }[];
@@ -364,7 +346,7 @@ function TopicBanners({
  * 主区输入区：把页面的回调拼成 `ChatComposer` 需要的形状。
  *
  * 单独成组件有两个原因：一是 `TopicPane` 已被门禁判为 long-method；
- * 二是「选执行档就把权限抬到可改代码」这条联动必须有地方写清楚理由，
+ * 二是「选执行档就把权限抬到手动」这条联动必须有地方写清楚理由，
  * 夹在一个大段 JSX 中间时，没人会注意到它其实是一次可见的提权。
  */
 function TopicComposer({ p }: { p: TopicPaneProps }) {
@@ -383,11 +365,12 @@ function TopicComposer({ p }: { p: TopicPaneProps }) {
       onMention={p.setMention}
       onMode={(m) => {
         chat.setMode(m);
-        // 选「执行」而档位还停在「只讨论」时，一并把档位抬到「可改代码」。
+        // 选「执行」而模式还停在「规划」时，一并抬到「手动」——**不抬到自动**。
         // 不说的话：提示词要求直接改文件，CLI 却是只读，整个任务空转一圈
-        // 回来只有一段「我打算这样改」。这是点击当刻就可见的档位切换，
-        // 不是后台静默提权 —— 胶囊会同步亮起，用户能看见自己放开了什么。
-        if (m === 'execute' && chat.permission === 'discuss') chat.setPermission('code');
+        // 回来只有一段「我打算这样改」。抬到手动足以让动作跑起来，而「自动」
+        // 是用户明确要把判断权交出去才会选的档，不能在换模式时替他决定。
+        // 这是点击当刻就可见的档位切换，不是后台静默提权 —— 胶囊会同步亮起。
+        if (m === 'execute' && chat.permission === 'plan') chat.setPermission('manual');
       }}
       onPermission={(perm) => chat.setPermission(perm)}
       onSend={send}
@@ -400,6 +383,7 @@ function TopicComposer({ p }: { p: TopicPaneProps }) {
       picking={p.picking}
       onPickAttachment={p.onPickAttachment}
       onRemoveAttachment={p.onRemoveAttachment}
+      onPreviewAttachment={p.onPreviewAttachment}
     />
   );
 }
@@ -410,27 +394,65 @@ export function TopicPane(p: TopicPaneProps) {
   // 先取出账本再判空：闭包在点击时才执行，直接断言 `chat.writeLedger!`
   // 会在渲染后账本被清空时抛 TypeError
   const ledger = chat.writeLedger;
+
+  /**
+   * 「重新编辑发送」：先把这条发言撤回，成功再把正文带回输入框。
+   *
+   * 先撤回、成功后才回填 —— 顺序反了的话，撤回失败（例如会话已切走）时
+   * 输入框里凭空多出一段用户没打的字，而他并不知道那句话其实还在记录里，
+   * 一发送就成了重复发言。
+   *
+   * 只回填正文，不恢复附件：附件已落盘成会话内的副本，重发时会被再拷一份；
+   * 「重新编辑」通常是为了改措辞，材料原样重挑一遍更清楚。
+   */
+  const handleEditMessage = async (m: ChatMessage): Promise<void> => {
+    const ok = await chat.retractMessage(m.id);
+    if (ok) p.setDraft(m.content);
+  };
+
+  const handleRetractMessage = (m: ChatMessage): void => {
+    void chat.retractMessage(m.id);
+  };
+
+  // 讨论进行中不让改历史发言：撤回会打乱正在生成的那一轮所依据的上下文
+  const canManageMessages = !chat.running;
+
+  // 公告卡片开合：状态必须挂在这里 —— 开关在栏头（AgentBar）、卡片在消息区顶部，
+  // 两者隔着两层组件，只能由共同祖先持有。开合 + 点外部收回的具体逻辑收在 hook 里。
+  const [showAnnouncement, toggleAnnouncement] = useAnnouncementToggle();
+
   return (
     <>
       <TopicHeader
         chat={chat}
         groupName={p.groupName}
+        announcement={p.announcement}
+        announcementOpen={showAnnouncement}
+        onToggleAnnouncement={toggleAnnouncement}
         missing={p.missing}
         docsEntry={p.docsEntry}
         onToggleManage={() => setShowAgents(!showAgents)}
         onAddMissing={(m) => void chat.saveAgent(memberToAgent(m))}
       />
-      <GroupAnnouncement text={p.announcement} />
       <TopicBanners ledger={ledger} error={error} chat={chat} t={t} />
       <MessageArea
         chat={chat}
         showAgents={showAgents}
         setShowAgents={setShowAgents}
+        groupName={p.groupName}
+        announcement={p.announcement}
+        announcementOpen={showAnnouncement}
+        onUpdateGroup={(patch) => {
+          const id = groups.activeGroupId;
+          return id ? groups.updateGroup(id, patch) : Promise.resolve(false);
+        }}
         onRemoveAgent={p.onRemoveAgent}
         onAddProvider={p.onAddProvider}
         unusedProviders={p.unusedProviders}
         bottomRef={p.bottomRef}
         t={t}
+        onEditMessage={canManageMessages ? (m) => void handleEditMessage(m) : undefined}
+        onRetractMessage={canManageMessages ? handleRetractMessage : undefined}
       />
       <TopicComposer p={p} />
     </>

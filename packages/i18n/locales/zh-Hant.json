@@ -2360,12 +2360,11 @@
   "chat": {
     "emptyHint": "開始第一輪討論",
     "emptyHint2": "在下方輸入，或用 @ 指定由哪些 Agent 回答",
-    "disclaimerDocs": "已允許改文件：僅 .md 等文件檔與 docs/ 目錄；發言自動改為序列，本輪結束後核對實際變更。",
-    "disclaimerCode": "已允許改程式碼：文件、原始碼、測試與工程設定；不改相依清單、鎖檔與 CI，發言自動序列。",
-    "disclaimerAll": "已全允許：專案內任意檔案與本機命令；發言自動序列，請先提交或備份，本輪結束後核對實際變更。",
     "ledgerTitle": "本輪改動了 {count} 個檔案：",
     "ledgerUndo": "撤銷本輪",
-    "ledgerUnavailable": "本輪改動無法撤銷：{reason}；請自行用 git 核對。"
+    "ledgerUnavailable": "本輪改動無法撤銷：{reason}；請自行用 git 核對。",
+    "disclaimerManual": "手動模式：Agent 每次要改檔案都會先問你，你點同意才動手；發言自動序列，本輪結束後核對實際變更。",
+    "disclaimerAuto": "自動模式：由 Agent 自行決定改哪些檔案、跑哪些指令，拿不準時才回來問你；發言自動序列，請先提交或備份。"
   },
   "agentVerify": {
     "button": "多Agent核實",

@@ -278,7 +278,7 @@ function guardRecordToDiagnostics(record: GuardReportRecord): DiagnosticEntry[] 
 }
 
 // ─── 工具 4：触发门禁检查（dry-run 只报告不阻断） ──────────
-// 只给「全允许」档：它可能真实执行测试套件（冷缓存可达数分钟），
+// 只给「自动」档：它可能真实执行测试套件（冷缓存可达数分钟），
 // 与四档里唯一明确授权「可跑本地命令」的那一档语义对齐。
 if (exposes('runGuard'))
   server.tool(

@@ -26,10 +26,12 @@ import {
   deleteChatGroup,
   deleteChatGroupMember,
   getChatGroup,
+  hasUnreadAgentMessage,
   lastGroupMessage,
   listChatGroupMembers,
   listChatGroups,
   listGroupSessions,
+  markChatGroupRead,
   renameChatGroup,
   touchChatGroup,
   updateChatGroupMeta,
@@ -67,11 +69,16 @@ afterEach(() => {
  * `seed` 里**不能**用 `createChatSession`：它写的是当前 schema（含 group_id），
  * 而此刻库里还没有那一列 —— 这就成了「拿新代码造旧数据」。
  * 旧数据必须用 015 时代的 SQL 直接插。
+ *
+ * 021（已读位点）也叠在这里：`markChatGroupRead` 写的是当前 schema，
+ * 少了那一列会报 `no such column: last_read_at` —— 位置在 UPDATE，
+ * 同样看不出是「迁移没跑」。
  */
 function apply016(seed?: () => void): void {
   if (seed) seed();
   db.exec(readFileSync(join(__dirname, '../../migrations/016_chat_groups.sql'), 'utf-8'));
   db.exec(readFileSync(join(__dirname, '../../migrations/017_chat_group_announcement.sql'), 'utf-8'));
+  db.exec(readFileSync(join(__dirname, '../../migrations/021_chat_group_read_state.sql'), 'utf-8'));
 }
 
 /** 按 015 schema 插一条会话（row 里的 group_id 会被忽略） */
@@ -664,5 +671,75 @@ describe('迁移 016+017 经真实执行器跑通', () => {
     } finally {
       fresh.close();
     }
+  });
+});
+
+/**
+ * 未读位点（迁移 021）。
+ *
+ * 2026-11-30 用户实测：群内已有多条 Agent 消息，列表上没有红点，点进去才发现。
+ * 根因是数据层没有「读到哪了」的记录（只有群活动时间 updated_at）。
+ * 这一组用例锁住判定口径里最容易写错的四处：
+ *
+ * 1. 只算 AI —— 自己刚发的一句不该让自己亮红点；
+ * 2. **逐条比较**而不是只看最后一条 —— 最后一句若是自己发的，
+ *    前面 Agent 的话仍是未读（只看最后一条会把整段未读吃掉）；
+ * 3. 从来没过账（空串位点）时，所有 AI 发言都算未读；
+ * 4. 推进位点后已读，之后再有 AI 发言再次未读。
+ */
+describe('迁移 021：未读位点与红点判定', () => {
+  beforeEach(() => apply016());
+
+  function seed(): void {
+    createChatGroup(db, { id: 'g1', name: 'G' });
+    createChatSession(db, { id: 's1', groupId: 'g1', title: 'T1' });
+  }
+
+  /** 插一条消息并把时间钉死（CURRENT_TIMESTAMP 只到秒，同一秒内无法区分先后） */
+  function say(kind: 'user' | 'agent', at: string, content: string): void {
+    const row = appendChatMessage(db, { sessionId: 's1', authorKind: kind, content });
+    db.prepare('UPDATE chat_message SET created_at = ? WHERE id = ?').run(at, row.id);
+  }
+
+  it('从未读过 + 有过 AI 发言 → 未读（空串位点小于任何时间）', () => {
+    seed();
+    say('agent', '2026-11-30 10:00:00', '接口改完了');
+    expect(hasUnreadAgentMessage(db, 'g1', getChatGroup(db, 'g1')?.last_read_at ?? '')).toBe(true);
+  });
+
+  it('只有自己发言 → 不算未读', () => {
+    seed();
+    say('user', '2026-11-30 10:00:00', '我先说一句');
+    expect(hasUnreadAgentMessage(db, 'g1', '')).toBe(false);
+  });
+
+  it('最后一条是自己发的，前面 Agent 的发言仍算未读（逐条比较）', () => {
+    seed();
+    say('agent', '2026-11-30 10:00:00', '方案我写好了');
+    say('user', '2026-11-30 10:05:00', '我看看');
+    expect(hasUnreadAgentMessage(db, 'g1', '2026-11-30 09:59:00')).toBe(true);
+  });
+
+  it('推进已读位点后未读消失，之后的 AI 发言再次触发', () => {
+    seed();
+    say('agent', '2026-11-30 10:00:00', '旧消息');
+    markChatGroupRead(db, 'g1', '2026-11-30 10:01:00');
+    expect(getChatGroup(db, 'g1')?.last_read_at).toBe('2026-11-30 10:01:00');
+    expect(hasUnreadAgentMessage(db, 'g1', '2026-11-30 10:01:00')).toBe(false);
+
+    say('agent', '2026-11-30 10:02:00', '新消息');
+    expect(hasUnreadAgentMessage(db, 'g1', '2026-11-30 10:01:00')).toBe(true);
+  });
+
+  it('位点按群隔离：读过 g1 不影响 g2', () => {
+    createChatGroup(db, { id: 'g2', name: 'G2' });
+    createChatSession(db, { id: 's2', groupId: 'g2', title: 'T2' });
+    appendChatMessage(db, {
+      sessionId: 's2',
+      authorKind: 'agent',
+      content: '另一个群的发言',
+    });
+    markChatGroupRead(db, 'g1', '2026-11-30 10:00:00');
+    expect(hasUnreadAgentMessage(db, 'g2', '')).toBe(true);
   });
 });

@@ -33,8 +33,10 @@ import {
   appendChatMessage,
   createChatSession,
   deleteChatAgent,
+  deleteChatMessage,
   deleteChatSession,
   getChatGroup,
+  getChatMessage,
   getChatSession,
   getChatSessionRound,
   listChatMessages,
@@ -71,6 +73,7 @@ import type { ChatAttachmentRef } from '@zh/db';
 import { importAttachments } from '../chat-attachment-store';
 import { registerChatAttachmentIpc } from './chat-attachments';
 import { probeAllCached } from '../agent-channels/registry';
+import { discoverLocalModelsCached } from '../model-local-discovery';
 import { runAutoDiscussion } from './chat-autorounds';
 import { prepareMcpConfigs, type PreparedMcp } from '../mcp-prepare';
 import { resolveMcpServerPath } from '../agent-channels/mcp-injection';
@@ -167,6 +170,35 @@ function registerSessionRead(): void {
       return { ok: true };
     },
   );
+
+  /**
+   * 撤回自己的一条发言（用户气泡下方的「返回/撤回」按钮）。
+   *
+   * 只允许撤回**用户本人**的发言，并强制校验「这条确实属于该会话」：
+   * IPC 边界是 any，`messageId` 可以被伪造；不校验就能删掉别的会话里的消息
+   * （界面只显示当前会话，用户根本察觉不到删的是别处的记录）。
+   *
+   * Agent 的发言不在此列：它们不是用户说过的话，撤回它们等于篡改讨论记录。
+   */
+  ipcMain.handle(
+    'chat:retractMessage',
+    async (_e, payload: { sessionId: string; messageId: string }) => {
+      await whenDbReady();
+      const db = getDb();
+      if (!db) return { ok: false, error: '数据库不可用' };
+      const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : '';
+      const messageId = Number(payload?.messageId);
+      if (sessionId === '' || !Number.isInteger(messageId)) {
+        return { ok: false, error: '缺少会话或消息标识' };
+      }
+      const row = getChatMessage(db, messageId);
+      if (!row) return { ok: false, error: '消息不存在或已被撤回' };
+      if (row.session_id !== sessionId) return { ok: false, error: '消息不属于该会话' };
+      if (row.author_kind !== 'user') return { ok: false, error: '只能撤回自己的发言' };
+      deleteChatMessage(db, messageId);
+      return { ok: true };
+    },
+  );
 }
 
 /** 参与者与通道探测 */
@@ -230,6 +262,24 @@ function registerAgentIpc(): void {
    * （Gemini / Cursor / OpenCode 的报错信息都很明确，能直接告诉用户去登录）。
    */
   ipcMain.handle('chat:probeChannels', async () => ({ ok: true, channels: await probeAllCached() }));
+
+  /**
+   * 本机模型清单（各家配置文件 + `opencode models`，带 60 秒缓存）。
+   *
+   * 菜单点开时读一次：读不到（没装 / 没配置）就返回空数组，
+   * 渲染层据此回落到内置兜底清单 —— 这条链路永远不该抛给用户。
+   * 已经按该通道的口径收窄过（Claude 只有 Anthropic、OpenCode 只有免费档…），
+   * 渲染层拿到即可直接铺进「本家」段。
+   */
+  ipcMain.handle('chat:listModels', async () => {
+    try {
+      return { ok: true, providers: await discoverLocalModelsCached() };
+    } catch (err) {
+      // 读清单失败不该让菜单空着：返回空表，界面照旧显示内置清单
+      console.warn('[chat:listModels] 读取本机模型清单失败:', err);
+      return { ok: false, providers: {} };
+    }
+  });
 }
 
 /**

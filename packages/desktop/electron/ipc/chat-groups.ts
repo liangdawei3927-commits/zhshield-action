@@ -19,10 +19,12 @@ import {
   createChatGroup,
   deleteChatGroup,
   deleteChatGroupMember,
+  hasUnreadAgentMessage,
   lastGroupMessage,
   listChatGroupMembers,
   listChatGroups,
   listGroupSessions,
+  markChatGroupRead,
   renameChatGroup,
   updateChatGroupMeta,
   upsertChatGroupMember,
@@ -76,6 +78,9 @@ function summarize(
           createdAt: last.created_at,
         }
       : null,
+    // 逐条比较「上次读到哪」而不是只看最后一条：最后一句若是自己发的，
+    // 前面 Agent 的话仍然算未读（详见 `hasUnreadAgentMessage` 的口径）
+    unread: hasUnreadAgentMessage(db, group.id, group.last_read_at),
     created_at: group.created_at,
     updated_at: group.updated_at,
   };
@@ -199,6 +204,19 @@ function registerGroupMutations(): void {
       return { ok: true };
     },
   );
+
+  /**
+   * 进群即读：推进已读位点，侧边栏红点随之消失。
+   *
+   * 只有这一个入口能推进 `last_read_at`。改名、拉人、列表刷新都不算「读」——
+   * 否则用户没打开的群会被别人的操作顺手标成已读，红点就再也不会出现。
+   */
+  ipcMain.handle('chatGroups:markRead', async (_e, groupId: string) => {
+    const db = await requireDbReady();
+    if (!db) return { ok: false, error: '数据库不可用' };
+    markChatGroupRead(db, groupId);
+    return { ok: true };
+  });
 
   ipcMain.handle('chatGroups:rename', async (_e, payload: { groupId: string; name: string }) => {
     const db = await requireDbReady();

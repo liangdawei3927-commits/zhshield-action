@@ -18,12 +18,12 @@
  *
  * ## 权限纪律（各家都要落实）
  *
- * 四档由 `ChatPermission` 一路传进 `buildArgs`，缺省/脏值一律按 `discuss` 处理。
- * **CLI 这一层只有两级**：五家都没有「只改文档」这种按文件类型限权的参数，
- * 所以 `docs` / `code` / `all` 共用同一套「解除只读」参数，档位差异由提示词
+ * 三档由 `ChatPermission` 一路传进 `buildArgs`，缺省/脏值一律按 `plan` 处理。
+ * **CLI 这一层只有两级**：五家都没有「每次都先问我」这种逐次授权的参数，
+ * 所以 `manual` / `auto` 共用同一套「解除只读」参数，档位差异由提示词
  * 授权段与主进程的事后范围核对落实（见 `src/agent-chat/chat-permission.ts`）。
  *
- * | | discuss（默认，只读） | docs / code / all（用户显式授权） |
+ * | | plan（默认，只读） | manual / auto（用户显式授权） |
  * |---|---|---|
  * | Claude | 不传权限参数（默认无写权限） | `--permission-mode acceptEdits` |
  * | Codex | `--sandbox read-only` / `-c sandbox_mode="read-only"` | `workspace-write` |
@@ -34,8 +34,8 @@
  * 上述放开档的参数值均在本机 `<cli> --help` 里核过（2026-11-25），
  * **没有**采用 `bypassPermissions` / `yolo` / `danger-full-access` /
  * `--dangerously-bypass-approvals-and-sandbox` 这类全放开开关 ——
- * 连「全允许」档也不放开，它放开的是文件类型与本地命令范围，不是审批绕过。
- * 写档仍由主进程强制串行：多家并发写同一工作区必然互相覆盖。
+ * 连「自动」档也不放开，它放开的是文件类型与本地命令范围，不是审批绕过。
+ * 可写档仍由主进程强制串行：多家并发写同一工作区必然互相覆盖。
  */
 import { randomUUID } from 'node:crypto';
 import { runChild } from '../agent-spawn';

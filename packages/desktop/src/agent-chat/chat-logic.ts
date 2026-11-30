@@ -279,7 +279,8 @@ export function useChat(projectPath: string) {
 
   useChatEffects(store, loadSessions);
 
-  const { send, stop, conclude, saveAgent, removeAgent, undoRound } = useChatActions({
+  const { send, stop, conclude, saveAgent, removeAgent, undoRound, retractMessage } =
+    useChatActions({
     projectPath,
     mode,
     permission,
@@ -309,6 +310,7 @@ export function useChat(projectPath: string) {
     saveAgent,
     removeAgent,
     undoRound,
+    retractMessage,
   };
 }
 

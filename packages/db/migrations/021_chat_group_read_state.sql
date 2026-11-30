@@ -1,0 +1,15 @@
+-- 021_chat_group_read_state.sql
+-- 群的「读到哪了」位点（2026-11-30），侧边栏未读红点的唯一判定依据。
+--
+-- ## 为什么要有这一列
+--
+-- 在此之前列表只有 `updated_at`（群最近活动），没有任何「我读到哪了」的记录。
+-- 于是别的群有 Agent 发了言，用户点进去才知道 —— 列表上没有任何提示通道。
+--
+-- ## 为什么默认空串而不是 CURRENT_TIMESTAMP
+--
+-- 空串表示「从未读过」。迁移后，凡是已经有 Agent 发言的群都会先亮一次红点
+-- （用户正是为这个场景提的需求：群里有几条 Agent 消息他不知道），
+-- 点进群即清除。若把存量回填成 CURRENT_TIMESTAMP，这些历史未读会被一次性
+-- 抹成「已读」，升级完看起来功能没生效。
+ALTER TABLE chat_group ADD COLUMN last_read_at TEXT NOT NULL DEFAULT '';

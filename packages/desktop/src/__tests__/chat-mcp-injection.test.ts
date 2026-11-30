@@ -44,61 +44,61 @@ import { mcpConfigPathFor, prepareMcpConfigs } from '../../electron/mcp-prepare'
 // ───────────────────────────── 档位 ─────────────────────────────
 
 describe('mcp-tier：档位裁剪是唯一跨厂商一致的硬约束', () => {
-  it('脏值/缺值一律回落到 all，保持外部客户端行为不变', () => {
+  it('脏值/缺值一律回落到 auto，保持外部客户端行为不变', () => {
     // 回归判据：既有 MCP 客户端（Claude Code / Cursor / VS Code 扩展）一直
     // 能看到全部工具。若默认收紧，已装好的用户会突然发现 runGuard 不见了。
-    expect(normalizeMcpTier(undefined)).toBe('all');
-    expect(normalizeMcpTier(null)).toBe('all');
-    expect(normalizeMcpTier('bogus')).toBe('all');
-    expect(normalizeMcpTier(42)).toBe('all');
-    expect(normalizeMcpTier('discuss')).toBe('discuss');
+    expect(normalizeMcpTier(undefined)).toBe('auto');
+    expect(normalizeMcpTier(null)).toBe('auto');
+    expect(normalizeMcpTier('bogus')).toBe('auto');
+    expect(normalizeMcpTier(42)).toBe('auto');
+    expect(normalizeMcpTier('plan')).toBe('plan');
+    // 旧四档不在这里转换：迁移只有一个入口（chat-permission），两份映射必然漂移
+    expect(normalizeMcpTier('discuss')).toBe('auto');
   });
 
-  it('只讨论档只暴露三个只读工具', () => {
-    const tools = allowedMcpTools('discuss');
+  it('规划档只暴露三个只读工具', () => {
+    const tools = allowedMcpTools('plan');
     expect(tools).toEqual(['getDiagnostics', 'getIssues', 'getIntegration']);
     // runGuard 会真实执行测试套件（冷缓存可达数分钟），绝不能出现在只读档
     expect(tools).not.toContain('runGuard');
     expect(tools).not.toContain('runInspect');
   });
 
-  it('runGuard 只给「全允许」档，语义对齐而非另立标准', () => {
-    expect(MCP_TOOL_MIN_TIER.runGuard).toBe('all');
-    expect(allowedMcpTools('docs')).not.toContain('runGuard');
-    expect(allowedMcpTools('code')).not.toContain('runGuard');
-    expect(allowedMcpTools('all')).toContain('runGuard');
+  it('runGuard 只给「自动」档，语义对齐而非另立标准', () => {
+    expect(MCP_TOOL_MIN_TIER.runGuard).toBe('auto');
+    expect(allowedMcpTools('plan')).not.toContain('runGuard');
+    expect(allowedMcpTools('manual')).not.toContain('runGuard');
+    expect(allowedMcpTools('auto')).toContain('runGuard');
   });
 
   it('档位单调：升档不会丢掉低档已有的工具', () => {
-    const discuss = new Set(allowedMcpTools('discuss'));
-    const docs = new Set(allowedMcpTools('docs'));
-    const code = new Set(allowedMcpTools('code'));
-    const all = new Set(allowedMcpTools('all'));
-    for (const t of discuss) expect(docs.has(t)).toBe(true);
-    for (const t of docs) expect(code.has(t)).toBe(true);
-    for (const t of code) expect(all.has(t)).toBe(true);
-    expect(docs.size).toBeGreaterThan(discuss.size);
-    expect(all.size).toBe(7);
+    const plan = new Set(allowedMcpTools('plan'));
+    const manual = new Set(allowedMcpTools('manual'));
+    const auto = new Set(allowedMcpTools('auto'));
+    for (const t of plan) expect(manual.has(t)).toBe(true);
+    for (const t of manual) expect(auto.has(t)).toBe(true);
+    expect(manual.size).toBeGreaterThan(plan.size);
+    expect(auto.size).toBe(7);
   });
 
   it('tierAllows 比较用数值秩，不做字符串比较', () => {
-    expect(tierAllows('all', 'discuss')).toBe(true);
-    expect(tierAllows('discuss', 'all')).toBe(false);
-    expect(tierAllows('docs', 'docs')).toBe(true);
-    expect(tierAllows('bogus', 'all')).toBe(true); // 脏值回落到 all
+    expect(tierAllows('auto', 'plan')).toBe(true);
+    expect(tierAllows('plan', 'auto')).toBe(false);
+    expect(tierAllows('manual', 'manual')).toBe(true);
+    expect(tierAllows('bogus', 'auto')).toBe(true); // 脏值回落到 auto
   });
 
   it('Claude 的工具名必须带 mcp__<server>__ 前缀', () => {
     // 少这个前缀 → --allowedTools 匹配不到任何工具 → 实测表现为
     // 「模型仍然拿不到工具，但没有任何报错」
-    const ids = claudeAllowedToolIds('discuss');
+    const ids = claudeAllowedToolIds('plan');
     expect(ids).toEqual([
       'mcp__zhshield__getDiagnostics',
       'mcp__zhshield__getIssues',
       'mcp__zhshield__getIntegration',
     ]);
     expect(ids.every((id) => id.startsWith('mcp__zhshield__'))).toBe(true);
-    expect(claudeAllowedToolIds('all', 'other')).toContain('mcp__other__getIssues');
+    expect(claudeAllowedToolIds('auto', 'other')).toContain('mcp__other__getIssues');
   });
 });
 
@@ -140,7 +140,9 @@ describe('resolveMcpServerPath：asar 内路径必须换 unpacked', () => {
   it('打包态的 app.asar 换成 app.asar.unpacked', () => {
     // 不换会得到一个「文件在 asar 里存在、但子进程无法执行」的路径，
     // 表现为 spawn 成功却立刻退出，错误信息还指向另一个文件
-    const p = resolveMcpServerPath('/Applications/Zh.app/Contents/Resources/app.asar/dist-electron');
+    const p = resolveMcpServerPath(
+      '/Applications/Zh.app/Contents/Resources/app.asar/dist-electron',
+    );
     expect(p).toBe(
       '/Applications/Zh.app/Contents/Resources/app.asar.unpacked/dist-electron/zhshield-mcp.js',
     );
@@ -162,12 +164,12 @@ describe('resolveMcpServerPath：asar 内路径必须换 unpacked', () => {
 // ─────────────────────────── 参数拼装 ───────────────────────────
 
 describe('mcpArgs：六家入口不同，不能共用一套参数', () => {
-  const mcp = { configPath: '/tmp/mcp.json', tier: 'discuss' as const };
+  const mcp = { configPath: '/tmp/mcp.json', tier: 'plan' as const };
 
   it('configPath 为 null 时任何家都不得生成参数', () => {
     // 半截配置会让 Codex 注册一个不存在的 server，启动即失败
     for (const p of ['claude', 'codex', 'opencode', 'gemini', 'cursor', 'workbuddy']) {
-      expect(mcpArgs(p, { configPath: null, tier: 'discuss' })).toEqual([]);
+      expect(mcpArgs(p, { configPath: null, tier: 'plan' })).toEqual([]);
       expect(mcpArgs(p, undefined)).toEqual([]);
     }
   });
@@ -179,12 +181,14 @@ describe('mcpArgs：六家入口不同，不能共用一套参数', () => {
     expect(args).toContain('--allowedTools');
     // 纵深防御第二层：即使服务端已裁剪，CLI 侧再收一次
     const tools = args[args.indexOf('--allowedTools') + 1];
-    expect(tools).toBe('mcp__zhshield__getDiagnostics,mcp__zhshield__getIssues,mcp__zhshield__getIntegration');
+    expect(tools).toBe(
+      'mcp__zhshield__getDiagnostics,mcp__zhshield__getIssues,mcp__zhshield__getIntegration',
+    );
     expect(tools).not.toContain('runGuard');
   });
 
-  it('Claude 全允许档把 runGuard 加进白名单', () => {
-    const args = mcpArgs('claude', { configPath: '/tmp/mcp.json', tier: 'all' });
+  it('Claude 自动档把 runGuard 加进白名单', () => {
+    const args = mcpArgs('claude', { configPath: '/tmp/mcp.json', tier: 'auto' });
     expect(args[args.indexOf('--allowedTools') + 1]).toContain('mcp__zhshield__runGuard');
   });
 
@@ -217,25 +221,25 @@ describe('mcpArgs：六家入口不同，不能共用一套参数', () => {
 
 describe('mcpEnvFor：档位必须同步进子进程 env', () => {
   it('可注入的家的 env 带档位', () => {
-    // 这是本设计最容易漏的一环：只在参数里写档位，服务端会回落到 all
-    const env = mcpEnvFor('claude', { configPath: '/tmp/mcp.json', tier: 'discuss' });
-    expect(env).toEqual({ [MCP_TIER_ENV]: 'discuss' });
+    // 这是本设计最容易漏的一环：只在参数里写档位，服务端会回落到 auto
+    const env = mcpEnvFor('claude', { configPath: '/tmp/mcp.json', tier: 'plan' });
+    expect(env).toEqual({ [MCP_TIER_ENV]: 'plan' });
   });
 
   it('OpenCode 额外带上 OPENCODE_CONFIG', () => {
-    const env = mcpEnvFor('opencode', { configPath: '/tmp/oc.json', tier: 'code' });
-    expect(env).toEqual({ [MCP_TIER_ENV]: 'code', OPENCODE_CONFIG: '/tmp/oc.json' });
+    const env = mcpEnvFor('opencode', { configPath: '/tmp/oc.json', tier: 'manual' });
+    expect(env).toEqual({ [MCP_TIER_ENV]: 'manual', OPENCODE_CONFIG: '/tmp/oc.json' });
   });
 
   it('不注入时返回 undefined，不污染子进程环境', () => {
     expect(mcpEnvFor('claude', undefined)).toBeUndefined();
-    expect(mcpEnvFor('gemini', { configPath: '/tmp/x.json', tier: 'all' })).toBeUndefined();
-    expect(mcpEnvFor('claude', { configPath: null, tier: 'all' })).toBeUndefined();
+    expect(mcpEnvFor('gemini', { configPath: '/tmp/x.json', tier: 'auto' })).toBeUndefined();
+    expect(mcpEnvFor('claude', { configPath: null, tier: 'auto' })).toBeUndefined();
   });
 
   it('不改 process.env：并发两家时不能串档', () => {
     const before = process.env[MCP_TIER_ENV];
-    mcpEnvFor('claude', { configPath: '/tmp/mcp.json', tier: 'discuss' });
+    mcpEnvFor('claude', { configPath: '/tmp/mcp.json', tier: 'plan' });
     expect(process.env[MCP_TIER_ENV]).toBe(before);
   });
 });
@@ -283,7 +287,7 @@ describe('prepareMcpConfigs：一轮写一次，写临时目录', () => {
     const prepared = await prepareMcpConfigs({
       tempRoot: dir,
       serverPath: '/x/zhshield-mcp.js',
-      tier: 'discuss',
+      tier: 'plan',
       roundToken: 'r1',
     });
     expect(prepared.claudeStyle).not.toBeNull();
@@ -296,8 +300,18 @@ describe('prepareMcpConfigs：一轮写一次，写临时目录', () => {
   });
 
   it('每轮一个子目录，并发两轮不互相覆盖', async () => {
-    const a = await prepareMcpConfigs({ tempRoot: dir, serverPath: '/x/a.js', tier: 'discuss', roundToken: 'r1' });
-    const b = await prepareMcpConfigs({ tempRoot: dir, serverPath: '/x/b.js', tier: 'all', roundToken: 'r2' });
+    const a = await prepareMcpConfigs({
+      tempRoot: dir,
+      serverPath: '/x/a.js',
+      tier: 'plan',
+      roundToken: 'r1',
+    });
+    const b = await prepareMcpConfigs({
+      tempRoot: dir,
+      serverPath: '/x/b.js',
+      tier: 'auto',
+      roundToken: 'r2',
+    });
     expect(a.claudeStyle).not.toBe(b.claudeStyle);
     const ra = await readFile(a.claudeStyle!, 'utf-8');
     const rb = await readFile(b.claudeStyle!, 'utf-8');
@@ -310,7 +324,7 @@ describe('prepareMcpConfigs：一轮写一次，写临时目录', () => {
     const prepared = await prepareMcpConfigs({
       tempRoot: '/nonexistent-root-for-test/zzz',
       serverPath: '/x/zhshield-mcp.js',
-      tier: 'discuss',
+      tier: 'plan',
     });
     expect(prepared).toEqual({ claudeStyle: null, opencodeStyle: null });
   });
@@ -338,11 +352,11 @@ describe('mcpPromptNote：必须说清「有没有检测数据」', () => {
   });
 
   it('configPath 为 null（落盘失败）时同样按不可用处理', () => {
-    expect(mcpPromptNote({ configPath: null, tier: 'discuss' })).toContain('不可用');
+    expect(mcpPromptNote({ configPath: null, tier: 'plan' })).toContain('不可用');
   });
 
-  it('只讨论档：列出三个工具，并声明不能刷新缓存', () => {
-    const note = mcpPromptNote({ configPath: '/tmp/x.json', tier: 'discuss' });
+  it('规划档：列出三个工具，并声明不能刷新缓存', () => {
+    const note = mcpPromptNote({ configPath: '/tmp/x.json', tier: 'plan' });
     expect(note).toContain('可用');
     expect(note).toContain('getIssues');
     expect(note).not.toContain('runGuard');
@@ -352,13 +366,13 @@ describe('mcpPromptNote：必须说清「有没有检测数据」', () => {
   });
 
   it('可刷新档位提示先调 runInspect', () => {
-    const note = mcpPromptNote({ configPath: '/tmp/x.json', tier: 'docs' });
+    const note = mcpPromptNote({ configPath: '/tmp/x.json', tier: 'manual' });
     expect(note).toContain('runInspect');
     expect(note).toContain('先调 runInspect 刷新');
   });
 
   it('任何接入态都要点明结果是缓存', () => {
-    for (const tier of ['discuss', 'docs', 'code', 'all'] as const) {
+    for (const tier of ['plan', 'manual', 'auto'] as const) {
       expect(mcpPromptNote({ configPath: '/tmp/x.json', tier })).toContain('缓存');
     }
   });

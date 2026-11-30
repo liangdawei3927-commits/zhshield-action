@@ -77,7 +77,7 @@ export async function runVerdict(opts: JudgeOpts): Promise<ConvergenceVerdict | 
     sessionId: null,
     cwd: opts.projectPath ?? undefined,
     signal: opts.signal,
-    permission: 'discuss',
+    permission: 'plan',
   });
 
   if (result.costUsd > 0) addChatSessionCost(opts.db, opts.sessionId, result.costUsd);

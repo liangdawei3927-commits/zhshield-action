@@ -22,19 +22,21 @@
 import type { PendingAttachment } from './chat-attachments';
 import { formatAttachmentSize, isOutsideProject } from './chat-attachments';
 import { ComposerGlyph } from './composer-glyphs';
+import { BRAND_PILL_TONE } from './pill-tone';
 
 /**
  * ＋ 号入口：24px 圆形，与工具行其它胶囊同高。
  *
- * 底色用**中性色**（`bg-zh-panel`），不用品牌浅底：它是**动作**（打开文件选择框），
- * 不是「当前选了什么」的状态。状态类胶囊（权限 / @ / 并发）都是品牌浅底 + `aria-pressed`，
- * 两者的语义差别不该靠颜色去猜 —— 但也不能真的留白：白底描边圆点在整行浅底胶囊里
- * 看着像「禁用项」，给一层中性填充才读得出它是可点的。
+ * 底色与描边**跟输入框那三颗胶囊（权限 / @ / 并发）一致**（`BRAND_PILL_TONE` 的品牌浅底
+ * + 品牌描边）——用户 2026-11-30 要求「下面群里的输入框左下角的 + 号按钮改成和输入框其它
+ * 三个按钮一样的背景色外圈」。原先它用中性底（`bg-zh-panel`）刻意区分「动作」与「状态」，
+ * 但并排看就是一颗灰点与三颗浅底胶囊不一族；现在统一成同一套品牌浅底，整行读起来是一组。
+ * 开合文件选择框仍只是普通悬停反馈，不改变「它是动作」这层语义。
  */
 const ATTACH_BTN =
-  'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-zh-line ' +
-  'bg-zh-panel text-zh-ink-2 cursor-pointer transition-colors ' +
-  'hover:border-zh-strong hover:bg-zh-line hover:text-zh-ink disabled:cursor-not-allowed disabled:opacity-50 ' +
+  'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border cursor-pointer transition-colors ' +
+  `${BRAND_PILL_TONE} ` +
+  'disabled:cursor-not-allowed disabled:opacity-50 ' +
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300';
 
 /**
@@ -66,25 +68,48 @@ export function AttachButton({
   );
 }
 
-/** 一枚已选附件：图片给缩略图，其它给文件名 + 尺寸 */
+/**
+ * 一枚已选附件：图片给缩略图，其它给文件名 + 尺寸
+ *
+ * ## 缩略图为什么必须可点
+ *
+ * 缩略图只有 32px，看不清「选的是不是那一张」；而草稿还没发出去，
+ * 用户没法从消息区回头看。点开看大图是这一步唯一能自证的方式
+ * （用户 2026-11-30 报「点击无法查看」）。
+ *
+ * 点的是**缩略图本身**，不是整枚 chip：chip 右侧还有「✕」，
+ * 整块可点会让「想删却看起了图」变成常见误操作。
+ */
 function AttachmentChip({
   item,
   outsideProject,
   onRemove,
+  onPreview,
 }: {
   item: PendingAttachment;
   outsideProject: boolean;
   onRemove: () => void;
+  /** 点缩略图：打开大图浮层（由页面层渲染，见 AttachmentPreview） */
+  onPreview: (item: PendingAttachment) => void;
 }) {
+  const size = formatAttachmentSize(item.size);
   return (
     <span
       className="group inline-flex max-w-[220px] items-center gap-1.5 rounded-md border border-zh-line bg-zh-panel py-1 pl-1 pr-1.5"
-      title={`${item.name}（${formatAttachmentSize(item.size)}）${
+      title={`${item.name}（${size}）${
         outsideProject ? '\n该文件在项目目录之外，Agent 可能读不到它' : ''
       }`}
     >
       {item.previewUrl ? (
-        <img src={item.previewUrl} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
+        <button
+          type="button"
+          className="shrink-0 cursor-zoom-in overflow-hidden rounded border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
+          aria-label={`预览附件 ${item.name}`}
+          title={`${item.name}（${size}）· 点击看大图`}
+          onClick={() => onPreview(item)}
+        >
+          <img src={item.previewUrl} alt="" className="block h-8 w-8 rounded object-cover" />
+        </button>
       ) : (
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-zh-card text-zh-ink-2">
           <ComposerGlyph kind={item.kind === 'image' ? 'image' : 'file'} />
@@ -93,7 +118,7 @@ function AttachmentChip({
       <span className="min-w-0 leading-tight">
         <span className="block truncate text-[11px] text-zh-ink">{item.name}</span>
         <span className="block text-[10px] text-zh-ink-2">
-          {formatAttachmentSize(item.size)}
+          {size}
           {outsideProject ? ' · 项目外' : ''}
         </span>
       </span>
@@ -119,10 +144,12 @@ export function AttachmentStrip({
   attachments,
   projectPath,
   onRemove,
+  onPreview,
 }: {
   attachments: readonly PendingAttachment[];
   projectPath?: string | null;
   onRemove: (path: string) => void;
+  onPreview: (item: PendingAttachment) => void;
 }) {
   if (attachments.length === 0) return null;
   return (
@@ -133,6 +160,7 @@ export function AttachmentStrip({
           item={item}
           outsideProject={isOutsideProject(item.path, projectPath)}
           onRemove={() => onRemove(item.path)}
+          onPreview={onPreview}
         />
       ))}
     </div>

@@ -62,6 +62,13 @@ function usePageState(projectPath: string) {
    * 「正文清了、附件还挂着，下一条消息被莫名其妙带上几张图」。
    */
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  /**
+   * 正在看大图的那一枚草稿附件；null = 浮层关闭。
+   *
+   * 放在页面层而不是 `ChatComposer` 内部：浮层必须挂在页面根节点
+   * （输入卡片带 `transform`，`fixed` 后代会被它裁成卡片大小）。
+   */
+  const [attachmentPreview, setAttachmentPreview] = useState<PendingAttachment | null>(null);
   const [showAgents, setShowAgents] = useState(false);
   const [pendingRemoveGroup, setPendingRemoveGroup] = useState<ChatGroupSummary | null>(null);
   /**
@@ -88,6 +95,8 @@ function usePageState(projectPath: string) {
     setMention,
     attachments,
     setAttachments,
+    attachmentPreview,
+    setAttachmentPreview,
     showAgents,
     setShowAgents,
     pendingRemoveGroup,

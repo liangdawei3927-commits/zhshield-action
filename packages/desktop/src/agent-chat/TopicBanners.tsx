@@ -75,12 +75,11 @@ export function WriteLedgerBanner({
   );
 }
 
-/** 输入区底部的范围提示：档位 → 一句警示（只讨论档为空串，整行不占位） */
+/** 输入区底部的范围提示：档位 → 一句警示（规划档为空串，整行不占位） */
 export function composerDisclaimer(permission: ChatPermission | undefined, t: T): string {
   return pickChatDisclaimer(permission, {
-    discuss: '',
-    docs: t('chat.disclaimerDocs'),
-    code: t('chat.disclaimerCode'),
-    all: t('chat.disclaimerAll'),
+    plan: '',
+    manual: t('chat.disclaimerManual'),
+    auto: t('chat.disclaimerAuto'),
   });
 }

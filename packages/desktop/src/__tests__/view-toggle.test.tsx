@@ -86,14 +86,14 @@ describe('聊天页栏头：只在开着文档时给入口', () => {
     expect(html).not.toContain('aria-label="查看文档"');
     // 群名与其它工具仍在，说明整栏没被误删
     expect(html).toContain('前端开发群');
-    expect(html).toContain('管理Agent');
+    expect(html).toContain('群管理');
   });
 });
 
 describe('位置：两栏的切换图标落在同一个像素上（切换时不许跳）', () => {
-  it('聊天页：图标排在「管理Agent」之后，且靠右（ml-auto）', () => {
+  it('聊天页：图标排在「群管理」之后，且靠右（ml-auto）', () => {
     const html = bar(2, true);
-    const manage = html.indexOf('管理Agent');
+    const manage = html.indexOf('群管理');
     const docs = html.indexOf('aria-label="查看文档"');
     expect(manage).toBeGreaterThan(-1);
     expect(docs).toBeGreaterThan(manage);

@@ -36,7 +36,9 @@ vi.mock('../../electron/ipc-context', () => ({
 
 import { registerChatGroupIpc } from '../../electron/ipc/chat-groups';
 import {
+  appendChatMessage,
   createChatGroup,
+  createChatSession,
   initDatabase,
   listChatGroupMembers,
   upsertChatGroupMember,
@@ -166,5 +168,55 @@ describe('chatGroups:setProviders（邀请 / 移出）', () => {
     const res = await call('chatGroups:setProviders', { groupId: id, providers: [] });
     expect(res.ok).toBe(false);
     expect(listChatGroupMembers(hoisted.db!, id)).toHaveLength(1);
+  });
+});
+
+/**
+ * 未读红点的 IPC 契约（2026-11-30）。
+ *
+ * 用户实测「群里有好几条 Agent 消息，列表上没有红点」。修法是把未读做成
+ * 主进程算好的摘要字段（`unread`），并给一个唯一的清除入口 `markRead`。
+ * 这里锁住两件对外可见的事：
+ *
+ * 1. `chatGroups:list` 的摘要带 `unread`，且只由 AI 发言触发；
+ * 2. `chatGroups:markRead` 之后同一查询立刻变已读（不需要重启或重建群）。
+ */
+describe('未读红点：摘要字段与 markRead', () => {
+  async function createGroupWithSession(): Promise<{ groupId: string; sessionId: string }> {
+    const created = await call('chatGroups:create', { projectPath: '/tmp/p', name: 'G' });
+    const groupId = (created.group as { id: string }).id;
+    createChatSession(hoisted.db!, { id: 's1', groupId, title: 'T' });
+    return { groupId, sessionId: 's1' };
+  }
+
+  it('AI 发言后列表 unread=true；markRead 后立刻 false', async () => {
+    const { groupId, sessionId } = await createGroupWithSession();
+    appendChatMessage(hoisted.db!, { sessionId, authorKind: 'agent', content: '接口改完了' });
+
+    const before = await call('chatGroups:list');
+    const row = (before.groups as Array<{ id: string; unread: boolean }>).find(
+      (g) => g.id === groupId,
+    )!;
+    expect(row.unread).toBe(true);
+
+    const marked = await call('chatGroups:markRead', groupId);
+    expect(marked.ok).toBe(true);
+
+    const after = await call('chatGroups:list');
+    const again = (after.groups as Array<{ id: string; unread: boolean }>).find(
+      (g) => g.id === groupId,
+    )!;
+    expect(again.unread).toBe(false);
+  });
+
+  it('只有自己发的消息 → 不会亮红点（AI 才触发）', async () => {
+    const { groupId, sessionId } = await createGroupWithSession();
+    appendChatMessage(hoisted.db!, { sessionId, authorKind: 'user', content: '我先说一句' });
+
+    const list = await call('chatGroups:list');
+    const row = (list.groups as Array<{ id: string; unread: boolean }>).find(
+      (g) => g.id === groupId,
+    )!;
+    expect(row.unread).toBe(false);
   });
 });

@@ -189,10 +189,14 @@ export function listChatGroupMembers(
  * 冲突目标 (group_id, agent_key)：用户改名/改提示词是原地更新，
  * 插成两条会让群里出现两个同名成员，各自被 @ 一半。
  *
- * provider / model 只在新插入时生效，与 `upsertChatAgent` 同口径：
+ * provider 只在新插入时生效，与 `upsertChatAgent` 同口径：
  * 用户已开会话里的 CLI 会话钥匙绑定在原厂商上，中途换 provider 会让
  * 之后新建的会话也带上错乱的历史（新建会话是从这里复制快照的）。
  * 要换厂商请在界面上删掉再加。
+ *
+ * model 可以更新（2026-12-01 修，与 `upsertChatAgent` 同口径）：
+ * 「这个成员用哪个档位」是群配置的一部分，改了就该记住，
+ * 否则新建的话题又会把它种回「跟随 CLI 默认」。
  */
 export function upsertChatGroupMember(
   db: Database.Database,
@@ -215,4 +219,48 @@ export function deleteChatGroupMember(
     groupId,
     agentKey,
   );
+}
+
+/**
+ * 推进群的已读位点（迁移 021）。
+ *
+ * 只由「用户真的进群读消息」触发（IPC `chatGroups:markRead`）。
+ * 改名、拉人、列表刷新都不该调用 —— 那些不是「读」。
+ * `at` 仅供测试注入；线上不传，交给 SQLite 的 CURRENT_TIMESTAMP。
+ */
+export function markChatGroupRead(
+  db: Database.Database,
+  groupId: string,
+  at?: string,
+): void {
+  db.prepare('UPDATE chat_group SET last_read_at = COALESCE(?, CURRENT_TIMESTAMP) WHERE id = ?')
+    .run(at ?? null, groupId);
+}
+
+/**
+ * 群是否有「未读的 AI 发言」，侧边栏红点的判定依据。
+ *
+ * 三条口径，缺一条都会出现「有消息却看不见」或「没消息却亮红点」：
+ *
+ * 1. **只算 AI**（`author_kind <> 'user'`）：自己刚发的那一句不该让自己亮红点。
+ * 2. **逐条比较而不是只看最后一条**：最后一条若恰好是自己发的，
+ *    前面 Agent 的话仍然是未读 —— 只看最后一条会把整段未读吃掉。
+ * 3. **字符串比较依赖 SQLite DATETIME 的统一格式**（`YYYY-MM-DD HH:MM:SS`，
+ *    UTC、无时区标记）。空串 `last_read_at` 天然小于任何时间，即「从未读过」。
+ */
+export function hasUnreadAgentMessage(
+  db: Database.Database,
+  groupId: string,
+  lastReadAt: string,
+): boolean {
+  const row = db
+    .prepare(
+      `SELECT 1 AS hit
+         FROM chat_message m
+         JOIN chat_session s ON s.id = m.session_id
+        WHERE s.group_id = ? AND m.author_kind <> 'user' AND m.created_at > ?
+        LIMIT 1`,
+    )
+    .get(groupId, lastReadAt) as { hit: number } | undefined;
+  return row !== undefined;
 }

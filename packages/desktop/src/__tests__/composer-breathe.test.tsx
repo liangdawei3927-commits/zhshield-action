@@ -38,6 +38,7 @@ const COMPOSER: ComposerProps = {
   onConclude: () => {},
   onPickAttachment: () => {},
   onRemoveAttachment: () => {},
+  onPreviewAttachment: () => {},
 };
 
 const composerHtml = (over: Partial<ComposerProps> = {}) =>

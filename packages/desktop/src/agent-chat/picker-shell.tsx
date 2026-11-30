@@ -69,6 +69,13 @@ export interface PickerRowProps {
   label: string;
   /** 第二行说明，可选 */
   hint?: string;
+  /**
+   * 标题行尾的角标（如「免费」「Gemini」）。
+   *
+   * 模型菜单用它区分「免费档 / 跨家档位」—— 只写在 hint 里会被第二行挤掉，
+   * 用户扫一眼看不出来源。不传则不占位，其余三个选择器的行结构不受影响。
+   */
+  badge?: string;
   /** 透传给按钮的额外属性（如 `data-model-value`） */
   dataAttr?: Record<string, string>;
   /** 整行的 aria-label，默认由 label/hint 拼出 */
@@ -82,6 +89,7 @@ export function PickerRow({
   icon,
   label,
   hint,
+  badge,
   dataAttr,
   ariaLabel,
 }: PickerRowProps) {
@@ -97,7 +105,14 @@ export function PickerRow({
     >
       {icon && <span className="mt-0.5 shrink-0">{icon}</span>}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-[12px] font-medium">{label}</span>
+        <span className="flex items-center gap-1.5">
+          <span className="text-[12px] font-medium">{label}</span>
+          {badge && (
+            <span className="shrink-0 rounded-full bg-brand-50 px-1.5 text-[10px] leading-4 text-brand-700">
+              {badge}
+            </span>
+          )}
+        </span>
         {hint && <span className="text-[11px] leading-snug text-zh-ink-2">{hint}</span>}
       </span>
       {checked && (

@@ -58,7 +58,9 @@ describe('Gemini 官方渐变四角星', () => {
     expect(tile).toContain('background:rgba(66, 133, 244, 0.12)');
   });
 
-  it('角标勾号走独立强调色，浅底上不隐形', () => {
+  it('「已在群」不再画对勾角标，只靠 title / aria 表达', () => {
+    // 2026-11-30 用户要求删掉右下角小勾（太吵），InGroupBadge 一并移除。
+    // 这条从「勾号用 accent 不隐形」改过来：角标既然没了，就锁住它**别再回来**。
     const { accent } = providerBrandColors('gemini', '#fff');
     expect(accent).toBe('#4285f4');
     const html = renderToStaticMarkup(
@@ -71,9 +73,11 @@ describe('Gemini 官方渐变四角星', () => {
     );
     const at = html.indexOf('data-provider="gemini"');
     const tile = html.slice(at, html.indexOf('</button>', at));
-    // 勾号描边与角标外圈都用 accent，而不是浅底
-    expect(tile).toContain('stroke="#4285f4"');
-    expect(tile).toContain('box-shadow:0 0 0 1px #4285f4');
+    expect(tile).toContain('aria-label="Gemini（已在群）"');
+    expect(tile).toContain('已在当前群');
+    // 没有勾号：不画 path 勾、也不留 accent 描边的角标外圈
+    expect(tile).not.toContain('box-shadow:0 0 0 1px');
+    expect(tile).not.toContain('stroke="#4285f4"');
   });
 
   it('其他单色厂商不受影响：没有渐变 defs', () => {

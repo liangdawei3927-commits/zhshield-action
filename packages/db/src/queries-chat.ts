@@ -208,6 +208,20 @@ export function getChatMessage(db: Database.Database, id: number): ChatMessageRo
     ChatMessageRow | undefined;
 }
 
+/**
+ * 删除一条发言（「撤回」）。
+ *
+ * 只删这一行，不动同会话其它消息：撤回是「把这句话收回」，不该波及别人
+ * 已经说过的话。`seq` 留空档是允许的（读侧按 `seq, id` 排序，空档不影响
+ * 顺序），后续追加用 `nextChatSeq` 取 `MAX(seq)+1` 仍能接上。
+ *
+ * 调用方负责校验「这条属于该会话、且是用户自己的发言」——
+ * 那是 IPC 边界的事，本函数只管按 id 删。
+ */
+export function deleteChatMessage(db: Database.Database, id: number): void {
+  db.prepare('DELETE FROM chat_message WHERE id = ?').run(id);
+}
+
 // ─── 会话内角色 ─────────────────────────────────────────────
 
 export function listChatAgents(db: Database.Database, sessionId: string): ChatAgentRow[] {
@@ -222,9 +236,13 @@ export function listChatAgents(db: Database.Database, sessionId: string): ChatAg
  * 冲突目标是 (session_id, agent_key)：用户改名字/提示词时应原地更新，
  * 而不是插一条新参与者 —— 否则群里会出现两个同名参与者各自持有半份上下文。
  *
- * provider 与 model **只在新插入时生效**：中途把某家的 provider 改掉，
- * 会让既有的 session_id 指向另一家 CLI（uuid 不通用），续聊必然失效。
- * 要换厂商应删掉再加，那是用户能看见的显式动作。
+ * provider **只在新插入时生效**：中途把某家的 provider 改掉，会让既有的
+ * session_id 指向另一家 CLI（uuid 不通用），续聊必然失效。要换厂商应删掉再加，
+ * 那是用户能看见的显式动作。
+ *
+ * model 则必须**能被更新**（2026-12-01 修）：换档位是这个功能存在的理由本身。
+ * 早先把它按「只在新插入时生效」处理，结果是界面上选完、库里仍是 NULL，
+ * 一次重开就变回「跟随 CLI 默认」—— 用户看到的正是「没有记忆功能」。
  */
 export function upsertChatAgent(
   db: Database.Database,

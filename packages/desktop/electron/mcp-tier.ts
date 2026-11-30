@@ -32,15 +32,14 @@
  * 不改 process.env，避免漏给同进程里的其他 spawn。
  */
 
-/** 与群聊四档同名，便于直接把 ChatPermission 传进来 */
-export type McpTier = 'discuss' | 'docs' | 'code' | 'all';
+/** 与群聊三档同名（规划 / 手动 / 自动），便于直接把 ChatPermission 传进来 */
+export type McpTier = 'plan' | 'manual' | 'auto';
 
 /** 档位由低到高；比较用数值，避免写一串 if */
 const TIER_RANK: Record<McpTier, number> = {
-  discuss: 0,
-  docs: 1,
-  code: 2,
-  all: 3,
+  plan: 0,
+  manual: 1,
+  auto: 2,
 };
 
 /** 档位环境变量名 */
@@ -49,18 +48,23 @@ export const MCP_TIER_ENV = 'ZH_SHIELD_MCP_TIER';
 /**
  * 缺省档位。
  *
- * **必须是 `all`**：MCP server 同时服务于外部客户端（Claude Code / Cursor /
+ * **必须是 `auto`**：MCP server 同时服务于外部客户端（Claude Code / Cursor /
  * Trae / VS Code 扩展）。那些链路一直能看到全部工具，若默认收紧，
  * 已经装好的用户会突然发现 `runGuard` 不见了 —— 这是**回归**，不是改进。
  * 收紧只发生在群聊这条**明确传了档位**的路径上。
  */
-export const DEFAULT_MCP_TIER: McpTier = 'all';
+export const DEFAULT_MCP_TIER: McpTier = 'auto';
 
-/** 归一化：脏值/缺值一律回落到 `all`（保持外部客户端行为不变） */
+/**
+ * 归一化：脏值/缺值一律回落到 `auto`（保持外部客户端行为不变）。
+ *
+ * 旧四档（`discuss` / `docs` / `code` / `all`）**不在这里转换** ——
+ * `chat-permission.normalizeChatPermission` 是唯一的迁移入口，
+ * 群聊路径上送进来的档位已经归一化过了。这里再写一份映射只会让
+ * 「旧 `all` 到底算手动还是自动」出现两套答案。
+ */
 export function normalizeMcpTier(value: unknown): McpTier {
-  return value === 'discuss' || value === 'docs' || value === 'code' || value === 'all'
-    ? value
-    : DEFAULT_MCP_TIER;
+  return value === 'plan' || value === 'manual' || value === 'auto' ? value : DEFAULT_MCP_TIER;
 }
 
 /** 当前档位是否达到 `required`（高挡可覆盖低挡的需求） */
@@ -73,22 +77,22 @@ export function tierAllows(tier: McpTier, required: McpTier): boolean {
  *
  * 判据只有一条：**它会不会产生副作用**。
  *
- * - 只读三件（诊断 / issues / 集成配置）：任何档位都能用，包括只讨论。
+ * - 只读三件（诊断 / issues / 集成配置）：任何档位都能用，包括规划模式。
  *   没有它们，接 MCP 就没有意义 —— Agent 仍然只能凭空猜。
  * - 验收两件：会写 `.zhshield` 状态（记基线、落判定），但不动源码。
- *   要求「改文档」及以上，因为只讨论档不该留下任何痕迹。
- * - `runInspect`：跑扫描、写诊断缓存。属「督察类」动作，同样放「改文档」。
- * - `runGuard`：可能真实执行测试套件。只给「全允许」—— 这是唯一明确
+ *   要求手动模式及以上，因为规划模式不该留下任何痕迹。
+ * - `runInspect`：跑扫描、写诊断缓存。属「督察类」动作，同样放手动模式。
+ * - `runGuard`：可能真实执行测试套件。只给自动模式 —— 这是唯一明确
  *   允许「可跑本地命令」的档位，语义对齐而非另立标准。
  */
 export const MCP_TOOL_MIN_TIER: Readonly<Record<string, McpTier>> = {
-  getDiagnostics: 'discuss',
-  getIssues: 'discuss',
-  getIntegration: 'discuss',
-  beginAcceptance: 'docs',
-  verifyAcceptance: 'docs',
-  runInspect: 'docs',
-  runGuard: 'all',
+  getDiagnostics: 'plan',
+  getIssues: 'plan',
+  getIntegration: 'plan',
+  beginAcceptance: 'manual',
+  verifyAcceptance: 'manual',
+  runInspect: 'manual',
+  runGuard: 'auto',
 };
 
 /**

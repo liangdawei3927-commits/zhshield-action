@@ -51,7 +51,7 @@ export interface ChatStore {
   setRunning: React.Dispatch<React.SetStateAction<boolean>>;
   error: string | null;
   setError: React.Dispatch<React.SetStateAction<string | null>>;
-  /** 本轮改动账本；null = 没有可撤销的轮次（只讨论档 / 没动文件 / 已切走） */
+  /** 本轮改动账本；null = 没有可撤销的轮次（规划档 / 没动文件 / 已切走） */
   writeLedger: WriteLedgerState | null;
   setWriteLedger: React.Dispatch<React.SetStateAction<WriteLedgerState | null>>;
   /**
@@ -90,7 +90,7 @@ export interface ChatStore {
    */
   mode: ChatSessionMode;
   setMode: React.Dispatch<React.SetStateAction<ChatSessionMode>>;
-  /** 权限档位：不落库、不持久化，换话题/重载一律回到 discuss */
+  /** 权限档位：应用级偏好，落 localStorage，换话题沿用 */
   permission: ChatPermission;
   setPermission: React.Dispatch<React.SetStateAction<ChatPermission>>;
   channels: ChannelProbeInfo[];

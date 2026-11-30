@@ -14,6 +14,14 @@ export interface ModalShellProps {
   onDismiss: () => void;
   /** 面板宽度等差异项 */
   panelClass?: string;
+  /**
+   * 垂直位置。
+   *
+   * `center`（默认）：确认框 / 表单这类「等你回答」的弹窗居中，视线自然落上去。
+   * `top`：看图浮层贴上方 —— 大图居中时会盖住输入框与消息，而看图的用途
+   * 恰恰是「对着上面的图核对刚选的东西」，贴顶才留得住下方上下文。
+   */
+  align?: 'center' | 'top';
   onKeyDown?: (e: React.KeyboardEvent<HTMLDivElement>) => void;
   children: ReactNode;
 }
@@ -22,11 +30,13 @@ export function ModalShell({
   ariaLabel,
   onDismiss,
   panelClass = 'w-full max-w-md mx-4',
+  align = 'center',
   onKeyDown,
   children,
 }: ModalShellProps) {
+  const placement = align === 'top' ? 'items-start pt-8' : 'items-center';
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
+    <div className={`fixed inset-0 z-50 flex justify-center ${placement}`}>
       {/* backdrop */}
       <div className="absolute inset-0 bg-black/30" onClick={onDismiss} />
       <div

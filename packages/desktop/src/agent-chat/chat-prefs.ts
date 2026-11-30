@@ -16,7 +16,7 @@
  * ## 一条安全边界
  *
  * `@选人` 与 `模式` 读了之后都要在下游再判一次（`pickSpeakers` 会过滤掉不存在的
- * key、执行档选中时上层会把权限抬到可改代码），这里只负责如实存、如实取，
+ * key、执行档选中时上层会把权限抬到手动），这里只负责如实存、如实取，
  * 不承担任何业务判定。
  */
 import { readStoredString, writeStoredString } from '../app-storage';

@@ -70,7 +70,7 @@ export interface ChatMessage {
 }
 
 /**
- * 写权限的真源（四档类型、归一化、范围判据、提示词授权段）已拆到
+ * 写权限的真源（三档类型、归一化、范围判据、提示词授权段）已拆到
  * `chat-permission.ts`：那份文件被渲染层下拉、五家 CLI 参数、主进程事后核对
  * 三处共用，放在 chat-core 里会让「界面显示的档位」和「实际判据」有机会漂移。
  *
@@ -314,7 +314,7 @@ export interface BuildPromptOpts extends TurnShape {
   firstTime: boolean;
   /** 群里其他人的名字（让模型知道自己不是在独白） */
   peers?: readonly string[];
-  /** 权限档位；缺省按 discuss 处理，保证旧调用方行为不变 */
+  /** 权限档位；缺省按 plan 处理，保证旧调用方行为不变 */
   permission?: ChatPermission;
 }
 
@@ -391,7 +391,8 @@ function incomingLine(
 }
 
 /**
- * 首次发言时对用户原话的交代：写档档直接授权落地，只读档强调「像同事说话」。
+ * 首次发言时对用户原话的交代：手动档要求逐次申请，自动档直接授权落地，
+ * 规划档强调「像同事说话」。
  *
  * 只读档这段措辞是刻意的：不写文档、不分点罗列 —— 否则讨论会退化成一堆
  * 模板化清单，用户读到的不是观点而是目录。
@@ -401,7 +402,9 @@ function openingAsk(opts: BuildPromptOpts, peerHint: string, autoMode: ChatSessi
     return `${peerHint}${autoRoundNote(autoMode, opts.round ?? 1, opts.taskNextStep)}`;
   }
   const ask = canWriteFiles(opts.permission)
-    ? `你刚加入这个群聊。请发表意见；涉及落地时按末尾的执行授权直接修改文件。`
+    ? opts.permission === 'auto'
+      ? `你刚加入这个群聊。请发表意见；涉及落地时按末尾的执行授权直接修改文件。`
+      : `你刚加入这个群聊。请发表意见；涉及落地时按末尾的执行授权逐次申请后再动手。`
     : `你刚加入这个群聊。请发表意见 —— 像同事在群里说话那样，` +
       `可以提问、可以反驳上面的人、可以说你不确定。不要写文档，不要分点罗列。`;
   return `${peerHint}你（人类）说：「${opts.userInput}」\n\n${ask}`;
@@ -426,8 +429,8 @@ export function buildChatPrompt(opts: BuildPromptOpts): string {
   // 附件段落为空串时后续拼接**逐字不变**（旧行为不受影响）
   const attachBlock = buildAttachmentPromptBlock(opts.attachments ?? []);
 
-  // 只讨论档返回空串：CLI 侧的 plan / read-only 已是硬约束，
-  // 保持默认提示词逐字不变。三档写档由 chat-permission.ts 统一生成，
+  // 规划档返回空串：CLI 侧的 plan / read-only 已是硬约束，
+  // 保持默认提示词逐字不变。手动 / 自动两档由 chat-permission.ts 统一生成，
   // 与事后核对的 isPathAllowed 共用同一份范围定义。
   const grant = permissionGrantText(opts.permission);
 

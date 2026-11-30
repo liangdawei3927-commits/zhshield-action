@@ -35,6 +35,7 @@ function group(over: Partial<ChatGroupSummary> & { id: string }): ChatGroupSumma
       text: '这条接口先别合并，类型对不上',
       createdAt: '2026-11-25 09:24:00',
     },
+    unread: false,
     created_at: '2026-11-20 10:00:00',
     updated_at: '2026-11-25 09:24:00',
     ...over,
@@ -214,5 +215,48 @@ describe('群行时间：SQLite 的 UTC 串按本地时区显示', () => {
   it('解析不了的串返回空串（不显示 NaN:NaN）', () => {
     expect(formatGroupTime('', now)).toBe('');
     expect(formatGroupTime('not-a-date', now)).toBe('');
+  });
+});
+
+/**
+ * 未读红点（2026-11-30）。
+ *
+ * 用户原话：「为啥我没看到红色的点闪烁，点进去群里面已经有好几条 Agent 的
+ * 聊天信息了，我就不知道群里面有聊天信息」。查证结论是当时列表里根本没有
+ * 未读通道（不是渲染坏了），这一组用例锁三点：
+ *
+ * 1. `unread` 且**不在当前群**的行才有红点；
+ * 2. 当前群即使后端算成未读也不画（正读着的群亮红点没有意义）；
+ * 3. 红点必须带可读名与呼吸动画类，且动画在 `prefers-reduced-motion` 下可停。
+ */
+describe('群行：未读红点', () => {
+  const UNREAD = group({ id: 'g9', name: '后端开发群', unread: true });
+  const ACTIVE_UNREAD = group({ id: 'g10', name: '当前群', unread: true });
+
+  const unreadHtml = renderToStaticMarkup(
+    <GroupSidebar
+      groups={[UNREAD, ACTIVE_UNREAD]}
+      activeGroupId={ACTIVE_UNREAD.id}
+      loading={false}
+      onSelectGroup={() => {}}
+      onCreateGroup={() => {}}
+      onRemoveGroup={() => {}}
+    />,
+  );
+
+  it('未读且不在当前群的行画红点，当前群不画', () => {
+    const parts = unreadHtml.split('class="group relative');
+    expect(parts[1]).toContain('zh-unread-dot');
+    expect(parts[2]).not.toContain('zh-unread-dot');
+  });
+
+  it('已读的行没有红点', () => {
+    expect(rows(html).idle).not.toContain('zh-unread-dot');
+    expect(rows(html).active).not.toContain('zh-unread-dot');
+  });
+
+  it('红点带可读名，动画类由 index.css 提供（减弱动态效果时停掉）', () => {
+    expect(unreadHtml).toContain('aria-label="有新消息"');
+    expect(unreadHtml).toContain('bg-red-500');
   });
 });

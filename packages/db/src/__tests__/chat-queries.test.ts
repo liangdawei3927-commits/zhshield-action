@@ -328,6 +328,64 @@ describe('参与者：跨厂商字段', () => {
     expect(listChatAgents(db, 's1')[0]?.model).toBeNull();
   });
 
+  /**
+   * 2026-12-01 用户报「选择模型后，等一会就变回默认」。
+   *
+   * 根因就在这一格：ON CONFLICT 的 DO UPDATE 曾把 model 排除在外
+   * （按「provider/model 只在新插入时生效」的旧口径），于是界面上选完、
+   * 库里仍是旧值，任何一次重新读库都会把界面打回「跟随 CLI 默认」。
+   * 这一组把「改模型必须落库」钉死，包括改回默认（写 NULL）。
+   */
+  it('改模型会更新已存在的那一行，且能改回 NULL（默认）', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    const base = {
+      sessionId: 's1',
+      agentKey: 'claude',
+      provider: 'claude',
+      name: 'Claude',
+      duty: '',
+      systemPrompt: 'p',
+    };
+    upsertChatAgent(db, base);
+    expect(listChatAgents(db, 's1')[0]?.model).toBeNull();
+
+    upsertChatAgent(db, { ...base, model: 'claude-opus-5-5-low' });
+    expect(listChatAgents(db, 's1')[0]?.model).toBe('claude-opus-5-5-low');
+
+    // 换一个档位也要覆盖，而不是留着第一次的值
+    upsertChatAgent(db, { ...base, model: 'opus' });
+    expect(listChatAgents(db, 's1')[0]?.model).toBe('opus');
+
+    // 选回「跟随 CLI 默认」= 写 NULL，同样是一次有效的修改
+    upsertChatAgent(db, base);
+    expect(listChatAgents(db, 's1')[0]?.model).toBeNull();
+  });
+
+  it('provider 仍然只在新插入时生效（改它会让旧会话钥匙指错家）', () => {
+    createChatSession(db, { id: 's1', title: 'T' });
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'a',
+      provider: 'claude',
+      name: 'A',
+      duty: '',
+      systemPrompt: 'p',
+    });
+    upsertChatAgent(db, {
+      sessionId: 's1',
+      agentKey: 'a',
+      provider: 'codex',
+      model: 'gpt-5.2',
+      name: 'A',
+      duty: '',
+      systemPrompt: 'p',
+    });
+    const row = listChatAgents(db, 's1')[0];
+    expect(row?.provider).toBe('claude');
+    // model 是同一个 upsert 里的另一列，它该更新
+    expect(row?.model).toBe('gpt-5.2');
+  });
+
   it('同一会话里可以并存多家的参与者', () => {
     createChatSession(db, { id: 's1', title: 'T' });
     const providers = ['claude', 'codex', 'gemini'] as const;

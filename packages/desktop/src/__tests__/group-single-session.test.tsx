@@ -33,6 +33,7 @@ const GROUP: ChatGroupSummary = {
   providers: ['claude', 'codex'],
   lastActiveAt: '2026-11-25T00:00:00.000Z',
   lastMessage: null,
+  unread: false,
   created_at: '2026-11-25T00:00:00.000Z',
   updated_at: '2026-11-25T00:00:00.000Z',
 };
@@ -106,17 +107,17 @@ describe('主区栏头：标题就是群名', () => {
 });
 
 describe('主区栏头：Agent 管理入口的文案与顺序', () => {
-  it('叫「管理Agent」，不再有「管理成员」或「+ 加一家」文字按钮', () => {
-    expect(barHtml).toContain('管理Agent');
+  it('叫「群管理」，不再有「管理成员」或「+ 加一家」文字按钮', () => {
+    expect(barHtml).toContain('群管理');
     expect(barHtml).not.toContain('管理成员');
     expect(barHtml).not.toContain('+ 加一家');
   });
 
-  it('裸「+」已删除：加成员的入口收进「管理Agent」面板', () => {
-    // 2026-11-26：用户要求用管理面板统一管理增删，栏头只留「管理Agent」一个入口
+  it('裸「+」已删除：加成员的入口收进「群管理」面板', () => {
+    // 2026-11-26：用户要求用管理面板统一管理增删，栏头只留一个入口（今为「群管理」）
     expect(barHtml).not.toContain('aria-label="加一家 Agent"');
     expect(barHtml).not.toContain('>+<');
-    expect(barHtml).toContain('管理Agent');
+    expect(barHtml).toContain('群管理');
   });
 
   it('发言模式不再出现在栏头（已归入输入区工具行）', () => {

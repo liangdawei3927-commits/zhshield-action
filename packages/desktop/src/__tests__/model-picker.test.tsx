@@ -1,23 +1,25 @@
 /**
- * 模型选择器（2026-11-27）：「模型」从自由输入改成配套档位单选 + 自定义兜底。
+ * 模型选择器（2026-12-01 两轮删减后的形态）：各家只显示自己家的最新几个，
+ * 菜单里只有档位 —— 没有段标题、没有自定义输入、没有说明文字。
  *
  * 测三层：
- * 1. `model-catalog` 的数据契约：首项恒为空值（跟随 CLI 默认）、Claude 用官方 alias；
- * 2. `ModelMenu` 的 SSR 结构：菜单列出配套项 + 自定义输入框，选中项打勾；
- * 3. `AgentForm` 接线：触发器显示当前模型名，空值显示「跟随 CLI 默认」。
+ * 1. `model-catalog` 的数据契约：首项恒为空值（跟随 CLI 默认）、每家只列本家档位、
+ *    OpenCode 只列免费档、WorkBuddy 列国产档、DeepSeek 只有默认项；
+ * 2. 本机发现的合并：读到的名字排在本家段最前、标 `local`、去重且不超过上限；
+ * 3. `ModelMenu` 的 SSR 结构与 `AgentForm` 的接线。
  *
  * 交互（点击展开 / 选中回写）在 node 环境测不到，靠「菜单能独立 SSR」锁住结构，
  * 与 `PermissionPicker` 的测法一致。
  */
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ModelMenu } from '../agent-chat/ModelPicker';
+import { ModelMenu, type ModelPickerVariant } from '../agent-chat/ModelPicker';
 import {
   displayModelName,
   modelOptionsFor,
-  MODEL_MENU_NOTE,
-  type ModelOption,
+  providerSupportsModel,
 } from '../agent-chat/model-catalog';
+import { modelVendorOf, isFreeModel, isDomesticModel } from '../agent-chat/model-vendor';
 import { AgentForm } from '../agent-chat/AgentFormCard';
 import { I18nProvider } from '../i18n';
 import type { ChatAgent } from '../agent-chat/chat-core';
@@ -32,9 +34,15 @@ const AGENT = (model: string | null): ChatAgent => ({
   sessionId: null,
 });
 
-describe('model-catalog：配套模型数据契约', () => {
+/** 有真档位可选的通道（DeepSeek 没有 --model，单独测） */
+const PROVIDERS_WITH_MODELS = ['claude', 'codex', 'gemini', 'opencode', 'cursor', 'workbuddy'];
+
+/** 菜单上限（不含「跟随 CLI 默认」）—— 与 `model-catalog.ts` 的 NATIVE_CAP 同口径 */
+const NATIVE_CAP = 8;
+
+describe('model-catalog：本家档位的数据契约', () => {
   it('每家首项都是空值 = 跟随 CLI 默认（不能把模型名写死成必选）', () => {
-    for (const provider of ['claude', 'codex', 'gemini', 'opencode', 'cursor', 'workbuddy']) {
+    for (const provider of PROVIDERS_WITH_MODELS) {
       const options = modelOptionsFor(provider);
       expect(options.length).toBeGreaterThan(1);
       expect(options[0].value).toBe('');
@@ -59,25 +67,206 @@ describe('model-catalog：配套模型数据契约', () => {
     expect(options[0].value).toBe('');
   });
 
-  it('显示名：空值回落到默认文案，命中清单显示 label，自定义值原样回显', () => {
+  it('显示名：空值回落到默认文案，命中清单显示 label，清单外的值原样回显', () => {
     expect(displayModelName('claude', '')).toBe('跟随 CLI 默认');
     expect(displayModelName('claude', 'opus')).toBe('Opus');
     expect(displayModelName('claude', 'gpt-6.1-sol')).toBe('gpt-6.1-sol');
   });
 });
 
-describe('ModelMenu：SSR 结构', () => {
-  const renderMenu = (provider: string, value: string) =>
-    renderToStaticMarkup(<ModelMenu provider={provider} value={value} onPick={() => {}} />);
+/**
+ * 2026-12-01 用户要求：「各家展示各家的最新几个版本就行，不要所有模型混在一起」。
+ * 这一组锁的就是「不混」：每个通道的菜单里只能出现它自己那一家的模型。
+ */
+describe('model-catalog：各家的菜单只列自己家的', () => {
+  it('Claude 的菜单里不出现别家的模型名', () => {
+    const values = modelOptionsFor('claude').map((o) => o.value);
+    expect(values).not.toContain('gpt-5');
+    expect(values).not.toContain('gemini-2.5-pro');
+    expect(values).not.toContain('opencode/big-pickle');
+    for (const value of values.filter((v) => v !== '')) {
+      expect(modelVendorOf(value)).toBe('anthropic');
+    }
+  });
 
-  it('列出配套档位，选中项 aria-checked=true', () => {
+  it('Codex 的菜单只有 OpenAI 自家档位', () => {
+    for (const option of modelOptionsFor('codex').filter((o) => o.value !== '')) {
+      expect(modelVendorOf(option.value)).toBe('openai');
+    }
+  });
+
+  it('Gemini 的菜单只有 Google 自家档位', () => {
+    for (const option of modelOptionsFor('gemini').filter((o) => o.value !== '')) {
+      expect(modelVendorOf(option.value)).toBe('google');
+    }
+  });
+
+  it('Cursor 的菜单就是截图里那四个：Grok 4.7 / Grok 4.6 Fast / Composer 2.5 Fast / Composer 2.5', () => {
+    const options = modelOptionsFor('cursor');
+    const values = options.map((o) => o.value);
+    expect(values).toEqual([
+      '',
+      'grok-4.7',
+      'grok-4.6-fast',
+      'composer-2.5-fast',
+      'composer-2.5',
+    ]);
+    // 不列它背后接的别家模型
+    expect(values).not.toContain('claude-sonnet-4');
+    expect(values).not.toContain('gpt-5');
+  });
+
+  it('Cursor 的别家档位即使本机读到了也不进菜单（Grok / Composer 才进）', () => {
+    const values = modelOptionsFor('cursor', [
+      'grok-4.5',
+      'composer-2.4',
+      'claude-opus-4-5',
+      'gpt-5.2',
+    ]).map((o) => o.value);
+    expect(values).toContain('grok-4.5');
+    expect(values).toContain('composer-2.4');
+    expect(values).not.toContain('claude-opus-4-5');
+    expect(values).not.toContain('gpt-5.2');
+  });
+
+  it('OpenCode 的菜单只有免费档，且逐条都带 free 标记', () => {
+    const options = modelOptionsFor('opencode').filter((o) => o.value !== '');
+    expect(options.length).toBeGreaterThan(0);
+    for (const option of options) {
+      expect(option.free).toBe(true);
+      expect(isFreeModel(option.value)).toBe(true);
+    }
+  });
+
+  it('WorkBuddy 的菜单只有国产档位（混元 / DeepSeek / 通义 / 智谱 / Kimi）', () => {
+    const values = modelOptionsFor('workbuddy').map((o) => o.value);
+    expect(values).toContain('hunyuan');
+    expect(values).toContain('deepseek');
+    expect(values).not.toContain('gpt-5');
+    expect(values).not.toContain('gemini-2.5-pro');
+  });
+
+  it('没有 --model 参数的通道只给「跟随 CLI 默认」一条', () => {
+    expect(providerSupportsModel('deepseek')).toBe(false);
+    expect(modelOptionsFor('deepseek')).toHaveLength(1);
+    expect(modelOptionsFor('deepseek')[0].value).toBe('');
+  });
+});
+
+/**
+ * 本机发现的合并：静态清单只是兜底，真源是这台机器上读到的名字。
+ * 用户要求「不要硬代码写死，有新版本自动获取」，这一组锁的就是那条链路的数据口径。
+ */
+describe('model-catalog：本机读到的清单优先', () => {
+  it('本机读到的档位排在内置项之前，并标 local', () => {
+    const options = modelOptionsFor('codex', ['gpt-5.2-codex', 'gpt-5.2', 'gpt-5']);
+    const values = options.map((o) => o.value);
+    // 首项仍是「跟随 CLI 默认」，其余按新→旧
+    expect(values[0]).toBe('');
+    expect(values[1]).toBe('gpt-5.2-codex');
+    expect(values[2]).toBe('gpt-5.2');
+    // gpt-5 本机也有，就不该再出现在内置那一段里（同 value 只出现一次）
+    expect(values.filter((v) => v === 'gpt-5')).toHaveLength(1);
+    expect(options.find((o) => o.value === 'gpt-5.2')?.local).toBe(true);
+  });
+
+  it('别家的模型即使本机读到了也不进本家段', () => {
+    const values = modelOptionsFor('claude', ['claude-opus-4-5', 'gpt-5.2', 'gemini-2.5-pro']).map(
+      (o) => o.value,
+    );
+    expect(values).toContain('claude-opus-4-5');
+    expect(values).not.toContain('gpt-5.2');
+    expect(values).not.toContain('gemini-2.5-pro');
+  });
+
+  it('OpenCode 本机读到的付费档不进菜单（只要免费的）', () => {
+    const values = modelOptionsFor('opencode', [
+      'anthropic/claude-sonnet-4-5',
+      'opencode/deepseek-v4.1-flash-free',
+      'opencode/glm-5',
+    ]).map((o) => o.value);
+    expect(values).toContain('opencode/deepseek-v4.1-flash-free');
+    expect(values).not.toContain('anthropic/claude-sonnet-4-5');
+    expect(values).not.toContain('opencode/glm-5');
+  });
+
+  it('WorkBuddy 本机读到的国产档进菜单，OpenAI 档不进', () => {
+    const values = modelOptionsFor('workbuddy', [
+      'deepseek-v3.2',
+      'hunyuan-turbos',
+      'gpt-5.2',
+    ]).map((o) => o.value);
+    expect(values).toContain('deepseek-v3.2');
+    expect(values).toContain('hunyuan-turbos');
+    expect(values).not.toContain('gpt-5.2');
+  });
+
+  it('档位数量有上限：本机读回几十条时只留最新的几个', () => {
+    const many = Array.from({ length: 20 }, (_, i) => `gpt-9.${20 - i}`);
+    const options = modelOptionsFor('codex', many);
+    // 「跟随 CLI 默认」+ 至多 NATIVE_CAP 条档位
+    expect(options.length).toBeLessThanOrEqual(NATIVE_CAP + 1);
+    expect(options[1].value).toBe('gpt-9.20');
+  });
+
+  it('读不到（空数组）时退回内置清单，菜单不会空白', () => {
+    expect(modelOptionsFor('codex', [])).toEqual(modelOptionsFor('codex'));
+  });
+
+  it('本机读到的档位在触发器上也显示成中文名', () => {
+    expect(displayModelName('codex', 'gpt-5.2-codex', ['gpt-5.2-codex'])).toBe('GPT 5.2 Codex');
+  });
+
+  /**
+   * 2026-12-01 用户截图反馈：菜单里写成「Claude Opus 5 5 LOW」——
+   * 前缀 Claude 是重复的（菜单本来就只列 Claude 自己家），版本号还被拆成了「5 5」。
+   */
+  it('Claude 菜单去掉重复的厂商前缀，并把 5-5 拼成 5.5', () => {
+    const discovered = ['claude-opus-5-5-low', 'claude-opus-5-5-medium', 'claude-opus-5-5-high'];
+    const labels = modelOptionsFor('claude', discovered)
+      .filter((o) => o.value !== '')
+      .map((o) => o.label);
+    // 短词（≤3 字母）走大写（LOW / PRO），长词走首字母大写（Medium / High）——沿用既有规则
+    expect(labels).toContain('Opus 5.5 LOW');
+    expect(labels).toContain('Opus 5.5 Medium');
+    expect(labels).toContain('Opus 5.5 High');
+    // 一条都不该再以「Claude」开头
+    expect(labels.every((l) => !l.startsWith('Claude'))).toBe(true);
+  });
+
+  it('前缀只在与本家重名时才去掉：Codex 菜单保留 GPT', () => {
+    const labels = modelOptionsFor('codex', ['gpt-5-2-codex', 'o3-mini'])
+      .filter((o) => o.value !== '')
+      .map((o) => o.label);
+    expect(labels).toContain('GPT 5.2 Codex');
+    expect(labels).toContain('O3 Mini');
+  });
+});
+
+describe('ModelMenu：SSR 结构', () => {
+  const renderMenu = (
+    provider: string,
+    value: string,
+    variant?: ModelPickerVariant,
+    discovered?: readonly string[],
+  ) =>
+    renderToStaticMarkup(
+      <ModelMenu
+        provider={provider}
+        value={value}
+        onPick={() => {}}
+        variant={variant}
+        discovered={discovered}
+      />,
+    );
+
+  it('列出本家档位，选中项 aria-checked=true', () => {
     const html = renderMenu('claude', 'opus');
     expect(html).toContain('role="menu"');
     expect(html).toContain('data-model-value="sonnet"');
     expect(html).toContain('data-model-value="opus"');
     expect(html).toContain('data-model-value="haiku"');
     // 选中项打勾：aria-checked 只应出现一次 true
-    expect(html).toContain('aria-checked="true"');
     expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
   });
 
@@ -88,25 +277,60 @@ describe('ModelMenu：SSR 结构', () => {
     expect(html.slice(at - 200, at + 100)).toContain('aria-checked="true"');
   });
 
-  it('菜单底部永远有自定义输入与「以 CLI 为准」提示', () => {
-    const html = renderMenu('codex', '');
-    expect(html).toContain('aria-label="自定义模型名"');
-    expect(html).toContain('placeholder="如 gpt-6.1-sol"');
-    expect(html).toContain('>选用</button>');
-    expect(html).toContain(MODEL_MENU_NOTE);
+  /**
+   * 2026-12-01 的删减：段标题、自定义输入框、「选用」按钮、两行说明文字全部下线。
+   * 这一组就是防止它们被谁又加回来。
+   */
+  it('没有段标题（只剩一段时「Claude 本家」是多余的）', () => {
+    for (const provider of PROVIDERS_WITH_MODELS) {
+      const html = renderMenu(provider, '');
+      expect(html).not.toContain('本家');
+      expect(html).not.toContain('data-model-section');
+    }
   });
 
-  it('未知厂商的菜单不空白：至少一项 + 自定义入口', () => {
+  it('没有自定义模型名输入框与「选用」按钮', () => {
+    const html = renderMenu('codex', '');
+    expect(html).not.toContain('aria-label="自定义模型名"');
+    expect(html).not.toContain('>选用</button>');
+    expect(html).not.toContain('如 gpt-6.1-sol');
+  });
+
+  it('没有底部的清单说明文字', () => {
+    const html = renderMenu('codex', '');
+    expect(html).not.toContain('菜单优先列本机');
+    expect(html).not.toContain('读不到时用内置兜底清单');
+    expect(html).not.toContain('本机清单每次打开菜单时刷新');
+  });
+
+  it('未知厂商的菜单不空白：至少一项且没有多余文字', () => {
     const html = renderMenu('some-new-provider', '');
     expect(html).toContain('data-model-value=""');
-    expect(html).toContain('aria-label="自定义模型名"');
+    expect(html).not.toContain('自定义');
   });
 
   it('每项都带 data-model-value 与 role（便于点击断言与读屏）', () => {
-    const options: readonly ModelOption[] = modelOptionsFor('gemini');
     const html = renderMenu('gemini', '');
+    const options = modelOptionsFor('gemini');
     expect(html.match(/role="menuitemradio"/g)).toHaveLength(options.length);
     expect(html.match(/data-model-value=/g)).toHaveLength(options.length);
+  });
+
+  it('本机读到的档位出现在菜单里，带「本机」角标', () => {
+    const html = renderMenu('codex', '', undefined, ['gpt-5.2-codex']);
+    expect(html).toContain('data-model-value="gpt-5.2-codex"');
+    expect(html).toContain('>本机</span>');
+  });
+
+  it('OpenCode 菜单里的免费档带「免费」角标', () => {
+    const html = renderMenu('opencode', '');
+    expect(html).toContain('>免费</span>');
+  });
+
+  it('顶部有搜索框（国产档位可能读回十几条）', () => {
+    const html = renderMenu('claude', '');
+    expect(html).toContain('aria-label="搜索模型"');
+    expect(html).toContain('placeholder="搜索模型"');
   });
 });
 
@@ -127,16 +351,78 @@ describe('AgentForm：模型选择器接线', () => {
     expect(chosen).toContain('aria-label="模型：Opus，点击选择"');
   });
 
-  it('自定义模型名在触发器上原样回显', () => {
+  it('清单外的模型名在触发器上原样回显（历史配置不能吞掉）', () => {
     const html = renderForm('gpt-6.1-sol');
     expect(html).toContain('aria-label="模型：gpt-6.1-sol，点击选择"');
   });
 
-  it('字段标签改成「Agent名 · 模型」，旧的独立「模型」文案已去掉', () => {
+  it('字段标签是「Agent名 · 模型」，模型选择器内嵌在名称框里', () => {
     const html = renderForm(null);
-    expect(html).not.toContain('模型（留空用该 CLI 默认）');
     expect(html).toContain('>Agent名 · 模型</span>');
-    // 模型选择器内嵌在名称框里：紧凑触发器带 border-l 分隔，不再独立成格
-    expect(html).toContain('class="shrink-0 border-l border-zh-line pl-1.5"');
+    // 分割线紧贴固定名称之后，右侧 flex-1 把剩余宽度整体交给模型选择器
+    expect(html).toContain('flex min-w-0 flex-1 items-center border-l border-zh-line pl-1.5');
+  });
+
+  /**
+   * 2026-12-01 用户截图反馈：厂商 LOGO 与名字固定写死、不支持修改删除；
+   * 分割线向左移，把宽度让给「跟随 CLI 默认」这类稍长的模型名。
+   */
+  it('厂商名称是只读文本（无输入框、无改名入口），并带不可修改的悬停说明', () => {
+    const html = renderForm(null);
+    const at = html.indexOf('data-provider="claude"');
+    const merged = html.slice(html.lastIndexOf('<span', at), html.indexOf('</label>', at));
+    // 合并框里只有 LOGO、名称文本与模型下拉；没有任何输入框（也就无从改名 / 清空）
+    expect(merged).not.toContain('<input');
+    expect(merged).toContain('>Claude</span>');
+    expect(merged).toContain('title="厂商与名称固定，不支持修改或删除"');
+  });
+
+  it('名称显示的是厂商目录名，而不是库里可能存在的旧别名', () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <AgentForm
+          initial={{ ...AGENT(null), name: 'Claude 架构师' }}
+          onSave={async () => true}
+          onCancel={() => {}}
+        />
+      </I18nProvider>,
+    );
+    const at = html.indexOf('data-provider="claude"');
+    const merged = html.slice(html.lastIndexOf('<span', at), html.indexOf('</label>', at));
+    expect(merged).toContain('>Claude</span>');
+    expect(html).not.toContain('Claude 架构师');
+  });
+
+  it('分割线后才是模型选择器：模型名不再被 120px 上限截断', () => {
+    const html = renderForm(null);
+    const divider = html.indexOf('border-l border-zh-line pl-1.5');
+    const picker = html.indexOf('aria-label="模型：跟随 CLI 默认，点击选择"');
+    expect(divider).toBeGreaterThan(-1);
+    expect(picker).toBeGreaterThan(divider);
+    // 内嵌触发器不再带 max-w-[120px]（那正是把长模型名挤成省略号的限制）
+    expect(html).not.toContain('max-w-[120px]');
+  });
+});
+
+describe('model-vendor：归属判定（菜单收窄的唯一口径）', () => {
+  it('按命名约定判定厂商归属', () => {
+    expect(modelVendorOf('anthropic/claude-sonnet-4-5')).toBe('anthropic');
+    expect(modelVendorOf('gpt-5.2')).toBe('openai');
+    expect(modelVendorOf('o3-mini')).toBe('openai');
+    expect(modelVendorOf('gemini-2.5-pro')).toBe('google');
+    expect(modelVendorOf('deepseek-v3.2')).toBe('deepseek');
+    expect(modelVendorOf('composer-1')).toBe('cursor');
+    expect(modelVendorOf('hunyuan-turbos')).toBe('domestic');
+    expect(modelVendorOf('qwen3-coder')).toBe('domestic');
+    // Grok 由 Cursor 直接提供（截图里的两条档位），单独成族，不乱归到别家
+    expect(modelVendorOf('grok-4.7')).toBe('xai');
+  });
+
+  it('免费档识别与「只显示免费」的口径一致', () => {
+    expect(isFreeModel('opencode/deepseek-v4.1-flash-free')).toBe(true);
+    expect(isFreeModel('opencode/big-pickle')).toBe(true);
+    expect(isFreeModel('opencode/glm-5')).toBe(false);
+    expect(isDomesticModel('deepseek-v3.2')).toBe(true);
+    expect(isDomesticModel('gpt-5.2')).toBe(false);
   });
 });

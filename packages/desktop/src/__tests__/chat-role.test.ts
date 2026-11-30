@@ -11,6 +11,7 @@ import {
   DEFAULT_CHAT_AGENT_ROLE,
   chatAgentRoleLabel,
   normalizeChatAgentRole,
+  roleChangeRejection,
   rolePromptBlock,
   speakerPermission,
 } from '../agent-chat/chat-role';
@@ -77,5 +78,30 @@ describe('角色提示词', () => {
     const block = rolePromptBlock('advisor');
     expect(block).toContain('顾问');
     expect(block).toContain('建议');
+  });
+});
+
+describe('同一场讨论内角色不可变', () => {
+  it('已有发言时改角色：拒绝并说清怎么改', () => {
+    const msg = roleChangeRejection('executor', 'reviewer', true);
+    expect(msg).toContain('同一场讨论');
+    expect(msg).toContain('新开话题');
+  });
+
+  it('角色没变：放行（重复保存不该被拦）', () => {
+    expect(roleChangeRejection('reviewer', 'reviewer', true)).toBeNull();
+  });
+
+  it('还没有发言：允许改（新建时选错角色是常态）', () => {
+    expect(roleChangeRejection('executor', 'advisor', false)).toBeNull();
+  });
+
+  it('新增参与者（库里还没有这一行）：放行', () => {
+    expect(roleChangeRejection(undefined, 'reviewer', true)).toBeNull();
+    expect(roleChangeRejection(null, 'reviewer', true)).toBeNull();
+  });
+
+  it('脏值先归一化再比较：boss 与 executor 视为同一角色', () => {
+    expect(roleChangeRejection('boss', 'executor', true)).toBeNull();
   });
 });

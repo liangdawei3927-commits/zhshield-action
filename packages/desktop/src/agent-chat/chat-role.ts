@@ -59,6 +59,25 @@ export function normalizeChatAgentRole(value: unknown): ChatAgentRole {
     : DEFAULT_CHAT_AGENT_ROLE;
 }
 
+/**
+ * 同一场讨论内禁止改角色（需求稿 1.3 / 验收用例 10）。
+ *
+ * 理由不是「技术上做不到」，而是**读史会失真**：前面几轮以审查者身份发言、
+ * 后面突然变成执行者，用户回看时无法分辨「刚才那句只读结论」还算不算数。
+ * 换分工去新开话题 —— 那本来就是另一件事。
+ *
+ * 没有发言时允许改：新建参与者、还没开聊时选错角色是常态。
+ */
+export function roleChangeRejection(
+  existingRole: string | null | undefined,
+  nextRole: string,
+  hasMessages: boolean,
+): string | null {
+  if (!hasMessages || existingRole === null || existingRole === undefined) return null;
+  if (normalizeChatAgentRole(existingRole) === normalizeChatAgentRole(nextRole)) return null;
+  return '同一场讨论内不能更改角色；如需换分工，请新开话题再改。';
+}
+
 export function chatAgentRoleLabel(value: ChatAgentRole | string | undefined): string {
   const id = normalizeChatAgentRole(value);
   return CHAT_AGENT_ROLE_SPECS.find((s) => s.id === id)?.label ?? '执行者';

@@ -39,6 +39,7 @@ import {
   getChatMessage,
   getChatSession,
   getChatSessionRound,
+  listChatAgents,
   listChatMessages,
   listChatSessions,
   renameChatSession,
@@ -55,7 +56,7 @@ import {
   type ChatMessage,
   type ChatPermission,
 } from '../../src/agent-chat/chat-core';
-import { normalizeChatAgentRole } from '../../src/agent-chat/chat-role';
+import { normalizeChatAgentRole, roleChangeRejection } from '../../src/agent-chat/chat-role';
 import type {
   RemoveAgentPayload,
   SendPayload,
@@ -217,6 +218,17 @@ function upsertAgentFromPayload(
 ): { ok: true; agent: ReturnType<typeof toChatAgent> } | { ok: false; error: string } {
   if (!payload.name.trim()) return { ok: false, error: '参与者名不能为空' };
   if (!payload.provider.trim()) return { ok: false, error: '必须指定厂商通道' };
+
+  // 同一场讨论内角色不可变：已有发言后再换分工，会让前面的只读结论失去归属
+  const existing = listChatAgents(db, payload.sessionId).find(
+    (a) => a.agent_key === payload.agentKey,
+  );
+  const roleRejection = roleChangeRejection(
+    existing?.role,
+    normalizeChatAgentRole(payload.role),
+    listChatMessages(db, payload.sessionId).length > 0,
+  );
+  if (roleRejection) return { ok: false, error: roleRejection };
 
   const row = upsertChatAgent(db, {
     sessionId: payload.sessionId,

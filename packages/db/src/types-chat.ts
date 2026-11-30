@@ -244,3 +244,22 @@ export interface GroupLastMessageRow {
   /** SQLite 的 DATETIME 文本（UTC，无时区标记） */
   created_at: string;
 }
+
+/**
+ * 一条交接边（迁移 023）。
+ *
+ * ## 为什么存 key 不存名字
+ *
+ * 名字用户随时可改，而这条记录要能在事后对上「当时是谁把活交给谁」。key 稳定，
+ * 展示时再查 `chat_agent` 换名字；查不到就退回显示 key，不因改名丢审计。
+ */
+export interface ChatHandoffLinkRow {
+  id: number;
+  session_id: string;
+  /** 发起交接的参与者 key */
+  from_key: string;
+  /** 接手的目标参与者 key */
+  to_key: string;
+  /** 毫秒时间戳（审计排序用） */
+  created_at: number;
+}

@@ -7,6 +7,7 @@ import type {
   CreateChatSessionParams,
   AppendChatMessageParams,
   UpsertChatAgentParams,
+  ChatHandoffLinkRow,
 } from './types-chat';
 import { memberSharedOf, upsertMemberRow } from './chat-member-sql';
 
@@ -279,4 +280,42 @@ export function deleteChatAgent(db: Database.Database, sessionId: string, agentK
     sessionId,
     agentKey,
   );
+}
+
+// ─── 交接链（迁移 023）────────────────────────────────────
+
+/**
+ * 追加一条交接边。
+ *
+ * 只追加、不覆盖：交接链是审计记录，同一对参与者来回交接（A→B→A）
+ * 恰好是需要被防环规则看见的那种情况，合并或去重会让它消失。
+ */
+export function appendChatHandoffLink(
+  db: Database.Database,
+  params: { sessionId: string; fromKey: string; toKey: string; at?: number },
+): void {
+  db.prepare(
+    'INSERT INTO chat_handoff_link (session_id, from_key, to_key, created_at) VALUES (?, ?, ?, ?)',
+  ).run(params.sessionId, params.fromKey, params.toKey, params.at ?? Date.now());
+}
+
+/** 某场会话的全部交接边（按发生顺序） */
+export function listChatHandoffLinks(
+  db: Database.Database,
+  sessionId: string,
+): ChatHandoffLinkRow[] {
+  return db
+    .prepare('SELECT * FROM chat_handoff_link WHERE session_id = ? ORDER BY id')
+    .all(sessionId) as ChatHandoffLinkRow[];
+}
+
+/**
+ * 清空某场会话的交接链。
+ *
+ * 只在「用户亲自发新消息」时调用：那代表新任务，上一场的交接深度 / 次数
+ * 不该继续占用新任务的名额。用户中止不在这里清 —— 中止是「这件事停了」，
+ * 不是「换了件事」。
+ */
+export function clearChatHandoffLinks(db: Database.Database, sessionId: string): void {
+  db.prepare('DELETE FROM chat_handoff_link WHERE session_id = ?').run(sessionId);
 }

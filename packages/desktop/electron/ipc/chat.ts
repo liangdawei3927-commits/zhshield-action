@@ -380,7 +380,7 @@ async function handleSend(
   const { text } = ctx;
   const session = getChatSession(db, payload.sessionId);
   // 用户亲自发新消息 = 新任务：上一场的交接链到此为止
-  resetHandoffChain(payload.sessionId);
+  resetHandoffChain(db, payload.sessionId);
   const agents = await ensureAgents(db, payload.sessionId, session?.group_id ?? null);
   if (agents.length === 0) return { ok: false, error: '群里没有参与者' };
 
@@ -436,7 +436,7 @@ async function handleSend(
     permission,
     mcp,
     emit,
-    handoffChain: handoffChainOf(payload.sessionId),
+    handoffChain: handoffChainOf(db, payload.sessionId),
   })
     .catch((err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);

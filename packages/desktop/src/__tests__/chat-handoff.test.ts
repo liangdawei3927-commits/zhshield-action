@@ -10,6 +10,7 @@ import {
   HANDOFF_MAX_DEPTH,
   extendChain,
   handoffPromptBlock,
+  namedChain,
   parseHandoff,
   validateHandoff,
   type HandoffLink,
@@ -162,6 +163,16 @@ describe('交接链与提示词', () => {
     const next = extendChain(chain, 'b', 'c');
     expect(next).toHaveLength(2);
     expect(chain).toHaveLength(1);
+  });
+
+  it('把链上的 key 换成名字；查不到就退回 key，不留空白', () => {
+    const agents = [agent('a', 'Codex', 'executor'), agent('b', 'Claude', 'reviewer')];
+    const named = namedChain([{ from: 'a', to: 'b' }, { from: 'b', to: 'gone' }], agents);
+    expect(named).toEqual([
+      { fromName: 'Codex', toName: 'Claude' },
+      // 参与者被删掉后名字查不到，但「发生过这次交接」必须留下
+      { fromName: 'Claude', toName: 'gone' },
+    ]);
   });
 
   it('没有候选对象时不生成提示词段', () => {

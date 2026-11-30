@@ -52,6 +52,12 @@ export function HandoffBanner({
             目标是只读角色，确认后不会改动文件。
           </span>
         )}
+        {proposal.chain && proposal.chain.length > 0 && (
+          // 已发生的交接：需求稿要求这条链在会话里可见，而不是只留在后台日志
+          <span className="block text-[11px] text-zh-ink-2 mt-0.5 truncate">
+            已发生：{proposal.chain.map((e) => `${e.fromName} → ${e.toName}`).join('、')}
+          </span>
+        )}
       </span>
       <PrimaryButton
         onClick={onConfirm}

@@ -117,6 +117,9 @@ describe('发言导航：和滚动条换位（2026-11-25 晚）', () => {
    * 只要有人把导航挪回 flex 兄弟位置，滚动条就又被挤到里面去。
    */
   const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  // 滚动区本体与导航外壳分居两个文件（`MessageScrollBody` 是后拆出来的），
+  // 判据跨文件成立：滚动区自己铺满，导航绝对定位压在它内侧
+  const scroll = readFileSync(join(SRC, 'agent-chat/MessageScrollBody.tsx'), 'utf-8');
   const area = readFileSync(join(SRC, 'agent-chat/chat-page-views.tsx'), 'utf-8');
   const nav = readFileSync(join(SRC, 'agent-chat/MessageNavigator.tsx'), 'utf-8');
   /** 注释里会写「不再用 shrink-0 mr-0.5」，不剥注释就是假红 */
@@ -124,11 +127,12 @@ describe('发言导航：和滚动条换位（2026-11-25 晚）', () => {
 
   it('滚动区铺满整栏（滚动条贴最右），导航绝对定位压在它内侧', () => {
     // 旧结构是 flex 两列：`flex-1 flex min-w-0 min-h-0` + 导航当第二列
+    expect(scroll).not.toContain('className="flex-1 flex min-w-0 min-h-0"');
     expect(area).not.toContain('className="flex-1 flex min-w-0 min-h-0"');
     // 2026-11-30：「管理Agent」面板移到滚动区外，滚动区从 `h-full` 改成
     // `flex-1 min-h-0`（外层变成 flex 列）—— 判据仍是「滚动区自己铺满，
     // 导航压在它内侧」，不是 flex 兄弟。
-    expect(area).toContain('flex-1 min-h-0 overflow-auto flex flex-col');
+    expect(scroll).toContain('flex-1 min-h-0 overflow-auto flex flex-col');
     expect(area).toContain('absolute inset-y-0 right-2 z-10');
     // 导航必须落在这个绝对定位的壳里面，不是滚动区的兄弟
     expect(area.indexOf('absolute inset-y-0 right-2 z-10')).toBeLessThan(

@@ -39,6 +39,7 @@ import {
   type ChatBudgetLimits,
 } from '../../src/agent-chat/chat-budget';
 import {
+  namedChain,
   parseHandoff,
   validateHandoff,
   type HandoffLink,
@@ -163,6 +164,8 @@ export function detectHandoffFromSummary(
       reason: handoff.reason,
       next: handoff.next,
       requiresConfirm: decision.requiresConfirm,
+      // 已发生的链一起下发：用户要能看出这是第几次交接、有没有来回绕
+      chain: namedChain(chain, speakers),
     },
   };
 }

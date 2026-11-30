@@ -21,7 +21,13 @@ const LOCALE_DIR = resolve(SRC_DIR, '..', '..', 'i18n', 'locales');
 
 /** 承载「多 Agent 讨论」这条产品线文案的源文件（相对 src） */
 const SOURCE_FILES = [
-  'agent-chat/chat-page-views.tsx',
+  // 空态提示等文案已从 chat-page-views 拆进 MessageScrollBody（那次拆分为过
+  // 400 行门禁）：用例若还盯着旧文件，会因为「一个 t() 都抽不到」而变红 ——
+  // 那不代表文案丢了，只代表断言找错了地方
+  'agent-chat/MessageScrollBody.tsx',
+  // 写档账本条与权限说明：同样在这轮拆分里从旧文件搬出来的
+  'agent-chat/TopicBanners.tsx',
+  'agent-chat/chat-page-center.tsx',
   'components/layout/agent-workspace.tsx',
   'components/layout/workspace-switch.tsx',
   'docs/DocsSidebar.tsx',

@@ -15,8 +15,11 @@
  */
 import { ipcMain, BrowserWindow } from 'electron';
 import {
+  appendChatHandoffLink,
+  clearChatHandoffLinks,
   getChatSession,
   getChatSessionRound,
+  listChatHandoffLinks,
   listChatMessages,
   setChatSessionRound,
 } from '@zh/db';
@@ -24,7 +27,6 @@ import { ensureAgents, toChatMessage } from './chat-agents';
 import { runRound, type RoundSummary } from './chat-round';
 import { detectHandoffFromSummary, lastStatementOf } from './chat-autorounds';
 import {
-  extendChain,
   parseHandoff,
   validateHandoff,
   type Handoff,
@@ -46,17 +48,22 @@ import type { RunningRegistry } from './running-registry';
 import { requireDbReady } from '../ipc-context';
 type Db = NonNullable<Parameters<typeof listChatMessages>[0]>;
 
-/** 本场讨论已发生的交接边（sessionId → 边） */
-const chains = new Map<string, HandoffLink[]>();
+/**
+ * 交接链落库（迁移 023）。
+ *
+ * 这条链同时约束防环、深度与次数，早先是主进程内存态 —— 重启即清零，
+ * 等于「上限可以靠关掉再开重置」。落库之后三个上限才真正是硬边界，
+ * 也让「Codex → Claude」这条链能在会话里被看到与审计。
+ */
 
 /** 用户亲自发新消息 = 新任务：上一场的交接链到此为止 */
-export function resetHandoffChain(sessionId: string): void {
-  chains.delete(sessionId);
+export function resetHandoffChain(db: Db, sessionId: string): void {
+  clearChatHandoffLinks(db, sessionId);
 }
 
 /** 当前场的交接链（只读视图；调用方不能原地改） */
-export function handoffChainOf(sessionId: string): readonly HandoffLink[] {
-  return chains.get(sessionId) ?? [];
+export function handoffChainOf(db: Db, sessionId: string): readonly HandoffLink[] {
+  return listChatHandoffLinks(db, sessionId).map((r) => ({ from: r.from_key, to: r.to_key }));
 }
 
 /** 交接确认所需的注入依赖（都来自 `chat.ts`，避免两处各建一份） */
@@ -107,7 +114,7 @@ function resolveHandoff(
   const from = agents.find((a) => a.key === last.agentKey);
   if (!from) return { error: '发起交接的参与者不在群里' };
 
-  const chain = handoffChainOf(sessionId);
+  const chain = handoffChainOf(db, sessionId);
   const decision = validateHandoff({ handoff, from, agents, chain });
   if (!decision.ok) return { error: decision.reason };
   if (decision.target.key !== targetKey) {
@@ -143,7 +150,7 @@ function reportConfirmRound(ctx: ConfirmRoundContext, summary: RoundSummary): vo
   const next = detectHandoffFromSummary(
     summary,
     ctx.agents,
-    handoffChainOf(ctx.sessionId),
+    handoffChainOf(ctx.db, ctx.sessionId),
   );
   if (next?.ok) {
     ctx.emit(ctx.win, { type: 'handoff-proposed', proposal: next.proposal });
@@ -176,7 +183,8 @@ async function handleConfirmHandoff(
 
   const resolved = resolveHandoff(db, payload.sessionId, agents, target.key);
   if ('error' in resolved) return { ok: false, error: resolved.error };
-  const { from, handoff, chain, messages } = resolved;
+  // chain 不在这里取：新边直接落库（appendChatHandoffLink），校验时读的是库里的现行值
+  const { from, handoff, messages } = resolved;
 
   const startingRound = getChatSessionRound(db, payload.sessionId) + 1;
   const mode = normalizeSessionMode(payload.mode);
@@ -188,7 +196,11 @@ async function handleConfirmHandoff(
 
   const permission = normalizeChatPermission(payload.permission);
   // 先记账再开跑：即使这一轮抛错，「这次交接已经发生过」也不该被抹掉
-  chains.set(payload.sessionId, extendChain(chain, from.key, target.key));
+  appendChatHandoffLink(db, {
+    sessionId: payload.sessionId,
+    fromKey: from.key,
+    toKey: target.key,
+  });
   const mcp = await deps.prepareMcp(permission);
 
   try {

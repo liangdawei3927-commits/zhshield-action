@@ -52,6 +52,12 @@ export interface HandoffLink {
  * 校验结论（requiresConfirm）随提案一起下发：界面据此决定按钮文案是
  * 「确认唤醒」还是「确认后只读验收」，而不是自己再猜一遍角色。
  */
+/** 一条交接边在界面上的样子（已换成名字，供横幅直接显示） */
+export interface HandoffEdgeName {
+  fromName: string;
+  toName: string;
+}
+
 export interface HandoffProposal {
   fromKey: string;
   fromName: string;
@@ -60,6 +66,14 @@ export interface HandoffProposal {
   reason: string;
   next: string;
   requiresConfirm: boolean;
+  /**
+   * 本场此前已发生的交接（按顺序）。
+   *
+   * 需求稿 4.3 要求这条链「在会话里可见，不得只存在于后台日志」：
+   * 只看当前这条提案，用户无法判断「这是第几次交接、有没有来回绕」。
+   * 放在提案里一起下发，界面不必再为此多开一趟 IPC。
+   */
+  chain?: readonly HandoffEdgeName[];
 }
 
 /** 单场讨论的交接上限（需求稿第五节） */
@@ -163,6 +177,21 @@ export function validateHandoff(opts: {
   // 目标是执行者就必须人确认：它能改文件，不能由模型替用户决定
   const requiresConfirm = normalizeChatAgentRole(target.role) === 'executor';
   return { ok: true, target, requiresConfirm };
+}
+
+/**
+ * 把链上的 key 换成显示名。
+ *
+ * 查不到就退回显示 key：参与者可能已被删掉，而审计记录不该因此变成空白 ——
+ * 「查不到名字」和「没发生过这次交接」是两件事。
+ */
+export function namedChain(
+  links: readonly HandoffLink[],
+  agents: readonly HandoffAgent[],
+): HandoffEdgeName[] {
+  const nameOf = (key: string): string =>
+    agents.find((a) => a.key === key)?.name ?? key;
+  return links.map((l) => ({ fromName: nameOf(l.from), toName: nameOf(l.to) }));
 }
 
 /** 追加一条交接边（纯函数，返回新数组） */

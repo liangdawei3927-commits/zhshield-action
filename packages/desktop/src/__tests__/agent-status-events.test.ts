@@ -1,0 +1,80 @@
+/**
+ * 事件 → 五态的真实迁移（13 号稿 2.2）。
+ *
+ * 状态机本身测清楚还不够：只要有一条事件没接上，「状态由事件驱动」就退化成
+ * 「界面自己猜」——而那正是需求稿零、原则 1 明确禁止的。所以这里只跑
+ * `applyChatEvent`，看状态表最后变成什么。
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { applyChatEvent, type EventSink } from '../agent-chat/chat-events';
+import type { ChatEventPayload } from '../agent-chat/chat-contract';
+import type { AgentStatusMap } from '../agent-chat/agent-status';
+import { initialAgentStatus } from '../agent-chat/agent-status';
+
+function harness(): { sink: EventSink; status: () => AgentStatusMap; fire: (e: ChatEventPayload) => void } {
+  let map: AgentStatusMap = initialAgentStatus([
+    { key: 'claude', name: 'Claude', provider: 'claude', duty: '', systemPrompt: '', sessionId: null },
+  ]);
+  const sink: EventSink = {
+    setStreaming: vi.fn(),
+    setThinking: vi.fn(),
+    appendMessage: vi.fn(),
+    addCost: vi.fn(),
+    addTokens: vi.fn(),
+    setRunning: vi.fn(),
+    setError: vi.fn(),
+    setWriteLedger: vi.fn(),
+    setRoundInfo: vi.fn(),
+    setToolProgress: vi.fn(),
+    setTodos: vi.fn(),
+    setHandoff: vi.fn(),
+    setAgentStatus: (fn) => {
+      map = fn(map);
+    },
+    reloadSessions: vi.fn(),
+  };
+  return { sink, status: () => map, fire: (e) => applyChatEvent(e, sink) };
+}
+
+describe('事件驱动的五态迁移', () => {
+  it('agent-start → working（起点是请求已受理，不是点发送）', () => {
+    const h = harness();
+    h.fire({ type: 'agent-start', agentKey: 'claude', name: 'Claude' });
+    expect(h.status().claude?.state).toBe('working');
+  });
+
+  it('agent-done 成功 → done，失败 → failed', () => {
+    const h = harness();
+    h.fire({ type: 'agent-start', agentKey: 'claude', name: 'Claude' });
+    h.fire({ type: 'agent-done', agentKey: 'claude', name: 'Claude', text: '好了' });
+    expect(h.status().claude?.state).toBe('done');
+
+    const f = harness();
+    f.fire({ type: 'agent-start', agentKey: 'claude', name: 'Claude' });
+    f.fire({ type: 'agent-done', agentKey: 'claude', name: 'Claude', text: '', failed: true });
+    expect(f.status().claude?.state).toBe('failed');
+  });
+
+  it('round-phase 开启新一轮时把上一个 done 清掉（按轮重置）', () => {
+    const h = harness();
+    h.fire({ type: 'agent-start', agentKey: 'claude', name: 'Claude' });
+    h.fire({ type: 'agent-done', agentKey: 'claude', name: 'Claude', text: '好了' });
+    expect(h.status().claude?.state).toBe('done');
+    h.fire({ type: 'round-phase', round: 2, cap: 10, phase: 'normal', mode: 'debate' });
+    expect(h.status().claude?.state).toBe('idle');
+  });
+
+  it('round-done 把还停在 working 的退回 idle（中止不留闪烁）', () => {
+    const h = harness();
+    h.fire({ type: 'agent-start', agentKey: 'claude', name: 'Claude' });
+    h.fire({ type: 'round-done', totalCostUsd: 0, totalTokens: 0 });
+    expect(h.status().claude?.state).toBe('idle');
+  });
+
+  it('整体 error：全员回 idle，不把中止算成某一家的失败', () => {
+    const h = harness();
+    h.fire({ type: 'agent-start', agentKey: 'claude', name: 'Claude' });
+    h.fire({ type: 'error', message: '已停止' });
+    expect(h.status().claude?.state).toBe('idle');
+  });
+});

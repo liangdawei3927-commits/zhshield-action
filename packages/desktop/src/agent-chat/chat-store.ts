@@ -31,6 +31,7 @@ import type {
 } from './chat-contract';
 import type { HandoffProposal } from './chat-handoff';
 import { DEFAULT_CHAT_SESSION_MODE, type ChatSessionMode } from './chat-session-mode';
+import { initialAgentStatus, type AgentStatusMap } from './agent-status';
 import { loadChatMode, loadChatPermission, saveChatMode, saveChatPermission } from './chat-prefs';
 import type { StreamingMap } from './chat-logic';
 
@@ -79,6 +80,15 @@ export interface ChatStore {
    */
   todos: Record<string, TodoItemView[]>;
   setTodos: React.Dispatch<React.SetStateAction<Record<string, TodoItemView[]>>>;
+  /**
+   * 参与者运行状态（13 号稿五态：idle / working / done / stalled / failed）。
+   *
+   * 与 `streaming` / `thinking` 分开存：那两个是本轮消息的临时渲染态，轮次结束
+   * 就清空；状态要在成员条上持续可见 —— `done` 得留到下一轮开始，否则用户
+   * 刚看到「跑完了」，成员条立刻变回一片灰，等于把刚发生的事实藏起来。
+   */
+  agentStatus: AgentStatusMap;
+  setAgentStatus: React.Dispatch<React.SetStateAction<AgentStatusMap>>;
   /**
    * 每名参与者的工具调用时间线（执行档的「做了什么」）。
    *
@@ -141,6 +151,7 @@ function useStateBundle() {
   const [writeLedger, setWriteLedger] = useState<WriteLedgerState | null>(null);
   const [roundInfo, setRoundInfo] = useState<RoundInfo | null>(null);
   const [handoff, setHandoff] = useState<HandoffProposal | null>(null);
+  const [agentStatus, setAgentStatus] = useState<AgentStatusMap>({});
   const [toolProgress, setToolProgress] = useState<Record<string, ToolProgressItem[]>>({});
   const [todos, setTodos] = useState<Record<string, TodoItemView[]>>({});
   const [totalCost, setTotalCost] = useState(0);
@@ -179,6 +190,8 @@ function useStateBundle() {
     setRoundInfo,
     handoff,
     setHandoff,
+    agentStatus,
+    setAgentStatus,
     toolProgress,
     setToolProgress,
     todos,
@@ -227,6 +240,8 @@ export function useChatStore(): ChatStore {
     s.setRoundInfo(null);
     // 交接提案属于上一个话题：留着会让用户确认一个已经不存在的交接
     s.setHandoff(null);
+    // 状态属于上一个话题的成员：留着会让新话题一打开就显示别人「已完成」
+    s.setAgentStatus({});
     // 工作台同理：上一个话题的时间线留在新话题里，用户会以为它还在干活
     s.setToolProgress({});
     s.setTodos({});
@@ -250,6 +265,8 @@ export function useChatStore(): ChatStore {
       s.setTotalCost(0);
       s.setRoundInfo(null);
       s.setHandoff(null);
+      // 按这一话题的成员重建：全员 idle，等事件推着走
+      s.setAgentStatus(initialAgentStatus(nextAgents));
       s.setToolProgress({});
       s.setTodos({});
       // 装载另一个话题时同样沿用用户记忆的模式与权限档，不退回默认。

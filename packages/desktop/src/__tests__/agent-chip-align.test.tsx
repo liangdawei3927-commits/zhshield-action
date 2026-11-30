@@ -17,6 +17,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { AgentBar } from '../agent-chat/AgentBar';
 import type { ChatAgent } from '../agent-chat/chat-core';
 import type { ChannelProbeInfo } from '../agent-chat/chat-contract';
+import type { AgentStatusMap } from '../agent-chat/agent-status';
 
 const AGENTS: ChatAgent[] = [
   {
@@ -39,14 +40,20 @@ const AGENTS: ChatAgent[] = [
   },
 ];
 
-function renderBar(streaming: Record<string, unknown> = {}): string {
+function renderBar(
+  /** 哪个成员在工作（busy）—— 五态化之后由 status 表表达，不再是 streaming 表 */
+  working: string[] = [],
+): string {
+  const status: AgentStatusMap = {};
+  for (const a of AGENTS) {
+    status[a.key] = { state: working.includes(a.key) ? 'working' : 'idle', at: 0 };
+  }
   return renderToStaticMarkup(
     <AgentBar
       title="新群聊"
       agents={AGENTS}
       channels={[] as ChannelProbeInfo[]}
-      thinkKey={null}
-      streaming={streaming}
+      status={status}
       running={false}
       onToggleManage={() => {}}
     />,
@@ -76,7 +83,8 @@ describe('顶部成员条：LOGO 与名称同一水平线', () => {
   });
 
   it('发言中的脉冲动画仍挂在徽标包裹层上，对齐结构不因 busy 变化', () => {
-    const html = renderBar({ claude: [] });
-    expect(html).toContain('inline-flex shrink-0 animate-pulse');
+    const html = renderBar(['claude']);
+    // 对齐那两项必须在最前：状态样式只在其后叠加，不能把对齐挤掉
+    expect(html).toContain('inline-flex shrink-0 rounded-full animate-pulse');
   });
 });

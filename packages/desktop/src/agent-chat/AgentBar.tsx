@@ -8,51 +8,101 @@
 import type { ChatAgent } from './chat-core';
 import type { ChannelProbeInfo, RoundInfo } from './chat-contract';
 import { channelAvailability, channelAvailabilityNote } from './channel-availability';
-import type { StreamingMap } from './chat-logic';
 import { ProviderBadge } from './ProviderLogo';
 import { GlyphFrame } from './composer-glyphs';
 import { PANEL_GUTTER, PANEL_HEADER_WRAP, VIEW_SLOT } from './panel-header';
 import { BRAND_PILL_TONE } from './pill-tone';
 import { chatModeLabel } from './chat-session-mode';
+import {
+  agentStatusLabel,
+  agentStatusPulses,
+  agentStatusTone,
+  type AgentRunStatus,
+  type AgentStatusMap,
+} from './agent-status';
 import { ViewToggle } from '../components/ui/ViewToggle';
 import { GroupAnnouncementToggle } from './GroupAnnouncementButton';
 
-/** 成员列表：按厂商着色，标注可用性 */
+/**
+ * 徽标包裹层的类。
+ *
+ * 单独成函数只为让「对齐结构」与「状态样式」分开可读：`inline-flex shrink-0`
+ * 是视觉中线对齐的前提（见 file 头与 agent-chip-align 用例），状态只在此之上
+ * 叠加色调与动画，绝不能把对齐那两项挤掉。
+ */
+function badgeWrapperClass(state: AgentRunStatus): string {
+  const parts = ['inline-flex', 'shrink-0', 'rounded-full', agentStatusTone(state)];
+  // stalled 不闪：一直闪等于谎报「还在工作」（13 号稿 2.3）
+  if (agentStatusPulses(state)) parts.push('animate-pulse', 'motion-reduce:animate-none');
+  return parts.filter(Boolean).join(' ');
+}
+
+/**
+ * 成员列表：按厂商着色 + 五态状态（13 号稿 2.1）。
+ *
+ * ## 为什么状态文字只在 stalled / failed 时出现
+ *
+ * 闪烁与颜色已经能表达「在工作 / 已完成 / 空闲」，再给每家挂一句「已完成」
+ * 会让六个名字变成六行标签，横向空间也不够。但 `stalled` 与 `failed` 不同：
+ * 它们是**用户需要采取行动**的两种状态（要不要中止、要不要重试），
+ * 必须给出文字，不能只靠一个琥珀点让人猜（13 号稿 2.5：不能仅靠颜色）。
+ *
+ * ## 为什么闪烁只挂在 LOGO 上
+ *
+ * 名称闪烁影响阅读，多家同时工作时视觉噪声也过大（13 号稿 2.4）。
+ * 名称保持静止，状态靠 LOGO 外环 + 文字表达。
+ */
 function AgentChips({
   agents,
   channels,
-  thinkKey,
-  streaming,
+  status,
 }: {
   agents: readonly ChatAgent[];
   channels: readonly ChannelProbeInfo[];
-  thinkKey: string | null;
-  streaming: StreamingMap;
+  status: AgentStatusMap;
 }) {
   return (
     <>
       {agents.map((a) => {
-        const busy = streaming[a.key] !== undefined || thinkKey === a.key;
+        const entry = status[a.key];
+        const state = entry?.state ?? 'idle';
         const availability = channelAvailability(channels, a.provider);
         // 「未装」是结论，「未探准」只是没测出来：两者都说成「未装」会让人去重装
         // 一个本来装好的 CLI（实测 gemini / workbuddy 的 --version 要 30–50 秒）。
         const warning = channelAvailabilityNote(availability);
-        // 徽标与名称要在同一条中线：包裹层必须是 inline-flex（普通 inline span
-        // 在 flex 行里按基线对齐 ⇒ LOGO 比文字略高，肉眼就是「不在一个水平线」）。
-        // 文字给固定行高 leading-5，视觉中线才和 18px 圆徽标重合。
+        // 状态提示与安装警告都要显示时，状态在前：它是这一刻正在发生的事
+        const statusText = state === 'stalled' || state === 'failed' ? agentStatusLabel(state) : '';
+        const toneColor =
+          warning !== ''
+            ? 'rgb(var(--zh-warning-700))'
+            : state === 'failed'
+              ? 'rgb(var(--zh-danger-700, 220 38 38))'
+              : state === 'stalled'
+                ? 'rgb(var(--zh-warning-700))'
+                : 'rgb(var(--zh-ink-2))';
         return (
-          <span key={a.key} className="inline-flex items-center gap-1.5" title={a.duty}>
-            <span className={`inline-flex shrink-0 ${busy ? 'animate-pulse' : ''}`}>
+          <span
+            key={a.key}
+            className="inline-flex items-center gap-1.5"
+            title={a.duty ? `${a.duty}（${agentStatusLabel(state)}）` : agentStatusLabel(state)}
+            data-agent-status={state}
+          >
+            {/* 徽标与名称要在同一条中线：包裹层必须是 inline-flex（普通 inline span
+                在 flex 行里按基线对齐 ⇒ LOGO 比文字略高，肉眼就是「不在一个水平线」）。
+                文字给固定行高 leading-5，视觉中线才和 18px 圆徽标重合。 */}
+            <span className={badgeWrapperClass(state)}>
               <ProviderBadge provider={a.provider} size={18} />
             </span>
-            <span
-              className="text-[12px] leading-5"
-              style={{ color: warning ? 'rgb(var(--zh-warning-700))' : 'rgb(var(--zh-ink-2))' }}
-            >
+            <span className="text-[12px] leading-5" style={{ color: toneColor }}>
               {a.name}
             </span>
+            {statusText !== '' && (
+              <span className="text-[12px] leading-5" style={{ color: toneColor }}>
+                {statusText}
+              </span>
+            )}
             {warning !== '' && (
-              <span className="text-[12px]" style={{ color: 'rgb(var(--zh-warning-700))' }}>
+              <span className="text-[12px] leading-5" style={{ color: 'rgb(var(--zh-warning-700))' }}>
                 {warning}
               </span>
             )}
@@ -151,8 +201,7 @@ export function AgentBar({
   onToggleAnnouncement,
   agents,
   channels,
-  thinkKey,
-  streaming,
+  status,
   running,
   roundInfo,
   openDocs = 0,
@@ -169,8 +218,8 @@ export function AgentBar({
   onToggleAnnouncement?: () => void;
   agents: readonly ChatAgent[];
   channels: readonly ChannelProbeInfo[];
-  thinkKey: string | null;
-  streaming: StreamingMap;
+  /** 各参与者的运行状态（13 号稿五态）；缺项按 idle 处理 */
+  status: AgentStatusMap;
   running: boolean;
   /** 轮次指示（第 N/10 轮 + 阶段）；null 时不显示 */
   roundInfo?: RoundInfo | null;
@@ -192,7 +241,7 @@ export function AgentBar({
         onToggle={onToggleAnnouncement ?? (() => {})}
       />
       <span className="w-px h-3.5 shrink-0" style={{ background: 'rgb(var(--zh-line))' }} />
-      <AgentChips agents={agents} channels={channels} thinkKey={thinkKey} streaming={streaming} />
+      <AgentChips agents={agents} channels={channels} status={status} />
 
       {/* 轮次指示：自动续跑时用户没有输入，必须能看出「还在自己跑、跑到第几轮」。
           只在运行中出现；轮次结束后留着会让人以为还在跑。 */}

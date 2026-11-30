@@ -11,30 +11,14 @@
  * 事件迁移用例不需要真 IPC，hook 只负责把两者接起来。
  */
 import { useCallback, useEffect } from 'react';
-import type { ChatAgent, ChatMessage, ChatPermission } from './chat-core';
-import type { TodoItemView, ToolProgressItem } from './chat-contract';
-import type { PendingAttachment } from './chat-attachments';
-import type { ChatSessionMode } from './chat-session-mode';
-import { upsertAgentList } from './chat-events';
+import { demoteStalled, type AgentStatusMap } from './agent-status';
 import { useChatActions } from './chat-actions';
-import { getBridge, getGroupsBridge, type ChatBridge } from './chat-bridge-types';
+import { getBridge, getGroupsBridge } from './chat-bridge-types';
 
 // 保持对外入口不变：既有调用方（chat-groups-logic 等）仍从本文件取群聊桥
 export { getGroupsBridge };
 import { useChannelProbe, useChatEventSubscription } from './chat-subscriptions';
-import type {
-  BuiltinAgentTemplate,
-  ChannelProbeInfo,
-  ChatEventPayload,
-  ChatGroupSummary,
-  GroupMember,
-  RemoveAgentPayload,
-  SendPayload,
-  SessionSummary,
-  UndoRoundReply,
-  UpsertAgentPayload,
-  WriteLedgerState,
-} from './chat-contract';
+import type { BuiltinAgentTemplate, SessionSummary } from './chat-contract';
 import { useChatStore, type ChatStore, type LoadSessionData } from './chat-store';
 
 /** 正在流式输出的临时内容：按 agentKey 索引 */
@@ -161,6 +145,31 @@ function useSessionMutate(opts: {
   return { createSession, removeSession, clearSession };
 }
 
+/**
+ * 停滞看门狗：每 2 秒把「卡住太久的 working」降成 stalled（13 号稿 2.3）。
+ *
+ * ## 为什么判定在纯函数里，这里只负责滴答
+ *
+ * 「多久算停滞」是可回归的产品判据（`AGENT_STALL_MS`），必须能单测；
+ * 定时器本身没什么可测的，它只负责把当前时刻喂进去。
+ *
+ * ## 为什么 interval 而不是 setTimeout 链
+ *
+ * `demoteStalled` 在没有变化时返回原对象，React 不会因为一次空转重渲染 ——
+ * 代价只是一次每秒的比较。用 setTimeout 链反而要额外管「有新事件后重新计时」，
+ * 而那条逻辑正是 `at` 时间戳已经表达的：每次 agent-start / agent-delta 都会刷新它。
+ */
+function useStallWatchdog(
+  setAgentStatus: React.Dispatch<React.SetStateAction<AgentStatusMap>>,
+): void {
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setAgentStatus((prev) => demoteStalled(prev, Date.now()));
+    }, 2_000);
+    return () => clearInterval(timer);
+  }, [setAgentStatus]);
+}
+
 /** 三个订阅型副作用：拉列表 / 探测通道 / 事件推送 */
 function useChatEffects(store: ChatStore, loadSessions: () => Promise<void>): void {
   const {
@@ -178,11 +187,14 @@ function useChatEffects(store: ChatStore, loadSessions: () => Promise<void>): vo
     setToolProgress,
     setTodos,
     setHandoff,
+    setAgentStatus,
   } = store;
 
   useEffect(() => {
     void loadSessions().finally(() => setLoading(false));
   }, [loadSessions, setLoading]);
+
+  useStallWatchdog(setAgentStatus);
 
   // 通道探测与事件订阅（见 chat-subscriptions.ts）
   // getBridge 是模块级函数、引用恒定，传下去不会触发 effect 重跑
@@ -201,6 +213,7 @@ function useChatEffects(store: ChatStore, loadSessions: () => Promise<void>): vo
     setToolProgress,
     setTodos,
     setHandoff,
+    setAgentStatus,
     loadSessions,
   });
 }
@@ -227,6 +240,7 @@ function pickChatView(store: ChatStore) {
     roundInfo: store.roundInfo,
     handoff: store.handoff,
     setHandoff: store.setHandoff,
+    agentStatus: store.agentStatus,
     toolProgress: store.toolProgress,
     todos: store.todos,
     totalCost: store.totalCost,
@@ -262,6 +276,7 @@ function useChatActionBindings(store: ChatStore, projectPath: string) {
     setToolProgress,
     setTodos,
     setHandoff,
+    setAgentStatus,
   } = store;
 
   return useChatActions({
@@ -280,6 +295,7 @@ function useChatActionBindings(store: ChatStore, projectPath: string) {
     setToolProgress,
     setTodos,
     setHandoff,
+    setAgentStatus,
   });
 }
 

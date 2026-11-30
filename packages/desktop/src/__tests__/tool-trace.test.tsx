@@ -26,6 +26,7 @@ function sink(over: Partial<EventSink> = {}): { sink: EventSink; progress: () =>
       map = fn(map);
     },
     setTodos: vi.fn(),
+    setAgentStatus: vi.fn(),
     reloadSessions: vi.fn(),
     ...over,
   };

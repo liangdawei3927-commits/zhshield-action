@@ -125,6 +125,12 @@ describe('事件分发：核对告警要真的显示出来', () => {
     setError: vi.fn((v: string | null) => {
       sinkErrors.push(v);
     }),
+    setWriteLedger: vi.fn(),
+    setRoundInfo: vi.fn(),
+    setToolProgress: vi.fn(),
+    setTodos: vi.fn(),
+    setHandoff: vi.fn(),
+    setAgentStatus: vi.fn(),
     reloadSessions: vi.fn(),
   });
 

@@ -14,6 +14,7 @@ import type {
 import type { ChatMessage } from './chat-core';
 import type { HandoffProposal } from './chat-handoff';
 import { applyChatEvent, type ProgressMap, type TodoMap } from './chat-events';
+import type { AgentStatusMap } from './agent-status';
 
 /** 流式正文表：agentKey → 当前未完成的那段文字（与 chat-logic 的 StreamingMap 同构） */
 type StreamingMap = Record<string, string>;
@@ -49,6 +50,8 @@ export interface ChatSubscriptionDeps {
   setTodos: (fn: (prev: TodoMap) => TodoMap) => void;
   /** 待确认的交接提案；null 表示没有 */
   setHandoff: (v: HandoffProposal | null) => void;
+  /** 参与者运行状态（13 号稿五态） */
+  setAgentStatus: (fn: (prev: AgentStatusMap) => AgentStatusMap) => void;
   loadSessions: () => Promise<void>;
 }
 
@@ -130,6 +133,7 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
     setToolProgress,
     setTodos,
     setHandoff,
+    setAgentStatus,
     loadSessions,
   } = deps;
 
@@ -151,6 +155,7 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
         setToolProgress,
         setTodos,
         setHandoff,
+        setAgentStatus,
         reloadSessions: () => void loadSessions(),
       });
     });
@@ -166,5 +171,6 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
     setError,
     setWriteLedger,
     setRoundInfo,
+    setAgentStatus,
   ]);
 }

@@ -23,6 +23,7 @@ function sinkWith(over: Partial<EventSink> = {}): { sink: EventSink; rounds: Rou
     setRoundInfo: (v) => {
       if (v) rounds.push(v);
     },
+    setAgentStatus: vi.fn(),
     reloadSessions: vi.fn(),
     ...over,
   };

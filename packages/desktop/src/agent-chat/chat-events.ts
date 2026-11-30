@@ -16,6 +16,14 @@ import type {
 import type { HandoffProposal } from './chat-handoff';
 import type { StreamingMap } from './chat-logic';
 import { CHAT_MAX_ROUNDS } from './chat-session-mode';
+import {
+  leaveWorking,
+  markFinished,
+  markWorking,
+  resetAllIdle,
+  resetRoundStatus,
+  type AgentStatusMap,
+} from './agent-status';
 
 /** 事件处理所需的状态写入器 */
 export interface EventSink {
@@ -37,6 +45,14 @@ export interface EventSink {
   setTodos: (fn: (prev: TodoMap) => TodoMap) => void;
   /** 待确认的交接提案；null 表示没有 */
   setHandoff: (v: HandoffProposal | null) => void;
+  /**
+   * 参与者运行状态（13 号稿五态）。
+   *
+   * 与 `streaming` / `thinking` 分开：那两个是**本轮消息**的临时渲染态，
+   * 轮次结束就清空；状态是**成员条上持续可见**的东西，`done` 要留到下一轮开始。
+   * 混在一起会导致「跑完这一轮，成员条立刻变回一片灰」。
+   */
+  setAgentStatus: (fn: (prev: AgentStatusMap) => AgentStatusMap) => void;
 }
 
 /** 每名执行者的待办清单；键是 agentKey */
@@ -111,8 +127,12 @@ export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
 
 /** 某家开口了：挂上「正在思考」的气泡，并给它开一个空的流式缓冲 */
 function handleAgentStart(e: ChatEventPayload, sink: EventSink): void {
-  sink.setThinking({ key: e.agentKey ?? '', name: e.name ?? '' });
-  sink.setStreaming((prev) => ({ ...prev, [e.agentKey ?? '']: '' }));
+  const key = e.agentKey ?? '';
+  sink.setThinking({ key, name: e.name ?? '' });
+  sink.setStreaming((prev) => ({ ...prev, [key]: '' }));
+  // working 的起点是「请求已受理」而不是用户点发送：连不上的厂商
+  // 根本不会走到这里，也就不会一直闪成「在工作」（13 号稿 2.2）
+  sink.setAgentStatus((prev) => markWorking(prev, key));
 }
 
 /** 某家说完了：流式缓冲合并成正式消息并清掉临时态，顺带记账 */
@@ -131,6 +151,8 @@ function handleAgentDone(e: ChatEventPayload, sink: EventSink): void {
     // AI 的发言不带附件：附件是用户随本轮消息发出的材料
     attachments: [],
   });
+  // done / failed 由主进程的成败结论决定，不由界面推断
+  sink.setAgentStatus((prev) => markFinished(prev, key, e.failed === true));
   if (e.costUsd) sink.addCost(e.costUsd);
   if (e.tokens) sink.addTokens(e.tokens);
 }
@@ -157,6 +179,8 @@ function handleToolProgress(e: ChatEventPayload, sink: EventSink): void {
 
 /** 轮次指示：缺字段一律兜底，IPC 是 any，少了轮次不该让界面显示 NaN */
 function handleRoundPhase(e: ChatEventPayload, sink: EventSink): void {
+  // 按轮重置：上一轮的 done 若跨轮保持，就看不出这一轮谁在工作（13 号稿 2.2）
+  sink.setAgentStatus(resetRoundStatus);
   sink.setRoundInfo({
     round: e.round ?? 1,
     cap: e.cap ?? CHAT_MAX_ROUNDS,
@@ -173,6 +197,8 @@ function handleRoundPhase(e: ChatEventPayload, sink: EventSink): void {
  * 这里只用来兜底与刷新会话列表。
  */
 function handleRoundDone(e: ChatEventPayload, sink: EventSink): void {
+  // 一轮收尾：还停在 working 的（被中止 / 没回话的）不能留在闪烁态
+  sink.setAgentStatus(leaveWorking);
   sink.setThinking(null);
   sink.setRunning(false);
   sink.setStreaming(() => ({}));
@@ -201,6 +227,8 @@ function handleWriteLedger(e: ChatEventPayload, sink: EventSink): void {
 
 /** 整体故障：清干净流式态，别让半截气泡留在界面上 */
 function handleError(e: ChatEventPayload, sink: EventSink): void {
+  // 整体故障不是某一家的错：给全员标红会让用户以为五家都坏了（13 号稿 2.2）
+  sink.setAgentStatus(resetAllIdle);
   sink.setThinking(null);
   sink.setRunning(false);
   sink.setStreaming(() => ({}));

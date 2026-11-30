@@ -155,8 +155,7 @@ function TopicHeader({
         onToggleAnnouncement={onToggleAnnouncement}
         agents={chat.agents}
         channels={chat.channels}
-        thinkKey={chat.thinking?.key ?? null}
-        streaming={chat.streaming}
+        status={chat.agentStatus}
         running={chat.running}
         roundInfo={chat.roundInfo}
         openDocs={docsEntry.count}

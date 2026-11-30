@@ -15,6 +15,7 @@ import type { PendingAttachment } from './chat-attachments';
 import type { ChatSessionMode } from './chat-session-mode';
 import type { StreamingMap } from './chat-logic';
 import { upsertAgentList } from './chat-events';
+import { leaveWorking, type AgentStatusMap } from './agent-status';
 import { getBridge } from './chat-bridge-types';
 
 /**
@@ -54,6 +55,8 @@ interface ChatActionsOpts {
   setTodos: (v: Record<string, TodoItemView[]>) => void;
   /** 清除待确认交接（发出新消息 / 交接已确认或忽略） */
   setHandoff: (v: null) => void;
+  /** 参与者运行状态：中止时把仍在工作的退回 idle */
+  setAgentStatus: (fn: (prev: AgentStatusMap) => AgentStatusMap) => void;
 }
 
 /** 保存（新增或更新）一名参与者 */
@@ -251,7 +254,8 @@ async function persistConfirmHandoff(
 }
 
 export function useChatActions(opts: ChatActionsOpts) {
-  const { projectPath, mode, permission, activeIdRef, agentsRef } = opts;
+  // 这三个都通过 `opts` 传给下面的辅助函数，本函数体里不再单取
+  const { activeIdRef, agentsRef } = opts;
 
   const send = useCallback(
     async (text: string, mention: string[], attachments: PendingAttachment[] = []) =>
@@ -269,6 +273,9 @@ export function useChatActions(opts: ChatActionsOpts) {
     opts.setRunning(false);
     opts.setThinking(null);
     opts.setStreaming({});
+    // 中止不得留任何闪烁（13 号稿 2.2）：还停在 working / stalled 的
+    // 立刻回 idle。done / failed 保留 —— 它们是刚刚真实发生的事实。
+    opts.setAgentStatus(leaveWorking);
   }, [opts]);
 
   /**

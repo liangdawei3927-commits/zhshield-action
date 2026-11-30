@@ -127,6 +127,8 @@ export function ChatPageDialogs({ vm }: { vm: ChatPageVm }) {
         key={vm.editorOpen ? 'new-group' : 'closed'}
         open={vm.editorOpen}
         group={null}
+        // 传当前群名列表：默认名据此避开重名，弹窗里看到的就是最终落库的名字
+        existingNames={vm.groups.groups.map((g) => g.name)}
         saving={vm.savingGroup}
         onSave={(plan) => void vm.createGroup(plan)}
         onCancel={vm.closeEditor}

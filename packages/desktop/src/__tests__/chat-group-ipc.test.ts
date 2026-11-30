@@ -94,6 +94,37 @@ describe('chatGroups:create', () => {
     expect(String(res.error)).toContain('至少要留一个');
   });
 
+  /**
+   * 13 号稿 §1.4：两张卡片同时叫「新群聊」，列表里分不清。
+   *
+   * 这条走真实 IPC + 真实落库，因为规则放在主进程 —— 弹窗里改名只能覆盖
+   * 「用户手动建群」，而冷启动默认群、多 Agent 核实群都不经过弹窗。
+   */
+  it('连续建两个同名群 → 第二个自动带上厂商，列表可区分', async () => {
+    const first = await call('chatGroups:create', { name: '新群聊' });
+    const second = await call('chatGroups:create', { name: '新群聊' });
+
+    const nameOf = (r: Record<string, unknown>) => (r.group as { name: string }).name;
+    expect(nameOf(first)).toBe('新群聊');
+    expect(nameOf(second)).toBe('新群聊 · Claude/Codex');
+
+    // 落库的也是这个名字，不是只在返回值里改过
+    const listed = await call('chatGroups:list');
+    const names = (listed.groups as { name: string }[]).map((g) => g.name);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('用户起的名字只要不重名，一个字都不改', async () => {
+    const res = await call('chatGroups:create', { name: '  前端重构  ' });
+    expect((res.group as { name: string }).name).toBe('前端重构');
+  });
+
+  it('重名但成员不同的群也能分清（厂商段不同）', async () => {
+    await call('chatGroups:create', { name: '评审', providers: ['claude'] });
+    const other = await call('chatGroups:create', { name: '评审', providers: ['gemini'] });
+    expect((other.group as { name: string }).name).toBe('评审 · Gemini');
+  });
+
   it('不传 providers 时回落默认两家（冷启动自动建群走这条）', async () => {
     const res = await call('chatGroups:create', { name: '默认群聊' });
     const group = res.group as { id: string; providers: string[] };

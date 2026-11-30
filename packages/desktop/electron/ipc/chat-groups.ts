@@ -31,7 +31,13 @@ import {
 } from '@zh/db';
 import type { ChatGroupRow } from '@zh/db';
 import { BUILTIN_AGENTS } from '../../src/agent-chat/chat-core';
-import { DEFAULT_GROUP_PROVIDERS, PROVIDER_CATALOG } from '../../src/agent-chat/provider-catalog';
+import {
+  DEFAULT_GROUP_PROVIDERS,
+  PROVIDER_CATALOG,
+  providerDisplayName,
+} from '../../src/agent-chat/provider-catalog';
+import { uniqueGroupName } from '../../src/agent-chat/group-naming';
+import { GROUP_NAME_MAX } from '../../src/agent-chat/group-name';
 import type { ChatGroupSummary, GroupMember } from '../../src/agent-chat/chat-contract';
 import { normalizeChatAgentRole } from '../../src/agent-chat/chat-role';
 import { toGroupMember } from './chat-agents';
@@ -159,10 +165,21 @@ function registerGroupReadCreate(): void {
       const providers = payload?.providers ?? DEFAULT_GROUP_PROVIDERS;
       if (providers.length === 0) return { ok: false, error: '群里至少要留一个 Agent' };
 
+      // 重名时自动区分（13 号稿 §1.4）。放在主进程而不是弹窗里，
+      // 是因为「无人值守建群」不经过弹窗：冷启动默认群、多 Agent 核实群都走这里，
+      // 两处各写一遍必然有一天对不上。
+      const projectPath = payload?.projectPath ?? null;
+      const desired = payload?.name?.trim() || '新群聊';
+      const name = uniqueGroupName(
+        desired,
+        listChatGroups(db, projectPath ?? undefined),
+        providers.map(providerDisplayName),
+        GROUP_NAME_MAX,
+      );
       const group = createChatGroup(db, {
         id: newGroupId(),
-        projectId: payload?.projectPath ?? null,
-        name: payload?.name?.trim() || '新群聊',
+        projectId: projectPath,
+        name,
         announcement: payload?.announcement ?? '',
       });
       // 成员直接落库：空组在界面上没有任何可发言的人，用户会以为功能坏了

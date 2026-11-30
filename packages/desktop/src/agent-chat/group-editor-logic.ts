@@ -14,6 +14,7 @@
  */
 import type { ChatGroupSummary } from './chat-contract';
 import { GROUP_NAME_MAX, normalizeGroupName } from './group-name';
+import { uniqueGroupName } from './group-naming';
 import { PROVIDER_CATALOG } from './provider-catalog';
 import { normalizeProviderOrder } from './provider-order';
 
@@ -38,9 +39,25 @@ export interface GroupEditorDraft {
  * 自动建群 / 多 Agent 核实）的兜底，那些场景没有用户可问，必须给一家能跑的；
  * 弹窗是有人在场的选择，默认留空才符合「用户自己定」。
  */
-export function initialDraft(group: ChatGroupSummary | null): GroupEditorDraft {
+export function initialDraft(
+  group: ChatGroupSummary | null,
+  /**
+   * 已有群名（新建时用来避开重名）。
+   *
+   * 不传时退回固定默认名 —— 既有测试与 SSR 单渲染都走这条，它们没有群列表。
+   * 线上会传：否则用户在弹窗里看到「新群聊」，保存后主进程把它改成
+   * 「新群聊 · Claude/Codex」，名字在眼皮底下变了一次。
+   */
+  existingNames: readonly string[] = [],
+): GroupEditorDraft {
   if (!group) {
-    return { name: '新群聊', announcement: '', providers: [] };
+    // 厂商留空的理由见上方注释；那一段名字由序号区分（`新群聊 2`），
+    // 不写成「· Agent 群」—— 用户马上要勾人，别把「还没选」写进名字
+    return {
+      name: uniqueGroupName('新群聊', existingNames.map((name) => ({ name })), [], GROUP_NAME_MAX),
+      announcement: '',
+      providers: [],
+    };
   }
   return { name: group.name, announcement: group.announcement, providers: [...group.providers] };
 }

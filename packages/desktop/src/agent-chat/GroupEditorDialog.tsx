@@ -51,10 +51,12 @@ import { ModalShell } from '../components/ui/ModalShell';
 /** 对话框的草稿状态与提交动作（抽出来让主组件只负责布局） */
 function useGroupEditorDraft(
   group: ChatGroupSummary | null,
+  /* 新建时用来避开重名；编辑已有群时无意义（见 `initialDraft`） */
+  existingNames: readonly string[],
   saving: boolean,
   onSave: (plan: ReturnType<typeof planGroupSave>) => void,
 ) {
-  const [draft, setDraft] = useState(() => initialDraft(group));
+  const [draft, setDraft] = useState(() => initialDraft(group, existingNames));
   const canSave = canSaveDraft(draft) && !saving;
 
   const submit = (): void => {
@@ -63,12 +65,26 @@ function useGroupEditorDraft(
     if (!plan.error) onSave(plan);
   };
 
-  return { draft, setDraft, canSave, submit };
+  // 厂商目录顺序（用户可拖排）：全选要按这个顺序，头像拼图才不会跳
+  const { order, providers } = useProviderOrder();
+  const allSelected = allProvidersSelected(draft.providers);
+
+  return {
+    draft,
+    setDraft,
+    canSave,
+    submit,
+    providers,
+    allSelected,
+    toggleAll: (): void => setDraft((d) => setAllProviders(d, !allProvidersSelected(d.providers), order)),
+    toggleOne: (id: string): void => setDraft((d) => toggleProvider(d, id)),
+  };
 }
 
 export function GroupEditorDialog({
   open,
   group,
+  existingNames = [],
   saving = false,
   onSave,
   onCancel,
@@ -77,13 +93,20 @@ export function GroupEditorDialog({
   open: boolean;
   /** 正在编辑的群；null = 新建 */
   group: ChatGroupSummary | null;
+  /**
+   * 已有群名（新建时用来避开重名）。
+   *
+   * 不给也不会坏（退回固定「新群聊」），但线上必须给：否则弹窗里显示
+   * 一个名字、保存后主进程改成另一个，用户会以为系统改了他的输入。
+   */
+  existingNames?: readonly string[];
   /** 保存中：禁用按钮 —— 建群重复点击会建出两个群 */
   saving?: boolean;
   onSave: (plan: ReturnType<typeof planGroupSave>) => void;
   onCancel: () => void;
 }) {
-  const { draft, setDraft, canSave, submit } = useGroupEditorDraft(group, saving, onSave);
-  const { order, providers } = useProviderOrder();
+  const { draft, setDraft, canSave, submit, providers, allSelected, toggleAll, toggleOne } =
+    useGroupEditorDraft(group, existingNames, saving, onSave);
   const nameRef = useRef<HTMLInputElement>(null);
   const editing = group !== null;
 
@@ -117,17 +140,8 @@ export function GroupEditorDialog({
         onSubmit={submit}
       />
 
-      <PickerHeading
-        allSelected={allProvidersSelected(draft.providers)}
-        onToggleAll={() =>
-          setDraft((d) => setAllProviders(d, !allProvidersSelected(d.providers), order))
-        }
-      />
-      <AgentPickList
-        providers={providers}
-        chosen={draft.providers}
-        onToggle={(id) => setDraft((d) => toggleProvider(d, id))}
-      />
+      <PickerHeading allSelected={allSelected} onToggleAll={toggleAll} />
+      <AgentPickList providers={providers} chosen={draft.providers} onToggle={toggleOne} />
 
       <DialogFooter
         canSave={canSave}

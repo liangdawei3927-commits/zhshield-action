@@ -16,7 +16,7 @@
  * 数据形态没变（`mention: string[]`，空数组 = 所有人），下游 `resolveTargets`
  * 不用改一行 —— 单选只是把这个数组的长度限制成 0 或 1。
  */
-import { useEffect, useRef, useState } from 'react';
+
 import type { ReactNode } from 'react';
 import type { ChatAgent } from './chat-core';
 import { ProviderBadge } from './ProviderLogo';

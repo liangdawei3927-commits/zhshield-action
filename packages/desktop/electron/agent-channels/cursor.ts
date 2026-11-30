@@ -51,7 +51,6 @@ import {
   type AgentChannel,
   type ChannelArgsOpts,
   type ChannelProbe,
-  type ChatPermission,
 } from './types';
 
 /** 解析中的 Cursor 会话状态 */

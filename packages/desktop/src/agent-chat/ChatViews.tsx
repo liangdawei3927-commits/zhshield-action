@@ -12,14 +12,12 @@
 import { useState } from 'react';
 import type { ChatAgent, ChatPermission } from './chat-core';
 import { canWriteFiles } from './chat-permission';
-import type { ChannelProbeInfo } from './chat-contract';
-import type { StreamingMap } from './chat-logic';
 import { ComposerGlyph } from './composer-glyphs';
 import { MentionPicker } from './MentionPicker';
 import { PermissionConfirm, PermissionPicker } from './PermissionPicker';
 import { AttachButton, AttachmentStrip } from './ComposerAttachments';
 import type { PendingAttachment } from './chat-attachments';
-import { chatModeLabel, type ChatSessionMode } from './chat-session-mode';
+import type { ChatSessionMode } from './chat-session-mode';
 import { SessionModePicker } from './SessionModePicker';
 import { Bounce } from '../components/ui/Bounce';
 

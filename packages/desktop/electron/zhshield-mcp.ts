@@ -1,7 +1,5 @@
-import { mkdir, readFile, rm, access } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { t } from '@zh/i18n';
 import {
   applyIssueQuery,
@@ -11,7 +9,6 @@ import {
   type IssueQuery,
 } from './mcp-diagnostics-shaping';
 import { runCli, scanRefactorReport } from './mcp-cli';
-import { sanitizeEnv } from '@zh/shared';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -24,7 +21,6 @@ import { listGuardReports } from '@zh/guard/guard-report-store.js';
 import type { GuardReportRecord } from '@zh/guard/guard-report-store.js';
 import { persistDiagnosticsFromEntries, readAggregatedDiagnostics } from './zh-diagnostics';
 import type { DiagnosticEntry } from './zh-diagnostics';
-import type { RefactorReport } from './zhshield-acceptance';
 import { registerAcceptanceTools } from './zhshield-mcp-acceptance';
 import {
   MCP_TIER_ENV,
@@ -34,7 +30,6 @@ import {
   type McpTier,
 } from './mcp-tier';
 
-const execFileAsync = promisify(execFile);
 const server = new McpServer({ name: 'zhshield', version: '1.1.0' });
 
 /**

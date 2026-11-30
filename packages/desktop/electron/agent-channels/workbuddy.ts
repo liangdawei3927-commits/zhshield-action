@@ -205,7 +205,7 @@ function workBuddyText(s: WorkBuddyState): string {
  * 用户照做，看到的还是同一句未登录。所以这里先查明是哪一份 binary 在跑，
  * 才能给出用户真正能执行的下一步。
  */
-async function hasStoredCredential(bin: string): Promise<boolean> {
+async function hasStoredCredential(): Promise<boolean> {
   // 只有「自己带登录态」的独立安装版才会把凭据写在这个位置；
   // App 包内那份的凭据由 sidecar 经 socket 注入，不落盘，故必然读不到。
   const configDir = process.env.CODEBUDDY_CONFIG_DIR?.trim() || join(homedir(), '.codebuddy');
@@ -230,7 +230,7 @@ async function authHintFor(bin: string): Promise<string> {
       '（若只是想让通道跑起来，装上独立版 CLI 即可用免费模型，无需登录。）'
     );
   }
-  const hasCred = await hasStoredCredential(bin);
+  const hasCred = await hasStoredCredential();
   if (hasCred) {
     // 有凭据却仍报未登录：多半是凭据失效或已过期，登录动作得在 App 侧重做
     return 'WorkBuddy 登录态已失效。请打开 WorkBuddy 应用重新登录后重试。';

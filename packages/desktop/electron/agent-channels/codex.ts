@@ -31,7 +31,6 @@ import {
   tryParseJsonObject,
   type AgentChannel,
   type ChannelArgsOpts,
-  type ChatPermission,
   type ToolCall,
 } from './types';
 import { mcpArgs, mcpEnvFor } from './mcp-injection';

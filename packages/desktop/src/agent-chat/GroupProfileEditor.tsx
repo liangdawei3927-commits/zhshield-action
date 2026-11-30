@@ -25,6 +25,19 @@ export interface GroupProfilePatch {
 }
 
 /**
+ * 群资料（当前群名 + 公告 + 保存回调）打包在一起。
+ *
+ * 这三样在 `MessageArea → AgentEditorSlot → AgentEditor → AgentEditorHead`
+ * 一路总是同时出现、逐层重复透传 —— 打包成一个对象传，既少了四份相同的属性
+ * 清单，也把「群资料是一个整体」这层语义落到了类型上。
+ */
+export interface GroupProfile {
+  name: string;
+  announcement: string;
+  save: (patch: GroupProfilePatch) => Promise<boolean>;
+}
+
+/**
  * 把「输入框里的草稿」折算成一次提交。
  *
  * 与 `group-editor-logic.ts` 的 `planGroupSave` 同源：名字用 `normalizeGroupName`

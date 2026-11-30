@@ -18,24 +18,19 @@
  */
 import type { useChat } from './chat-logic';
 import { AgentEditor } from './AgentEditor';
-import type { GroupProfilePatch } from './GroupProfileEditor';
+import type { GroupProfile } from './GroupProfileEditor';
 
 export function AgentEditorSlot({
   chat,
-  groupName,
-  announcement,
-  onUpdateGroup,
+  group,
   onRemoveAgent,
   onAddProvider,
   unusedProviders,
   onClose,
 }: {
   chat: ReturnType<typeof useChat>;
-  /** 当前群名 / 群公告：面板顶部「群资料」的回显 */
-  groupName: string;
-  announcement: string;
-  /** 保存群名 / 群公告 */
-  onUpdateGroup: (patch: GroupProfilePatch) => Promise<boolean>;
+  /** 群资料（群名 / 公告 / 保存）：面板顶部「群资料」的回显；缺省则不渲染该块 */
+  group?: GroupProfile;
   onRemoveAgent: (agentKey: string) => Promise<boolean>;
   onAddProvider: (provider: string) => Promise<void>;
   unusedProviders: readonly { provider: string; label: string }[];
@@ -56,9 +51,7 @@ export function AgentEditorSlot({
         onAddProvider={onAddProvider}
         unusedProviders={unusedProviders}
         running={chat.running}
-        groupName={groupName}
-        announcement={announcement}
-        onUpdateGroup={onUpdateGroup}
+        group={group}
         onClose={onClose}
       />
     </div>

@@ -2,12 +2,6 @@
   "version": 2,
   "generatedAt": "2026-11-13T15:34:07.262Z",
   "entries": {
-    "packages/desktop/src/agent-chat/AgentEditor.tsx": {
-      "duplicated-code": 1
-    },
-    "packages/desktop/src/agent-chat/agent-editor-slot.tsx": {
-      "duplicated-code": 1
-    },
     "packages/desktop/src/agent-chat/composer-glyphs.tsx": {
       "long-method": 1
     },

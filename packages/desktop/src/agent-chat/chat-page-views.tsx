@@ -176,8 +176,8 @@ interface MessageAreaProps {
   announcement: string;
   /** 公告卡片是否浮出（浮层，不占布局；打开管理面板时不叠在面板上） */
   announcementOpen: boolean;
-  /** 保存群名 / 群公告 */
-  onUpdateGroup: (patch: GroupProfilePatch) => Promise<boolean>;
+  /** 保存群名 / 群公告；缺省则不渲染顶部「群资料」块 */
+  onUpdateGroup?: (patch: GroupProfilePatch) => Promise<boolean>;
   onRemoveAgent: (agentKey: string) => Promise<boolean>;
   onAddProvider: (provider: string) => Promise<void>;
   unusedProviders: readonly { provider: string; label: string }[];
@@ -220,9 +220,7 @@ export function MessageArea({
       {showAgents && (
         <AgentEditorSlot
           chat={chat}
-          groupName={groupName}
-          announcement={announcement}
-          onUpdateGroup={onUpdateGroup}
+          group={onUpdateGroup ? { name: groupName, announcement, save: onUpdateGroup } : undefined}
           onRemoveAgent={onRemoveAgent}
           onAddProvider={onAddProvider}
           unusedProviders={unusedProviders}

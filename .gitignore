@@ -166,6 +166,8 @@ packages/inspect/e2e/fixtures/**/*.d.ts.map
 /zhshield-refactor.sarif
 /zhshield-pipeline.sarif
 packages/inspect/e2e/fixtures/**/zhshield.json
+# 扫描该子项目时写出的报告（含本机绝对路径），非仓库资产
+/packages/desktop/zhshield.json
 
 # OpenCode 运行时状态（会话账本/续跑/boulder），非仓库资产；plans 与报告保留跟踪
 .omo/boulder.json

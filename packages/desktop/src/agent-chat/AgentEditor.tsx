@@ -19,7 +19,7 @@ import { channelAvailability, type ChannelAvailability } from './channel-availab
 import { SecondaryButton } from '../components/ui/SecondaryButton';
 import { AgentForm } from './AgentFormCard';
 import { QuickAddProviders, RemoveConfirm } from './AgentPanelParts';
-import { GroupProfileEditor, type GroupProfilePatch } from './GroupProfileEditor';
+import { GroupProfileEditor, type GroupProfile } from './GroupProfileEditor';
 import { ModelPicker } from './ModelPicker';
 import { ProviderBadge } from './ProviderLogo';
 
@@ -79,12 +79,8 @@ interface AgentEditorProps {
   /** 一轮发言进行中：禁止增删，避免写库时会话正在引用这位成员 */
   running: boolean;
   onClose: () => void;
-  /** 当前群名；给了 `onUpdateGroup` 时才渲染顶部「群资料」块（改群名 / 群公告） */
-  groupName?: string;
-  /** 当前群公告；空串 = 没写 */
-  announcement?: string;
-  /** 保存群名 / 群公告；缺省则不渲染群资料块（测试与被裁掉入口的旧场景） */
-  onUpdateGroup?: (patch: GroupProfilePatch) => Promise<boolean>;
+  /** 群资料（群名 / 公告 / 保存）；缺省则不渲染顶部「群资料」块（测试与被裁掉入口的旧场景） */
+  group?: GroupProfile;
 }
 
 /**
@@ -175,25 +171,21 @@ function AgentRow({
  * 面板顶部（群资料编辑 + 「群成员」小标题）。
  *
  * 从 `AgentEditor` 抽出来，把主组件压回 80 行以内 ——「改群名/公告」与成员列表
- * 是两件事，只是共用面板外壳。给了 `onUpdateGroup` 才显示资料编辑；旧场景
+ * 是两件事，只是共用面板外壳。给了 `group` 才显示资料编辑；旧场景
  * （没有保存入口）退回一行「群成员 + 完成」。
  */
 function AgentEditorHead({
   agentsCount,
   running,
-  groupName,
-  announcement,
-  onUpdateGroup,
+  group,
   onClose,
 }: {
   agentsCount: number;
   running: boolean;
-  groupName?: string;
-  announcement?: string;
-  onUpdateGroup?: (patch: GroupProfilePatch) => Promise<boolean>;
+  group?: GroupProfile;
   onClose: () => void;
 }) {
-  if (!onUpdateGroup) {
+  if (!group) {
     return (
       <div className="flex items-center justify-between mb-2">
         <span className="text-[13px] font-semibold text-zh-ink">群成员（{agentsCount}）</span>
@@ -206,9 +198,9 @@ function AgentEditorHead({
       {/* 群资料（改群名 / 群公告）钉在成员区**上方**：面板已从「管理Agent」改名成
           「群管理」，管理这个群先管它叫什么、公告写什么，再看有谁。成员区一行不动。 */}
       <GroupProfileEditor
-        name={groupName ?? ''}
-        announcement={announcement ?? ''}
-        onSave={onUpdateGroup}
+        name={group.name}
+        announcement={group.announcement}
+        onSave={group.save}
         running={running}
         onClose={onClose}
       />
@@ -305,9 +297,7 @@ export function AgentEditor({
   unusedProviders,
   running,
   onClose,
-  groupName,
-  announcement,
-  onUpdateGroup,
+  group,
 }: AgentEditorProps) {
   const [editing, setEditing] = useState<string | null>(null);
   const [pendingRemove, setPendingRemove] = useState<string | null>(null);
@@ -333,9 +323,7 @@ export function AgentEditor({
       <AgentEditorHead
         agentsCount={agents.length}
         running={running}
-        groupName={groupName}
-        announcement={announcement}
-        onUpdateGroup={onUpdateGroup}
+        group={group}
         onClose={onClose}
       />
 

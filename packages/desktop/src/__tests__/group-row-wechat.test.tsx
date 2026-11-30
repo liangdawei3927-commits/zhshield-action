@@ -12,7 +12,7 @@
  * 1. 左边是成员拼图（官方 LOGO + 品牌色，与消息流同色系）
  * 2. 右边第一行群名 + 时间，第二行「谁：最后一句」
  * 3. 选中行是品牌色实底 + 白字；未选中是白底 + 正文色
- * 4. 超过 4 家只画 4 块（40px 头像里第 5 块只剩 5px，认不出是谁）
+ * 4. 5 家以上走 3×3 宫格，最多画 9 块（7 个 Agent 的群要能一屏看全）
  *
  * 时间格式化单独测（`formatGroupTime`）：SQLite 的 `CURRENT_TIMESTAMP` 是
  * 无时区标记的 UTC，直接喂 `new Date()` 会被当本地时间 ⇒ 东八区显示早 8 小时。
@@ -75,7 +75,7 @@ describe('群行：微信群聊布局', () => {
   it('左边成员拼图 + 右边群名，拼图按官方 LOGO 分成两格', () => {
     const row = rows(html).active;
     // 2 家 → 一行两格
-    expect(row).toContain('grid-template-columns:1fr 1fr');
+    expect(row).toContain('grid-template-columns:repeat(2, 1fr)');
     expect(row).toContain('background:#d97706'); // claude
     expect(row).toContain('background:#10b981'); // codex
     expect(row).toContain('data-provider="claude"');
@@ -101,25 +101,62 @@ describe('群行：微信群聊布局', () => {
     expect(idle).not.toContain('bg-brand-600');
   });
 
-  it('超过 4 家只画 4 块（第 5 家的 LOGO 不出现）', () => {
+  it('5 家以上走 3×3 宫格：7 个 Agent 全部画出，一个都不裁', () => {
+    // 2026-11-30 用户截图：「7 个 Agent 全在群里面的时候只能显示 4 个不正常」
+    const seven = [
+      'claude',
+      'codex',
+      'cursor',
+      'opencode',
+      'gemini',
+      'workbuddy',
+      'deepseek',
+    ] as const;
     const many = renderToStaticMarkup(
       <GroupSidebar
-        groups={[
-          group({
-            id: 'g5',
-            providers: ['claude', 'codex', 'gemini', 'opencode', 'cursor'],
-          }),
-        ]}
-        activeGroupId="g5"
+        groups={[group({ id: 'g7', providers: seven })]}
+        activeGroupId="g7"
         loading={false}
         onSelectGroup={() => {}}
         onCreateGroup={() => {}}
         onRemoveGroup={() => {}}
       />,
     );
+    // 3 列 × 3 行（7 家占 3 行，ceil(7/3)=3）
+    expect(many).toContain('grid-template-columns:repeat(3, 1fr)');
+    expect(many).toContain('grid-template-rows:repeat(3, 1fr)');
+    for (const id of seven) {
+      expect(many).toContain(`data-provider="${id}"`);
+    }
     expect(many).toContain('background:#000000'); // opencode 按官方品牌指南用黑色
-    expect(many).toContain('data-provider="opencode"');
-    expect(many).not.toContain('data-provider="cursor"'); // 第 5 家被裁掉
+  });
+
+  it('最多画 9 块：第 10 家的格子不进拼图（完整名单在 Agent 栏与管理面板）', () => {
+    // 第 10 位放 gemini：它在第 5 位已出现一次，被裁掉就只剩 1 次
+    const ten = [
+      'claude',
+      'codex',
+      'cursor',
+      'opencode',
+      'gemini',
+      'workbuddy',
+      'deepseek',
+      'claude',
+      'codex',
+      'gemini',
+    ];
+    const html9 = renderToStaticMarkup(
+      <GroupSidebar
+        groups={[group({ id: 'g10', providers: ten })]}
+        activeGroupId="g10"
+        loading={false}
+        onSelectGroup={() => {}}
+        onCreateGroup={() => {}}
+        onRemoveGroup={() => {}}
+      />,
+    );
+    expect(html9.split('data-provider="gemini"').length - 1).toBe(1);
+    expect(html9).toContain('grid-template-rows:repeat(3, 1fr)');
   });
 
   it('一句话没说过时给空态提示，而不是空白第二行', () => {

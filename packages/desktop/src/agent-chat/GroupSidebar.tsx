@@ -44,14 +44,96 @@ import { PANEL_HEADER } from './panel-header';
 /** 头像边长（px）。群行总高 = 40 + 上下 py-2（8×2）= 56 */
 const AVATAR = 40;
 
+/** 成员拼图最多画 9 家：3×3 宫格 */
+const MAX_TILES = 9;
+
 /**
- * 成员拼图：1 家铺满；2 家左右并排；3 家上一下二；4 家（含更多）田字格。
+ * 拼图里的一格：品牌色底 + 官方 LOGO（多色官方符号背景透明，整块铺满）。
  *
- * 超过 4 家只画前 4 家的色块 —— 40px 的头像里塞第 5 块只剩 5px 宽，
- * 认不出是谁。完整名单在左侧 Agent 栏与「管理Agent」里。
+ * 抽成独立组件是为了让 `GroupAvatar` 守住 long-method 门禁（80 行）——
+ * 多一格分支就会超，且这一格的渲染口径与单成员格、侧栏格完全一致。
+ */
+function AvatarTile({
+  provider,
+  index,
+  count,
+  iconSize,
+  fullColorSize,
+}: {
+  provider: string;
+  index: number;
+  /** 拼图总格数：3 家时首格跨两列，走「上一下二」 */
+  count: number;
+  /** 单色 LOGO 边长（px） */
+  iconSize: number;
+  /** 多色官方符号边长（px） */
+  fullColorSize: number;
+}) {
+  const { background, foreground } = providerBrandColors(provider, providerColor(provider));
+  const fullColorMark = !!PROVIDER_LOGO_SPECS[provider]?.rawSvg;
+  return (
+    <span
+      className="flex items-center justify-center"
+      style={{
+        background: fullColorMark ? 'transparent' : background,
+        gridColumn: count === 3 && index === 0 ? 'span 2' : undefined,
+      }}
+    >
+      <ProviderLogo
+        provider={provider}
+        size={fullColorMark ? fullColorSize : iconSize}
+        color={foreground}
+        fallback={providerGlyph(provider)}
+      />
+    </span>
+  );
+}
+
+/**
+ * 多成员拼图：2 家一行铺满；3 家上一下二；4 家田字格；5 家以上 3 列（7–9 家三行）。
+ *
+ * 3×3 时每格约 12.7px：单色 LOGO 缩到 9px、多色官方符号按格铺满 12px ——
+ * 认的是品牌色块，不是图形细节。
+ */
+function AvatarMosaic({ tiles }: { tiles: readonly string[] }) {
+  const columns = tiles.length > 4 ? 3 : 2;
+  const rowCount = tiles.length <= 2 ? 1 : Math.ceil(tiles.length / columns);
+  const iconSize = columns === 3 ? 9 : 14;
+  const fullColorSize = columns === 3 ? 12 : 20;
+  return (
+    <span
+      className="shrink-0 grid gap-px overflow-hidden rounded-lg"
+      style={{
+        width: AVATAR,
+        height: AVATAR,
+        gridTemplateColumns: `repeat(${columns}, 1fr)`,
+        gridTemplateRows: `repeat(${rowCount}, 1fr)`,
+        // 缝隙颜色：拿分隔线色当拼图底，不必给每块描边，换肤也一致
+        background: 'rgb(var(--zh-line))',
+      }}
+    >
+      {tiles.map((p, index) => (
+        <AvatarTile
+          key={`${p}-${index}`}
+          provider={p}
+          index={index}
+          count={tiles.length}
+          iconSize={iconSize}
+          fullColorSize={fullColorSize}
+        />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * 成员拼图：1 家铺满；2–9 家交给 `AvatarMosaic`（含 5 家以上的 3×3 宫格）。
+ *
+ * 2026-11-30 用户要求改 9 宫格：7 个 Agent 的群原先只画 4 块，剩下 3 家看不见。
+ * 超过 9 家仍只画前 9 家，完整名单在左侧 Agent 栏与「管理Agent」里。
  */
 function GroupAvatar({ providers }: { providers: readonly string[] }) {
-  const tiles = providers.slice(0, 4);
+  const tiles = providers.slice(0, MAX_TILES);
 
   if (tiles.length === 0) {
     return (
@@ -89,44 +171,7 @@ function GroupAvatar({ providers }: { providers: readonly string[] }) {
     );
   }
 
-  // 3 家走「上一下二」，需要两行；2 家一行铺满；4 家正好田字格
-  const rowCount = tiles.length === 2 ? 1 : 2;
-  return (
-    <span
-      className="shrink-0 grid gap-px overflow-hidden rounded-lg"
-      style={{
-        width: AVATAR,
-        height: AVATAR,
-        gridTemplateColumns: '1fr 1fr',
-        gridTemplateRows: `repeat(${rowCount}, 1fr)`,
-        // 缝隙颜色：拿分隔线色当拼图底，不必给每块描边，换肤也一致
-        background: 'rgb(var(--zh-line))',
-      }}
-    >
-      {tiles.map((p, index) => {
-        const { background, foreground } = providerBrandColors(p, providerColor(p));
-        // 多色符号按拼图块短边铺满（20px），与单成员格、侧栏格同一口径
-        const fullColorMark = !!PROVIDER_LOGO_SPECS[p]?.rawSvg;
-        return (
-          <span
-            key={`${p}-${index}`}
-            className="flex items-center justify-center"
-            style={{
-              background: fullColorMark ? 'transparent' : background,
-              gridColumn: tiles.length === 3 && index === 0 ? 'span 2' : undefined,
-            }}
-          >
-            <ProviderLogo
-              provider={p}
-              size={fullColorMark ? 20 : 14}
-              color={foreground}
-              fallback={providerGlyph(p)}
-            />
-          </span>
-        );
-      })}
-    </span>
-  );
+  return <AvatarMosaic tiles={tiles} />;
 }
 
 /**

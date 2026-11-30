@@ -16,6 +16,7 @@ import type { RoundOpts, RoundSummary } from '../../electron/ipc/chat-round';
 import type { ChatMessage } from '../agent-chat/chat-core';
 import type { ChatEventPayload } from '../agent-chat/chat-contract';
 import { CHAT_MAX_ROUNDS } from '../agent-chat/chat-session-mode';
+import type { ChatBudgetLimits } from '../agent-chat/chat-budget';
 
 const hoisted = vi.hoisted(() => ({
   /** 每次 runRound 收到的入参：顺序与次数就是「跑了几轮、第几轮」的证据 */
@@ -23,7 +24,7 @@ const hoisted = vi.hoisted(() => ({
   /** 每轮的产出，由各用例自己定义 */
   produce: (_opts: unknown): unknown => null,
   /** 判定者每轮的结论队列；队列空了返回 null（= 没有中立模型可用） */
-  verdicts: [] as ({ hasNewEvidence: boolean; reason: string } | null)[],
+  verdicts: [] as ({ hasNewEvidence: boolean; reason: string; costUsd?: number } | null)[],
   /** 每次 setChatSessionRound 写入的轮次；收束轮不该出现在这里 */
   roundWrites: [] as number[],
   /** 假库里的 round_seq */
@@ -79,7 +80,11 @@ function summaryOf(messages: ChatMessage[], changedFiles = 0): RoundSummary {
 
 function makeOpts(
   mode: RoundOpts['mode'],
-  over: { conclude?: () => boolean } = {},
+  over: {
+    conclude?: () => boolean;
+    limits?: ChatBudgetLimits;
+    clock?: () => number;
+  } = {},
 ): { arg: AutoDiscussionOpts; events: ChatEventPayload[]; controller: AbortController } {
   const events: ChatEventPayload[] = [];
   const controller = new AbortController();
@@ -104,6 +109,8 @@ function makeOpts(
     mode,
     startingRound: 1,
     shouldConclude: over.conclude ?? (() => false),
+    limits: over.limits,
+    clock: over.clock,
     emit: (_w: unknown, e: ChatEventPayload) => events.push(e),
   };
   return { arg, events, controller };
@@ -236,5 +243,54 @@ describe('自动续跑循环：执行档', () => {
     const calls = hoisted.calls as unknown as RoundOpts[];
     expect(calls.length).toBeGreaterThan(CHAT_MAX_ROUNDS);
     expect(calls.every((c) => c.closing !== true)).toBe(true);
+  });
+});
+
+describe('自动续跑循环：预算与墙钟硬限', () => {
+  const limits: ChatBudgetLimits = { maxCostUsd: 5, maxWallClockMs: 30 * 60_000 };
+
+  it('费用达到上限即停，不再开第二轮', async () => {
+    hoisted.produce = () => ({ ...emptySummary, costUsd: 10, messages: [msg('结论一')] });
+    const { arg, events } = makeOpts('debate', { limits });
+    await runAutoDiscussion(arg);
+    expect(hoisted.calls).toHaveLength(1);
+    expect(hoisted.roundWrites).toEqual([1]);
+    const notes = events.filter((e) => e.type === 'round-phase' && e.note);
+    expect(notes.some((e) => e.type === 'round-phase' && e.note?.includes('硬限'))).toBe(true);
+  });
+
+  it('判定者的花费也计入预算：判定昂贵时第二轮不再开', async () => {
+    hoisted.verdicts = [{ hasNewEvidence: true, reason: '有', costUsd: 6 }];
+    const { arg } = makeOpts('debate', { limits });
+    await runAutoDiscussion(arg);
+    expect(hoisted.calls).toHaveLength(1);
+  });
+
+  it('墙钟达到上限即停，并说明原因', async () => {
+    let t = 0;
+    hoisted.produce = () => {
+      t = 31 * 60_000;
+      return summaryOf([msg('结论一')]);
+    };
+    const { arg, events } = makeOpts('debate', { clock: () => t, limits });
+    await runAutoDiscussion(arg);
+    expect(hoisted.calls).toHaveLength(1);
+    const notes = events.filter((e) => e.type === 'round-phase' && e.note);
+    expect(notes.some((e) => e.type === 'round-phase' && e.note?.includes('分钟'))).toBe(true);
+  });
+
+  it('预算用尽时用户点收束也不补收束轮：硬限优先于收束', async () => {
+    hoisted.produce = () => ({ ...emptySummary, costUsd: 10, messages: [msg('结论一')] });
+    const { arg } = makeOpts('debate', { conclude: () => true, limits });
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls).toHaveLength(1);
+    expect(calls[0].closing).toBeUndefined();
+  });
+
+  it('默认上限下不会误停（5 美元 / 30 分钟）', async () => {
+    const { arg } = makeOpts('debate');
+    await runAutoDiscussion(arg);
+    expect(hoisted.calls).toHaveLength(CHAT_MAX_ROUNDS);
   });
 });

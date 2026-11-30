@@ -60,8 +60,13 @@ async function pickJudgeProvider(
  * 跑一次判定。返回 null 表示「无法判定」（没有中立模型 / 调用失败 / 格式不可解析）。
  *
  * 失败不抛：判定是**附加能力**，接不上时应继续跑到硬顶，而不是让整轮群聊报错。
+ *
+ * 返回值带回 `costUsd`：它确实花了钱，预算硬限必须把这一笔算进去，
+ * 否则「判定每轮都跑」的会话会低估成本、绕过上限。
  */
-export async function runVerdict(opts: JudgeOpts): Promise<ConvergenceVerdict | null> {
+export async function runVerdict(
+  opts: JudgeOpts,
+): Promise<(ConvergenceVerdict & { costUsd: number }) | null> {
   const statements = statementsOf(opts.messages);
   if (statements.length === 0) return null;
 
@@ -84,5 +89,9 @@ export async function runVerdict(opts: JudgeOpts): Promise<ConvergenceVerdict | 
   if (!result.ok || result.text.trim() === '') return null;
 
   const verdict = parseJudgeVerdict(result.text);
-  return { ...verdict, reason: `${providerLabel(provider)} 判定：${verdict.reason}` };
+  return {
+    ...verdict,
+    reason: `${providerLabel(provider)} 判定：${verdict.reason}`,
+    costUsd: result.costUsd,
+  };
 }

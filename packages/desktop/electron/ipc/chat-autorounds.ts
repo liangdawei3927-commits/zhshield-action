@@ -32,6 +32,13 @@
 import { setChatSessionRound } from '@zh/db';
 import { nextAutoRound } from '../../src/agent-chat/chat-autorun';
 import {
+  DEFAULT_CHAT_BUDGET,
+  budgetBreaches,
+  budgetNote,
+  type BudgetBreach,
+  type ChatBudgetLimits,
+} from '../../src/agent-chat/chat-budget';
+import {
   needsConvergenceJudge,
   shouldStopByConvergence,
 } from '../../src/agent-chat/chat-converge';
@@ -51,6 +58,15 @@ export type AutoDiscussionOpts = Omit<RoundOpts, 'round' | 'autoTurn' | 'closing
   startingRound: number;
   /** 用户是否已请求收束；每轮收尾后查一次 */
   shouldConclude: () => boolean;
+  /**
+   * 本场讨论的预算与墙钟硬限；缺省用 `DEFAULT_CHAT_BUDGET`。
+   *
+   * 放在调用方（而不是写死在循环里）是为了让测试用小上限验证
+   * 「到了上限真的停」，而不必真的花掉 5 美元。
+   */
+  limits?: ChatBudgetLimits;
+  /** 可注入时钟（测试墙钟用）；缺省 `Date.now` */
+  clock?: () => number;
 };
 
 /** 广播轮次指示（第 N/10 轮 + 阶段 + 本轮说明）；没有模式（旧调用方）时不发 */
@@ -112,10 +128,12 @@ async function checkConvergence(
   opts: AutoDiscussionOpts,
   round: number,
   summary: RoundSummary,
-): Promise<{ noNew: boolean; note?: string }> {
-  if (!needsConvergenceJudge(opts.mode) || round >= CHAT_MAX_ROUNDS) return { noNew: false };
+): Promise<{ noNew: boolean; note?: string; costUsd: number }> {
+  if (!needsConvergenceJudge(opts.mode) || round >= CHAT_MAX_ROUNDS) {
+    return { noNew: false, costUsd: 0 };
+  }
   // needsConvergenceJudge 只接受 string，这里再显式收窄一次，避免 as 断言
-  if (opts.mode !== 'debate' && opts.mode !== 'rebut') return { noNew: false };
+  if (opts.mode !== 'debate' && opts.mode !== 'rebut') return { noNew: false, costUsd: 0 };
   const verdict = await runVerdict({
     db: opts.db,
     sessionId: opts.sessionId,
@@ -126,10 +144,16 @@ async function checkConvergence(
     signal: opts.signal,
   });
   if (verdict === null) {
-    return { noNew: false, note: '本轮未做收敛判定：没有可用的中立模型，将与硬顶一起兜底' };
+    return {
+      noNew: false,
+      costUsd: 0,
+      note: '本轮未做收敛判定：没有可用的中立模型，将与硬顶一起兜底',
+    };
   }
   return {
     noNew: !verdict.hasNewEvidence,
+    // 判定确实花了钱；预算硬限必须把它算进去，否则每轮都判定的会话会低估成本
+    costUsd: verdict.costUsd ?? 0,
     note: verdict.hasNewEvidence ? `本轮有新增：${verdict.reason}` : `本轮无新增：${verdict.reason}`,
   };
 }
@@ -152,6 +176,8 @@ interface LoopState {
   noProgress: number;
   /** 连续「无新增论据」的轮数 */
   noNewStreak: number;
+  /** 本场讨论已花掉的费用（发言 + 收敛判定）；预算硬限据此判断 */
+  spentUsd: number;
 }
 
 /** 把本轮的收敛结论并进连击数，顺带把「为什么这样判」播给用户 */
@@ -215,12 +241,16 @@ async function advanceOneRound(
     task,
     noProgress,
     noNewStreak: absorbConvergence(opts, round, check, state.noNewStreak),
+    spentUsd: state.spentUsd + summary.costUsd + check.costUsd,
   };
 }
 
 export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void> {
-  const { startingRound, shouldConclude, ...roundOpts } = opts;
+  const { startingRound, shouldConclude, limits: limitsIn, clock, ...roundOpts } = opts;
   const { db, sessionId, signal } = opts;
+  const limits = limitsIn ?? DEFAULT_CHAT_BUDGET;
+  const now = clock ?? Date.now;
+  const startedAt = now();
 
   announceRound(opts, startingRound);
   const opening = await runRound({ ...roundOpts, round: startingRound, autoTurn: false });
@@ -236,11 +266,23 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
     // 执行档的「无进展刹车」：连续两步一个文件都没改，说明它在打转
     noProgress: opts.mode === 'execute' && opening.changedFiles === 0 ? 1 : 0,
     noNewStreak: absorbConvergence(opts, startingRound, firstCheck, 0),
+    spentUsd: opening.costUsd + firstCheck.costUsd,
   };
 
+  /** 当前已触发的硬限；空数组表示还能再开一轮 */
+  const breachesOf = (s: LoopState): BudgetBreach[] =>
+    budgetBreaches({ spentUsd: s.spentUsd, elapsedMs: now() - startedAt }, limits);
+
   for (;;) {
-    // 收束优先于「该不该续」：交流档一轮即止，但用户点了收束仍要出三项结论
+    const hit = breachesOf(state);
+    // 收束优先于「该不该续」：交流档一轮即止，但用户点了收束仍要出三项结论。
+    // 但硬限优先于收束：预算/墙钟已用尽时连收束轮也不补，否则「硬上限」
+    // 会被用户点一次停止就突破，等于上限不存在。
     if (shouldConclude()) {
+      if (hit.length > 0) {
+        announceRound(opts, state.round, false, budgetNote(hit, limits));
+        return;
+      }
       await runClosingRound(opts, state.round, roundOpts);
       return;
     }
@@ -248,6 +290,10 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
     if (terminal === 'done') return;
     if (terminal === 'no-progress') {
       announceRound(opts, state.round, false, NO_PROGRESS_NOTE);
+      return;
+    }
+    if (hit.length > 0) {
+      announceRound(opts, state.round, false, budgetNote(hit, limits));
       return;
     }
     if (terminal === 'converged') {

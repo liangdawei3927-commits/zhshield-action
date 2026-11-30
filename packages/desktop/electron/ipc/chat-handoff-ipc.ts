@@ -21,8 +21,8 @@ import {
   setChatSessionRound,
 } from '@zh/db';
 import { ensureAgents, toChatMessage } from './chat-agents';
-import { runRound } from './chat-round';
-import { detectHandoffFromSummary } from './chat-autorounds';
+import { runRound, type RoundSummary } from './chat-round';
+import { detectHandoffFromSummary, lastStatementOf } from './chat-autorounds';
 import {
   extendChain,
   parseHandoff,
@@ -31,7 +31,13 @@ import {
   type HandoffLink,
 } from '../../src/agent-chat/chat-handoff';
 import { normalizeChatPermission, type ChatAgent, type ChatMessage } from '../../src/agent-chat/chat-core';
-import { normalizeSessionMode, roundBudgetRejection } from '../../src/agent-chat/chat-session-mode';
+import {
+  CHAT_MAX_ROUNDS,
+  normalizeSessionMode,
+  roundBudgetRejection,
+  roundPhase,
+} from '../../src/agent-chat/chat-session-mode';
+import { parseVerdict, pipelineStopAfter } from '../../src/agent-chat/chat-pipeline';
 import type { ConfirmHandoffPayload } from '../../src/agent-chat/chat-contract';
 import type { ChatEvent } from './chat-events-type';
 import type { PreparedMcp } from '../mcp-prepare';
@@ -115,6 +121,47 @@ function resolveHandoff(
  *
  * 目标权限按角色推导（审查者 / 顾问一律只读），与普通轮次同一口径。
  */
+/** 确认轮跑完之后要交代给界面的东西（落库 + 又一次交接 + 验收结论） */
+interface ConfirmRoundContext {
+  db: Db;
+  win: BrowserWindow;
+  sessionId: string;
+  mode: ReturnType<typeof normalizeSessionMode>;
+  round: number;
+  agents: readonly ChatAgent[];
+  emit: (win: BrowserWindow, e: ChatEvent) => void;
+}
+
+/**
+ * 把确认轮的收尾摊平：交接优先（它会把下一次唤醒交给用户确认），
+ * 其次是流水线的验收结论。抽成独立函数只为把主流程的嵌套降下来。
+ */
+function reportConfirmRound(ctx: ConfirmRoundContext, summary: RoundSummary): void {
+  setChatSessionRound(ctx.db, ctx.sessionId, ctx.round);
+  // 这一轮若又提出交接，同样停下来等下一次确认。
+  // 用全员名单校验：审查者退回执行者时，执行者不在本轮 speakers 里
+  const next = detectHandoffFromSummary(
+    summary,
+    ctx.agents,
+    handoffChainOf(ctx.sessionId),
+  );
+  if (next?.ok) {
+    ctx.emit(ctx.win, { type: 'handoff-proposed', proposal: next.proposal });
+    return;
+  }
+  if (ctx.mode !== 'pipeline') return;
+  // 验收步：没有交接就把结论播出来，用户要看到「为什么停 / 为什么还要再跑」
+  const stop = pipelineStopAfter(parseVerdict(lastStatementOf(summary.messages)), ctx.round);
+  ctx.emit(ctx.win, {
+    type: 'round-phase',
+    round: ctx.round,
+    cap: CHAT_MAX_ROUNDS,
+    phase: roundPhase(ctx.mode, ctx.round),
+    mode: ctx.mode,
+    note: stop.stop ? stop.reason : '这一步没有给出验收结论，可点确认继续下一步',
+  });
+}
+
 async function handleConfirmHandoff(
   db: Db,
   win: BrowserWindow,
@@ -151,6 +198,7 @@ async function handleConfirmHandoff(
       sessionId: payload.sessionId,
       projectPath: payload.projectPath ?? null,
       speakers: [target],
+      groupAgents: agents,
       history: messages,
       userInput: '',
       signal: controller.signal,
@@ -163,14 +211,10 @@ async function handleConfirmHandoff(
       emit: deps.emit,
     });
     if (!controller.signal.aborted) {
-      setChatSessionRound(db, payload.sessionId, startingRound);
-      // 这一轮若又提出交接，同样停下来等下一次确认
-      const next = detectHandoffFromSummary(
+      reportConfirmRound(
+        { db, win, sessionId: payload.sessionId, mode, round: startingRound, agents, emit: deps.emit },
         summary,
-        [target],
-        handoffChainOf(payload.sessionId),
       );
-      if (next?.ok) deps.emit(win, { type: 'handoff-proposed', proposal: next.proposal });
     }
     return { ok: true };
   } finally {

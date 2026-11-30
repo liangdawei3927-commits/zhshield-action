@@ -49,6 +49,12 @@ import {
   shouldStopByConvergence,
 } from '../../src/agent-chat/chat-converge';
 import { CHAT_MAX_ROUNDS, roundPhase } from '../../src/agent-chat/chat-session-mode';
+import {
+  parseVerdict,
+  pipelineProgressNote,
+  pipelineStopAfter,
+  type VerdictSignal,
+} from '../../src/agent-chat/chat-pipeline';
 import { parseTaskSignal, type TaskSignal } from '../../src/agent-chat/chat-task';
 import type { ChatAgent, ChatMessage } from '../../src/agent-chat/chat-core';
 import { runVerdict } from './chat-judge';
@@ -106,8 +112,8 @@ async function runClosingRound(
   await runRound({ ...roundOpts, userInput: '', round, autoTurn: true, closing: true });
 }
 
-/** 本轮最后一段有效发言（执行者自报标记就在它末尾） */
-function lastStatement(messages: readonly ChatMessage[]): string {
+/** 本轮最后一段有效发言（执行者自报 / 审查者验收标记都在它末尾） */
+export function lastStatementOf(messages: readonly ChatMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const m = messages[i];
     if (!m.failed && m.content.trim() !== '') return m.content;
@@ -167,7 +173,12 @@ function proposeHandoff(
   round: number,
   summary: RoundSummary,
 ): HandoffProposal | null {
-  const d = detectHandoffFromSummary(summary, opts.speakers, opts.handoffChain ?? []);
+  // 用全员名单校验：流水线的目标（审查者）不在本轮 speakers 里
+  const d = detectHandoffFromSummary(
+    summary,
+    opts.groupAgents ?? opts.speakers,
+    opts.handoffChain ?? [],
+  );
   if (d === null) return null;
   if (!d.ok) {
     announceRound(opts, round, false, `交接被拒绝：${d.reason}，按普通轮次继续`);
@@ -183,7 +194,14 @@ function proposeHandoff(
  * 当成已完成收工（见 chat-task.ts 的取舍说明）。
  */
 function taskOf(summary: RoundSummary): TaskSignal {
-  return parseTaskSignal(lastStatement(summary.messages));
+  return parseTaskSignal(lastStatementOf(summary.messages));
+}
+
+/** 流水线的验收结论；其他档不做这件事（它们的结束条件与验收无关） */
+function verdictOf(opts: AutoDiscussionOpts, summary: RoundSummary): VerdictSignal {
+  return opts.mode === 'pipeline'
+    ? parseVerdict(lastStatementOf(summary.messages))
+    : { kind: 'unknown' };
 }
 
 /**
@@ -249,6 +267,8 @@ interface LoopState {
   spentUsd: number;
   /** 本轮提出的合法交接；非 null 时停止自动续跑，等用户确认 */
   handoff: HandoffProposal | null;
+  /** 流水线：本轮审查者给出的验收结论 */
+  verdict: VerdictSignal;
 }
 
 /** 把本轮的收敛结论并进连击数，顺带把「为什么这样判」播给用户 */
@@ -286,7 +306,13 @@ async function advanceOneRound(
   state: LoopState,
 ): Promise<LoopState | undefined> {
   const round = state.round + 1;
-  announceRound(opts, round);
+  // 流水线的「为什么还要再跑」挂在开轮指示上：同一轮不再另发一条 round-phase
+  announceRound(
+    opts,
+    round,
+    false,
+    opts.mode === 'pipeline' ? pipelineProgressNote(state.verdict) : undefined,
+  );
   const summary = await runRound({
     ...roundOpts,
     userInput: '',
@@ -318,11 +344,97 @@ async function advanceOneRound(
     noNewStreak: absorbConvergence(opts, round, check, state.noNewStreak),
     spentUsd: state.spentUsd + summary.costUsd + check.costUsd,
     handoff,
+    verdict: verdictOf(opts, summary),
   };
 }
 
+/** 首轮跑完后的起步状态 */
+interface OpeningState {
+  opts: AutoDiscussionOpts;
+  round: number;
+  opening: RoundSummary;
+  firstCheck: { noNew: boolean; costUsd: number };
+  handoff: HandoffProposal | null;
+}
+
+/** 首轮跑完后的滚动状态：循环只关心「现在处在哪一步、还剩多少」 */
+function initialState({ opts, round, opening, firstCheck, handoff }: OpeningState): LoopState {
+  return {
+    round,
+    summary: opening,
+    task: taskOf(opening),
+    // 执行档的「无进展刹车」：连续两步一个文件都没改，说明它在打转
+    noProgress: opts.mode === 'execute' && opening.changedFiles === 0 ? 1 : 0,
+    noNewStreak: absorbConvergence(opts, round, firstCheck, 0),
+    spentUsd: opening.costUsd + firstCheck.costUsd,
+    handoff,
+    verdict: verdictOf(opts, opening),
+  };
+}
+
+/**
+ * 用户点了收束：先过硬限，再补一轮只出三项的结论。返回 true 表示已处理。
+ *
+ * 硬限优先于收束：预算 / 墙钟已用尽时连收束轮也不补，否则「硬上限」
+ * 会被用户点一次停止就突破，等于上限不存在。
+ */
+async function handleConclude({
+  opts,
+  state,
+  hit,
+  limits,
+  roundOpts,
+}: {
+  opts: AutoDiscussionOpts;
+  state: LoopState;
+  hit: readonly BudgetBreach[];
+  limits: ChatBudgetLimits;
+  roundOpts: RoundOpts;
+}): Promise<boolean> {
+  if (!opts.shouldConclude()) return false;
+  if (hit.length > 0) {
+    announceRound(opts, state.round, false, budgetNote(hit, limits));
+    return true;
+  }
+  await runClosingRound(opts, state.round, roundOpts);
+  return true;
+}
+
+/**
+ * 流水线的终止判定：验收通过 / 步数用尽就停。返回 true 表示已停。
+ *
+ * 「为什么还要再跑」不在这里播：它挂在下一轮开跑的那条轮次指示上
+ * （见 `advanceOneRound`），免得同一轮发出两条 round-phase。
+ */
+function stopByPipeline(opts: AutoDiscussionOpts, state: LoopState): boolean {
+  if (opts.mode !== 'pipeline') return false;
+  const stop = pipelineStopAfter(state.verdict, state.round);
+  if (!stop.stop) return false;
+  announceRound(opts, state.round, false, stop.reason);
+  return true;
+}
+
+/** 讨论档的三条终止（完成 / 打转 / 收敛）。返回 true 表示已停 */
+async function handleTerminal(
+  opts: AutoDiscussionOpts,
+  state: LoopState,
+  roundOpts: RoundOpts,
+): Promise<boolean> {
+  const terminal = terminalAction(opts, state);
+  if (terminal === 'done') return true;
+  if (terminal === 'no-progress') {
+    announceRound(opts, state.round, false, NO_PROGRESS_NOTE);
+    return true;
+  }
+  if (terminal === 'converged') {
+    await runClosingRound(opts, state.round, roundOpts);
+    return true;
+  }
+  return false;
+}
+
 export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void> {
-  const { startingRound, shouldConclude, limits: limitsIn, clock, ...roundOpts } = opts;
+  const { startingRound, limits: limitsIn, clock, ...roundOpts } = opts;
   const { db, sessionId, signal } = opts;
   const limits = limitsIn ?? DEFAULT_CHAT_BUDGET;
   const now = clock ?? Date.now;
@@ -338,16 +450,13 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
   const firstCheck = handoff
     ? { noNew: false, costUsd: 0 }
     : await checkConvergence(opts, startingRound, opening);
-  let state: LoopState = {
+  let state = initialState({
+    opts,
     round: startingRound,
-    summary: opening,
-    task: taskOf(opening),
-    // 执行档的「无进展刹车」：连续两步一个文件都没改，说明它在打转
-    noProgress: opts.mode === 'execute' && opening.changedFiles === 0 ? 1 : 0,
-    noNewStreak: absorbConvergence(opts, startingRound, firstCheck, 0),
-    spentUsd: opening.costUsd + firstCheck.costUsd,
+    opening,
+    firstCheck,
     handoff,
-  };
+  });
 
   /** 当前已触发的硬限；空数组表示还能再开一轮 */
   const breachesOf = (s: LoopState): BudgetBreach[] =>
@@ -356,16 +465,9 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
   for (;;) {
     const hit = breachesOf(state);
     // 收束优先于「该不该续」：交流档一轮即止，但用户点了收束仍要出三项结论。
-    // 但硬限优先于收束：预算/墙钟已用尽时连收束轮也不补，否则「硬上限」
+    // 而硬限优先于收束：预算/墙钟已用尽时连收束轮也不补，否则「硬上限」
     // 会被用户点一次停止就突破，等于上限不存在。
-    if (shouldConclude()) {
-      if (hit.length > 0) {
-        announceRound(opts, state.round, false, budgetNote(hit, limits));
-        return;
-      }
-      await runClosingRound(opts, state.round, roundOpts);
-      return;
-    }
+    if (await handleConclude({ opts, state, hit, limits, roundOpts })) return;
     // 硬限优先于一切「还要不要再跑」的判断：预算/墙钟用尽时，连交接也不能开新轮
     if (hit.length > 0) {
       announceRound(opts, state.round, false, budgetNote(hit, limits));
@@ -378,16 +480,9 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
       opts.emit(opts.win, { type: 'handoff-proposed', proposal: state.handoff });
       return;
     }
-    const terminal = terminalAction(opts, state);
-    if (terminal === 'done') return;
-    if (terminal === 'no-progress') {
-      announceRound(opts, state.round, false, NO_PROGRESS_NOTE);
-      return;
-    }
-    if (terminal === 'converged') {
-      await runClosingRound(opts, state.round, roundOpts);
-      return;
-    }
+    // 流水线结束于「验收通过」而不是「收敛」：只认结构化标记
+    if (stopByPipeline(opts, state)) return;
+    if (await handleTerminal(opts, state, roundOpts)) return;
     const action = nextAutoRound({
       mode: opts.mode,
       rounds: state.round,

@@ -72,8 +72,8 @@ export type ChatEvent =
       cap: number;
       /** 正常 / 超出本档建议轮次 / 收束轮 */
       phase: 'normal' | 'overdue' | 'closing';
-      /** 当前模式（交流 / 辩论 / 反驳 / 执行） */
-      mode: 'exchange' | 'debate' | 'rebut' | 'execute';
+      /** 当前模式（交流 / 辩论 / 反驳 / 执行 / 流水线） */
+      mode: 'exchange' | 'debate' | 'rebut' | 'execute' | 'pipeline';
       /**
        * 本轮的附加说明（收敛判定结论 / 没有中立模型可判定）。
        *

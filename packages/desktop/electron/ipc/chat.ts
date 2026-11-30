@@ -420,6 +420,9 @@ async function handleSend(
     sessionId: payload.sessionId,
     projectPath: payload.projectPath ?? null,
     speakers,
+    // 全员名单：流水线的交接目标（审查者）不在本轮 speakers 里，
+    // 没有它 HANDOFF 会被判成「目标不在群里」
+    groupAgents: agents,
     // 历史里已包含用户刚说的这句，而 buildChatPrompt 会单独带上 userInput，
     // 故这里排除它，避免同一句话出现两次让模型以为是重复提问
     history: history.filter((m) => m.id !== userMessage.id),

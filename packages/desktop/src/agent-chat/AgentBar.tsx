@@ -86,9 +86,9 @@ const ROUND_BADGE =
   'inline-flex h-6 shrink-0 items-center rounded-full border border-zh-line bg-zh-panel px-2 text-[11px] text-zh-ink-2';
 
 function RoundBadge({ info }: { info: RoundInfo }) {
-  // 执行档说「步」：它没有 10 轮封顶，写「第 3/10 轮」会让用户以为快结束了
-  const executing = info.mode === 'execute';
-  const phaseText = executing
+  // 执行档与流水线都说「步」：它们没有 10 轮封顶，写「第 3/10 轮」会让用户以为快结束了
+  const stepping = info.mode === 'execute' || info.mode === 'pipeline';
+  const phaseText = stepping
     ? info.phase === 'overdue'
       ? ' · 已超建议步数'
       : ''
@@ -102,13 +102,15 @@ function RoundBadge({ info }: { info: RoundInfo }) {
       className={ROUND_BADGE}
       title={
         info.note ??
-        (executing
+        (info.mode === 'execute'
           ? '执行档：一直干到它自报完成或你点停止；连续两步没有改动会先停下'
-          : '自动续跑中：到第 10 轮、连续两轮无新增，或你点停止才结束')
+          : info.mode === 'pipeline'
+            ? '流水线：执行者干完交接给审查者验收；结束于验收通过、步数用尽，或你点停止'
+            : '自动续跑中：到第 10 轮、连续两轮无新增，或你点停止才结束')
       }
       data-testid="round-badge"
     >
-      {executing ? `第 ${info.round} 步` : `第 ${info.round}/${info.cap} 轮`}
+      {stepping ? `第 ${info.round} 步` : `第 ${info.round}/${info.cap} 轮`}
       {' · '}
       {chatModeLabel(info.mode)}
       {phaseText}

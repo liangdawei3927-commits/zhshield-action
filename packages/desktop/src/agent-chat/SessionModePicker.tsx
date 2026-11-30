@@ -36,7 +36,7 @@ function modeHintText(mode: ChatSessionMode, writing: boolean): string {
   return writing ? `${chatModeHint(mode)}（允许修改文件时本轮强制串行执行）` : chatModeHint(mode);
 }
 
-/** 四档单选面板。单独导出供 SSR 测「菜单里到底有哪几档」。 */
+/** 五档单选面板。单独导出供 SSR 测「菜单里到底有哪几档」。 */
 export function SessionModeMenu({
   mode,
   writing,
@@ -62,7 +62,7 @@ export function SessionModeMenu({
 }
 
 /**
- * 触发器 + 下拉。默认交流，点开四档单选。
+ * 触发器 + 下拉。默认交流，点开五档单选。
  *
  * 选中一项即收起；升档到执行时把「抬权限」交给上层（`onMode` 里做），
  * 本组件只负责把选择抛出去。

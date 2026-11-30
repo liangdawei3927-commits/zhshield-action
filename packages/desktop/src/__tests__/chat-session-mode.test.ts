@@ -34,8 +34,16 @@ describe('会话模式：归一化与文案', () => {
     expect(normalizeSessionMode(3)).toBe('exchange');
   });
 
-  it('四档显示名与悬停说明一一对应', () => {
-    expect(CHAT_SESSION_MODES.map(chatModeLabel)).toEqual(['交流', '辩论', '反驳', '执行']);
+  it('五档显示名与悬停说明一一对应', () => {
+    expect(CHAT_SESSION_MODES.map(chatModeLabel)).toEqual([
+      '交流',
+      '辩论',
+      '反驳',
+      '执行',
+      '流水线',
+    ]);
+    expect(chatModeHint('pipeline')).toContain('验收');
+    expect(chatModeHint('pipeline')).toContain('只有一个人在写');
     expect(chatModeHint('debate')).toContain('反例/数据');
     expect(chatModeHint('rebut')).toContain('证伪路径');
     expect(chatModeHint('exchange')).toContain('结论和下一步');
@@ -44,10 +52,12 @@ describe('会话模式：归一化与文案', () => {
     expect(chatModeHint('execute')).toContain('其他人默认不发言');
   });
 
-  it('调度由模式推导：只有辩论串行', () => {
+  it('调度由模式推导：辩论与流水线串行', () => {
     expect(chatModeSerial('exchange')).toBe(false);
     expect(chatModeSerial('debate')).toBe(true);
     expect(chatModeSerial('rebut')).toBe(false);
+    // 流水线串行不是为了看前者，而是写互斥：并发时审查者可能读到改了一半的工作区
+    expect(chatModeSerial('pipeline')).toBe(true);
   });
 });
 
@@ -81,6 +91,8 @@ describe('会话模式：递进与轮次', () => {
     expect(modeOnSessionSwitch('exchange')).toBe('exchange');
     expect(modeOnSessionSwitch('debate')).toBe('debate');
     expect(modeOnSessionSwitch('rebut')).toBe('rebut');
+    // 流水线同执行档：它也会把权限抬到手动，换话题时不能留下「流水线 + 规划」
+    expect(modeOnSessionSwitch('pipeline')).toBe('exchange');
   });
 
   it('轮次只数用户发言：模型之间的往复不算新的一轮', () => {
@@ -147,5 +159,34 @@ describe('执行档：没有收束轮，另有步数预算', () => {
 
   it('讨论档仍按轮次封顶', () => {
     expect(roundBudgetRejection(CHAT_MAX_ROUNDS, 'debate')).toContain('10 轮上限');
+  });
+});
+
+describe('流水线：结束于验收通过或步数用尽', () => {
+  it('不设收束轮：验收结论由审查者给，不该被系统总结顶掉', () => {
+    expect(roundPhase('pipeline', CHAT_MAX_ROUNDS)).toBe('overdue');
+  });
+
+  it('预算按步数算，与执行档同一套保险', () => {
+    expect(roundBudgetRejection(CHAT_MAX_ROUNDS, 'pipeline')).toBeNull();
+    expect(roundBudgetRejection(CHAT_EXECUTE_MAX_STEPS, 'pipeline')).toContain('40 步');
+  });
+
+  it('执行步要求交接验收；验收步只读并给 VERDICT 标记', () => {
+    const exec = chatModePromptBlock('pipeline', 1, 'executor');
+    expect(exec).toContain('执行步');
+    expect(exec).toContain('HANDOFF');
+    const review = chatModePromptBlock('pipeline', 1, 'reviewer');
+    expect(review).toContain('验收步');
+    expect(review).toContain('VERDICT: PASS');
+    expect(review).toContain('不要改任何文件');
+  });
+
+  it('收束三项是「做了什么 / 验了什么 / 未通过项」，不复用讨论模板', () => {
+    const closing = chatModeClosingBlock('pipeline', 3, 'reviewer');
+    expect(closing).toContain('做了什么');
+    expect(closing).toContain('验了什么');
+    expect(closing).toContain('未通过项与下一步');
+    expect(closing).not.toContain('已收敛的结论');
   });
 });

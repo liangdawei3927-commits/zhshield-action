@@ -60,9 +60,9 @@ export function MessageScrollBody({
       <div className={`py-4 pl-5 flex-1 flex flex-col ${withNav ? 'pr-7' : 'pr-5'}`}>
         {empty && <MessageEmptyHint centered={centered} t={t} />}
 
-        {/* 只给讨论档：执行档的信息已经在栏头那块工作台里了，
+        {/* 只给讨论档：执行档 / 流水线的信息已经在栏头那块工作台里了，
             这里再画一遍就是同一批调用出现两次（2026-11-28 截图中确认） */}
-        {chat.mode !== 'execute' && (
+        {chat.mode !== 'execute' && chat.mode !== 'pipeline' && (
           <>
             <TodoPanel todos={chat.todos} running={chat.running} />
             <ToolTrace progress={chat.toolProgress} running={chat.running} />

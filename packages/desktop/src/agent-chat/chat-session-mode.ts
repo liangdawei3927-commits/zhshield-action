@@ -22,15 +22,20 @@
  * 按需求稿第五节固定产出三项。把建议当上限会让辩论在第 3 轮被硬掐断，
  * 把上限当建议则会让一场没有收敛的辩论无限拖长。
  */
+import { normalizeChatAgentRole } from './chat-role';
 
 /**
- * 四档会话模式：交流 / 辩论 / 反驳 / 执行。
+ * 五档会话模式：交流 / 辩论 / 反驳 / 执行 / 流水线。
  *
  * 前三档都在「讨论」，第四档「执行」是唯一会改文件的一档：指定一个主理人
  * 直接干到任务完成，其他人默认沉默。用户 2026-11-28 的要求是「像 IDE 里那样，
  * 一个任务自己直接干完」—— 讨论模式给不了这个，因为它每轮只要求每家说一段。
+ *
+ * 第五档「流水线」补的是执行档的缺口：执行者自报完成后**没人验收**。
+ * 它按交接顺序让执行者干完、审查者只读验收，结束于「验收通过」而不是
+ * 「收敛」—— 这是需求稿第五节对「模式的区别在结束条件」的延伸。
  */
-export type ChatSessionMode = 'exchange' | 'debate' | 'rebut' | 'execute';
+export type ChatSessionMode = 'exchange' | 'debate' | 'rebut' | 'execute' | 'pipeline';
 
 /** 缺档：交流（最省时的一档，默认不逼模型互相挑） */
 export const DEFAULT_CHAT_SESSION_MODE: ChatSessionMode = 'exchange';
@@ -59,6 +64,9 @@ export const CHAT_MODE_DEFAULT_ROUNDS: Readonly<Record<ChatSessionMode, number>>
   // 执行档按「任务轮」数：一轮 = 执行者干一段 + 自报是否完成。5 轮够修完
   // 一个中等目标；再多通常是任务没拆清楚，提示词会要求它先收敛目标
   execute: 5,
+  // 流水线按「交接步」数：执行 → 验收 → 退回修补 → 再验收，4 步覆盖一次
+  // 完整的「干完并被验过」；超过通常是任务本身没拆清楚
+  pipeline: 4,
 };
 
 /** 三档的顺序：界面胶囊与递进轮转共用这一份，避免两处顺序漂移 */
@@ -67,6 +75,7 @@ export const CHAT_SESSION_MODES: readonly ChatSessionMode[] = [
   'debate',
   'rebut',
   'execute',
+  'pipeline',
 ];
 
 const MODES = CHAT_SESSION_MODES;
@@ -83,6 +92,7 @@ export function chatModeLabel(mode: ChatSessionMode): string {
   if (mode === 'debate') return '辩论';
   if (mode === 'rebut') return '反驳';
   if (mode === 'execute') return '执行';
+  if (mode === 'pipeline') return '流水线';
   return '交流';
 }
 
@@ -95,6 +105,9 @@ export function chatModeHint(mode: ChatSessionMode): string {
   if (mode === 'execute') {
     return '@ 一个 Agent 由它直接改文件、跑命令、自检，干到任务完成；其他人默认不发言';
   }
+  if (mode === 'pipeline') {
+    return '流水线：执行者干完 → 交接给审查者只读验收；任一时刻只有一个人在写，结束于验收通过';
+  }
   return '交流：只出结论和下一步，不互相挑毛病';
 }
 
@@ -106,22 +119,37 @@ export function chatModeHint(mode: ChatSessionMode): string {
  * 这种自相矛盾的组合，下一句话直接空转。另外三档只是讨论，跨话题继承无害。
  */
 export function modeOnSessionSwitch(mode: ChatSessionMode): ChatSessionMode {
-  return mode === 'execute' ? DEFAULT_CHAT_SESSION_MODE : mode;
-}
-
-/** 是否走串行调度：只有辩论需要看同轮前者 */
-export function chatModeSerial(mode: ChatSessionMode): boolean {
-  return mode === 'debate';
+  return mode === 'execute' || mode === 'pipeline' ? DEFAULT_CHAT_SESSION_MODE : mode;
 }
 
 /**
- * 递进到下一档：交流 → 辩论 → 反驳。
+ * 是否走串行调度：辩论要看到同轮前者，流水线任一时刻只允许一个发言人在写。
+ *
+ * 流水线串行不是为了「看前者」，而是**写互斥**：执行者与审查者若并发，
+ * 审查者读到的是改了一半的工作区，验收结论没有意义。
+ */
+export function chatModeSerial(mode: ChatSessionMode): boolean {
+  return mode === 'debate' || mode === 'pipeline';
+}
+
+/**
+ * 递进轮转的档位顺序：交流 → 辩论 → 反驳 → 执行。
+ *
+ * **不含流水线**：它不是「执行档的下一步」，而是另一种工作方式（多了验收），
+ * 由用户直接选。把它排进递进，会让自动轮转在某档跑完后悄悄换成一个用户
+ * 没选过的档位；而流水线本来就需要执行者与审查者配合才成立。
+ */
+const PROGRESSION: readonly ChatSessionMode[] = ['exchange', 'debate', 'rebut', 'execute'];
+
+/**
+ * 递进到下一档。
  *
  * 末档之后返回 null —— 该进收束轮，**不回环到交流**。回环会让「最后一轮」
  * 伪装成一次普通交流，用户看到的最后一条消息既不是结论也不是分歧清单。
  */
 export function advanceSessionMode(mode: ChatSessionMode): ChatSessionMode | null {
-  return MODES[MODES.indexOf(mode) + 1] ?? null;
+  const i = PROGRESSION.indexOf(mode);
+  return i < 0 ? null : (PROGRESSION[i + 1] ?? null);
 }
 
 /** 轮次所处的阶段：正常 / 超出建议轮次 / 收束轮 */
@@ -132,6 +160,11 @@ export function roundPhase(mode: ChatSessionMode, round: number): RoundPhase {
   // 「正常 / 超过建议步数」两种状态，结束由执行者自报 DONE 或用户停止决定。
   if (mode === 'execute') {
     return round > CHAT_MODE_DEFAULT_ROUNDS.execute ? 'overdue' : 'normal';
+  }
+  // 流水线同样不设收束轮：验收结论由审查者给出，塞一轮「三项收束」进去
+  // 会让用户分不清这是验收意见还是系统强行总结
+  if (mode === 'pipeline') {
+    return round > CHAT_MODE_DEFAULT_ROUNDS.pipeline ? 'overdue' : 'normal';
   }
   if (isRoundCapReached(round)) return 'closing';
   if (round > CHAT_MODE_DEFAULT_ROUNDS[mode]) return 'overdue';
@@ -155,6 +188,13 @@ export function roundBudgetRejection(
   rounds: number,
   mode?: ChatSessionMode,
 ): string | null {
+  if (mode === 'pipeline') {
+    // 流水线用的就是执行档那套步数预算：它同样是「干完才算完」的任务，
+    // 只是多了一道验收。套 10 轮封顶会让一个正常任务在验收前被掐断。
+    return rounds >= CHAT_EXECUTE_MAX_STEPS
+      ? `这个任务已经跑了 ${CHAT_EXECUTE_MAX_STEPS} 步仍未验收通过，先停下：把任务拆小一些再发。`
+      : null;
+  }
   if (mode === 'execute') {
     return rounds >= CHAT_EXECUTE_MAX_STEPS
       ? `这个任务已经跑了 ${CHAT_EXECUTE_MAX_STEPS} 步仍未完成，先停下：把任务拆小一些再发。`
@@ -175,8 +215,12 @@ const EVIDENCE_RULE =
  * 放在 `buildChatPrompt` 里而不是另写一份提示词：两种模式的措辞口径若分散，
  * 改一处忘另一处就会变成「界面写着辩论、模型收到的是交流」。
  */
-export function chatModePromptBlock(mode: ChatSessionMode, round: number): string {
-  return modeRule(mode) + roundTail(mode, round);
+export function chatModePromptBlock(
+  mode: ChatSessionMode,
+  round: number,
+  agentRole?: string,
+): string {
+  return modeRule(mode, agentRole) + roundTail(mode, round);
 }
 
 /** 执行档的收尾标记：由执行者自报，主进程据此决定还要不要再来一轮 */
@@ -201,9 +245,43 @@ function executeRule(): string {
   );
 }
 
-/** 四档各自的允许 / 禁止 */
-function modeRule(mode: ChatSessionMode): string {
+/**
+ * 流水线的固定规则。
+ *
+ * 与执行档同一套自报标记（`TASK: DONE / CONTINUE`），外加一条交接要求：
+ * 干完必须把活交给审查者，否则「验收通过」这个结束条件永远触发不了。
+ *
+ * 「任一时刻只有一个人在写」写进提示词而不是只靠调度：串行调度只保证
+ * 不会并发调用，审查者若在正文里假装改了文件，用户仍会以为工作区被两个人动过。
+ */
+function pipelineRule(agentRole: string | undefined): string {
+  const isReviewer = normalizeChatAgentRole(agentRole) !== 'executor';
+  if (isReviewer) {
+    return (
+      '本轮是流水线模式的**验收步**：你是审查者，只读。' +
+      '不要改任何文件、不要运行会写盘的命令；读代码、跑只读检查、给出结论。' +
+      '结论固定为三项：① 验了什么（读了哪些文件 / 跑了哪些检查）；② 通过或不通过；' +
+      '③ 不通过时，需要谁改什么（具体到文件与行为）。\n' +
+      '末尾**必须**单独一行写结论标记：\n' +
+      '`VERDICT: PASS`（验收通过）或 `VERDICT: FAIL <一句话理由>`（不通过）。\n' +
+      '不通过且该退回执行者时，再在最后单独一行写：\n' +
+      'HANDOFF: 执行者名 | 不通过的原因 | 要它改什么\n'
+    );
+  }
+  return (
+    '本轮是流水线模式的**执行步**：你是执行者。' +
+    '直接改文件、运行命令、按需自检，不要只给建议。已经完成的部分不要重做；先读再改，改完读回确认。' +
+    '任一时刻只有你一个人在写，验收的全部是只读审查者。\n' +
+    `干完后**必须**把活交给审查者验收：最后单独一行写 ` +
+    '`HANDOFF: 审查者名 | 做了什么 | 请验收什么`。' +
+    `若这一步还没做完，改写 \`${TASK_CONTINUE_PREFIX} <下一步>\`，不要两个都写。\n`
+  );
+}
+
+/** 五档各自的允许 / 禁止 */
+function modeRule(mode: ChatSessionMode, agentRole?: string): string {
   if (mode === 'execute') return executeRule();
+  if (mode === 'pipeline') return pipelineRule(agentRole);
   if (mode === 'debate') {
     return (
       '本轮是辩论模式：各方地位对等，先立论，再针对别人的立场挑漏洞。' +
@@ -235,8 +313,21 @@ const EXECUTE_CLOSING_TAIL =
   '这是收束轮，停止新的改动，只输出三项 —— ① 已完成的改动（改了哪些文件、行为有什么变化）；' +
   '② 未完成的部分及原因；③ 下一步要做的具体一步。';
 
+/**
+ * 流水线的收尾产出项（用户点收束时用）。
+ *
+ * 与执行档不同：流水线的价值在「验过」，只报「改了什么」会让用户以为
+ * 验收已经发生。三项固定为做了什么 / 验了什么 / 未通过项与下一步。
+ */
+const PIPELINE_CLOSING_TAIL =
+  '这是收束轮，停止新的改动与验收，只输出三项 —— ① 做了什么（改了哪些文件、行为有什么变化）；' +
+  '② 验了什么（读了哪些文件、跑了哪些检查、结论是通过还是不通过）；' +
+  '③ 未通过项与下一步（谁、改什么）。';
+
 function closingTail(mode: ChatSessionMode): string {
-  return mode === 'execute' ? EXECUTE_CLOSING_TAIL : CLOSING_TAIL;
+  if (mode === 'execute') return EXECUTE_CLOSING_TAIL;
+  if (mode === 'pipeline') return PIPELINE_CLOSING_TAIL;
+  return CLOSING_TAIL;
 }
 
 /**
@@ -245,9 +336,14 @@ function closingTail(mode: ChatSessionMode): string {
  * 与 `chatModePromptBlock` 共用同一段 `CLOSING_TAIL`，避免「到 10 轮自动收束」
  * 与「用户点收束」两处措辞漂移成两种产出格式。
  */
-export function chatModeClosingBlock(mode: ChatSessionMode, round: number): string {
-  const where = mode === 'execute' ? `第 ${round} 步` : `第 ${round}/${CHAT_MAX_ROUNDS} 轮`;
-  return `${modeRule(mode)}本轮是${where}，用户要求收束。${closingTail(mode)}`;
+export function chatModeClosingBlock(
+  mode: ChatSessionMode,
+  round: number,
+  agentRole?: string,
+): string {
+  const where =
+    mode === 'execute' || mode === 'pipeline' ? `第 ${round} 步` : `第 ${round}/${CHAT_MAX_ROUNDS} 轮`;
+  return `${modeRule(mode, agentRole)}本轮是${where}，用户要求收束。${closingTail(mode)}`;
 }
 
 /** 轮次阶段对应的收束要求 */
@@ -264,6 +360,15 @@ function roundTail(mode: ChatSessionMode, round: number): string {
       );
     }
     return `这是第 ${round} 步（本档建议 ${hint} 步内完成）。`;
+  }
+  if (mode === 'pipeline') {
+    if (phase === 'overdue') {
+      return (
+        `这是第 ${round} 步，已超过建议的 ${hint} 步：` +
+        '先说明卡在哪（执行没完 / 验收不通过的具体项），再继续；不要重复已做过的改动。'
+      );
+    }
+    return `这是第 ${round} 步（流水线建议 ${hint} 步内完成执行与验收）。`;
   }
   if (phase === 'closing') {
     return `这是第 ${round}/${CHAT_MAX_ROUNDS} 轮，已到上限：${closingTail(mode)}`;

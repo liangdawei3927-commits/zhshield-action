@@ -39,8 +39,9 @@ export interface AutoRoundState {
 export function nextAutoRound(state: AutoRoundState): AutoRoundAction {
   if (state.mode === undefined) return 'stop';
   if (state.aborted || state.allFailed) return 'stop';
-  // 执行档不套用讨论的 10 轮封顶：任务干完才算完，只受自己的步数保险约束
-  if (state.mode === 'execute') {
+  // 执行档与流水线都不套用讨论的 10 轮封顶：任务干完（并被验过）才算完，
+  // 只受自己的步数保险约束
+  if (state.mode === 'execute' || state.mode === 'pipeline') {
     return state.rounds >= CHAT_EXECUTE_MAX_STEPS ? 'stop' : 'continue';
   }
   if (state.rounds >= CHAT_MAX_ROUNDS) return 'stop';
@@ -61,6 +62,13 @@ export function autoRoundNote(
 ): string {
   // 执行档不走「论据」那套：它没有论证可收敛，只有任务做没做完
   if (mode === 'execute') return taskContinueNote(round, taskNextStep);
+  // 流水线同理：它也不靠论据收敛，靠交接与验收推进
+  if (mode === 'pipeline') {
+    return (
+      `这是流水线的第 ${round} 步。若你上一轮是执行者且已交接，` +
+      '本轮请按交接说明接手，不要从头重做；若你是审查者，直接给验收结论。'
+    );
+  }
   const common =
     `本轮没有新的用户发言，由会话模式自动续到第 ${round}/${CHAT_MAX_ROUNDS} 轮。` +
     '只补新内容；没有新内容就明说「本轮无新增」，不要重复已说过的话。';

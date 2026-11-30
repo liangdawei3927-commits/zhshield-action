@@ -29,7 +29,7 @@ import {
   chatModePromptBlock,
   type ChatSessionMode,
 } from './chat-session-mode';
-import { rolePromptBlock, type ChatAgentRole } from './chat-role';
+import { normalizeChatAgentRole, rolePromptBlock, type ChatAgentRole } from './chat-role';
 import { autoRoundNote } from './chat-autorun';
 
 /** 一个群聊参与者：真实厂商 + 可选人格 */
@@ -232,12 +232,17 @@ export function pickSpeakers(
 }
 
 /**
- * 按模式挑发言人：执行档只允许**一个**执行者。
+ * 按模式挑发言人：执行档与流水线都只允许**一个**发言人。
  *
  * 执行档和其他三档有一个根本差别：它会改文件。多人同时改同一工作区必然
  * 互相覆盖（写档本来就被主进程强制串行，但串行也不等于安全 —— 后一个
  * 会在前一个的半成品上继续改）。所以执行档只交给人挑的那一个；没挑就交给
  * 群里第一个 —— 用户说「不 @ 就用第一个参与者」。
+ *
+ * 流水线同理只出一个：它的分工靠**交接**推进（执行步 → 验收步），
+ * 一轮里放两个人进去等于又退回到「同时开口」，验收步也就没有明确的
+ * 「验收谁改的东西」这层含义了。起始发言优先给执行者：没见过改动就先验收，
+ * 审查者只能给出「没什么可验」。
  */
 export function pickSpeakersForMode(
   mode: ChatSessionMode | undefined,
@@ -245,8 +250,10 @@ export function pickSpeakersForMode(
   mention: readonly string[],
 ): ChatAgent[] {
   const picked = pickSpeakers(agents, mention);
-  if (mode !== 'execute') return picked;
-  return picked.slice(0, 1);
+  if (mode === 'execute') return picked.slice(0, 1);
+  if (mode !== 'pipeline') return picked;
+  const executor = picked.find((a) => normalizeChatAgentRole(a.role) === 'executor');
+  return [(executor ?? picked[0]) as ChatAgent];
 }
 
 /**
@@ -329,6 +336,13 @@ export interface BuildPromptOpts extends TurnShape {
   firstTime: boolean;
   /** 群里其他人的名字（让模型知道自己不是在独白） */
   peers?: readonly string[];
+  /**
+   * 可交接的对象（名字 + 角色）。
+   *
+   * 只在流水线里给：其余模式没有「交给谁接着干」这回事，
+   * 挂上去只会让模型在讨论里也冒出一行 `HANDOFF:`。
+   */
+  handoffCandidates?: readonly { name: string; role: string }[];
   /** 权限档位；缺省按 plan 处理，保证旧调用方行为不变 */
   permission?: ChatPermission;
 }
@@ -435,8 +449,8 @@ function modePromptHead(opts: BuildPromptOpts): string {
   if (opts.mode === undefined) return '';
   const block =
     opts.closing === true
-      ? chatModeClosingBlock(opts.mode, opts.round ?? 1)
-      : chatModePromptBlock(opts.mode, opts.round ?? 1);
+      ? chatModeClosingBlock(opts.mode, opts.round ?? 1, opts.agent.role)
+      : chatModePromptBlock(opts.mode, opts.round ?? 1, opts.agent.role);
   return block === '' ? '' : `${block}\n\n`;
 }
 

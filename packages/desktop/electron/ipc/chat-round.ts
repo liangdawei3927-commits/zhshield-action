@@ -35,7 +35,7 @@ import {
   type ChatPermission,
   type TurnShape,
 } from '../../src/agent-chat/chat-core';
-import { chatModeSerial, type ChatSessionMode } from '../../src/agent-chat/chat-session-mode';
+import { chatModeSerial } from '../../src/agent-chat/chat-session-mode';
 import { canWriteFiles } from '../../src/agent-chat/chat-permission';
 import { speakerPermission } from '../../src/agent-chat/chat-role';
 import { getChannel, providerLabel, verifyCommand } from '../agent-channels/registry';
@@ -254,6 +254,13 @@ export interface RoundOpts extends TurnShape {
   sessionId: string;
   projectPath: string | null;
   speakers: readonly ChatAgent[];
+  /**
+   * 群里全部参与者（不只是本轮发言的这几个）。
+   *
+   * 流水线的交接目标不在本轮 `speakers` 里（执行者与审查者按步轮换），
+   * 没有这份全集，`HANDOFF: 审查者` 会被误判成「目标不在群里」。
+   */
+  groupAgents?: readonly ChatAgent[];
   history: readonly ChatMessage[];
   userInput: string;
   /** 用户本轮随发言带来的附件（只在提示词里给路径，见 chat-attachments.ts） */
@@ -519,6 +526,15 @@ function makePromptBuilder(
       attachments: opts.attachments,
       firstTime: agent.sessionId === null,
       peers,
+      // 流水线才给交接入口：其余模式没有「交给谁接着干」这回事，
+      // 挂上去只会让模型在讨论里也冒出一行 HANDOFF
+      handoffCandidates:
+        opts.mode === 'pipeline'
+          ? (opts.groupAgents ?? []).filter((a) => a.key !== agent.key).map((a) => ({
+              name: a.name,
+              role: a.role ?? 'executor',
+            }))
+          : undefined,
       // 模型收到的授权说明必须与它实际拿到的档位一致：审查者看到
       // 「你可以改文件」却写不了，会把失败归因成环境坏了
       permission: speakerPermission(agent.role, opts.permission),
@@ -597,8 +613,12 @@ export async function runRound(opts: RoundOpts): Promise<RoundSummary> {
   const { speakers } = opts;
 
   const ctx = await openRound(opts);
-  // 群里其他人的名字：让每家知道自己不是在独白
-  const peers = speakers.map((a) => `${a.name}(${providerLabel(a.provider)})`);
+  // 群里其他人的名字：让每家知道自己不是在独白。
+  // 有 groupAgents 时以它为准：流水线一轮只开一个人，只列 speakers 会让它
+  // 以为群里只有自己，因而看不到可交接的审查者
+  const peers = (opts.groupAgents ?? speakers).map(
+    (a) => `${a.name}(${providerLabel(a.provider)})`,
+  );
 
   // 调度由模式推导：辩论要看到同轮前者才能挑漏洞，故串行；写档一律强制串行
   const serial =

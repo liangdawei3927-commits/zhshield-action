@@ -2,12 +2,6 @@
   "version": 2,
   "generatedAt": "2026-11-13T15:34:07.262Z",
   "entries": {
-    "packages/desktop/src/agent-chat/composer-glyphs.tsx": {
-      "long-method": 1
-    },
-    "packages/desktop/src/agent-chat/model-vendor.ts": {
-      "long-method": 1
-    },
     "packages/dependency/src/adapters/lockfile-verifier.ts": {
       "duplicated-code": 1
     },

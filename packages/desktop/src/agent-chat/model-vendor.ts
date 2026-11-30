@@ -76,38 +76,49 @@ export function bareModelName(id: string): string {
   return slash === -1 ? trimmed : trimmed.slice(slash + 1);
 }
 
+/** name 是否以给定前缀之一开头 */
+function startsWithAny(name: string, prefixes: readonly string[]): boolean {
+  return prefixes.some((prefix) => name.startsWith(prefix));
+}
+
+/** 一条命名约定规则：命中即归属该厂商 */
+interface VendorRule {
+  vendor: ModelVendor;
+  matches: (name: string) => boolean;
+}
+
+/**
+ * 按命名约定判厂商的有序表，先到先得。
+ *
+ * 抽成表而不是一长串 if：判定项再多也只是往表里加一行，`modelVendorOf`
+ * 本身的圈复杂度不跟着涨。顺序即优先级（DeepSeek 要在国产族之前命中，故单列）。
+ */
+const VENDOR_RULES: readonly VendorRule[] = [
+  // Anthropic：Claude 全家都以 claude 开头（旧版 alias 单独判，别名永远指向最新版）
+  {
+    vendor: 'anthropic',
+    matches: (n) =>
+      startsWithAny(n, ['claude']) || ['sonnet', 'opus', 'haiku', 'fable'].includes(n),
+  },
+  // OpenAI：gpt-* / o3 / o4 系列 / codex-* / chatgpt-*
+  {
+    vendor: 'openai',
+    matches: (n) => startsWithAny(n, ['gpt', 'codex', 'chatgpt']) || /^o[1-9](-|$)/.test(n),
+  },
+  { vendor: 'google', matches: (n) => startsWithAny(n, ['gemini', 'gemma']) },
+  { vendor: 'deepseek', matches: (n) => startsWithAny(n, ['deepseek']) },
+  // Cursor 自家模型：composer / cursor-*
+  { vendor: 'cursor', matches: (n) => startsWithAny(n, ['composer', 'cursor']) },
+  // Cursor 菜单里那两条 Grok 档位：Cursor 直接提供，故算在 Cursor 那一侧（见 PROVIDER_VENDOR）
+  { vendor: 'xai', matches: (n) => startsWithAny(n, ['grok']) },
+  { vendor: 'domestic', matches: (n) => startsWithAny(n, DOMESTIC_FAMILIES) },
+];
+
 /** 模型归属哪一家（按命名约定判定，未知归 `unknown`） */
 export function modelVendorOf(id: string): ModelVendor {
   const name = bareModelName(id);
   if (name === '') return 'unknown';
-
-  // Anthropic：Claude 全家都以 claude- 开头（旧版 alias 单独判，别名永远指向最新版）
-  if (
-    name.startsWith('claude') ||
-    name === 'sonnet' ||
-    name === 'opus' ||
-    name === 'haiku' ||
-    name === 'fable'
-  ) {
-    return 'anthropic';
-  }
-  // OpenAI：gpt-* / o3 / o4 系列 / codex-* / chatgpt-*
-  if (
-    name.startsWith('gpt') ||
-    name.startsWith('codex') ||
-    name.startsWith('chatgpt') ||
-    /^o[1-9](-|$)/.test(name)
-  ) {
-    return 'openai';
-  }
-  if (name.startsWith('gemini') || name.startsWith('gemma')) return 'google';
-  if (name.startsWith('deepseek')) return 'deepseek';
-  // Cursor 自家模型：composer / cursor-*
-  if (name.startsWith('composer') || name.startsWith('cursor')) return 'cursor';
-  // Cursor 菜单里那两条 Grok 档位：Cursor 直接提供，故算在 Cursor 那一侧（见 PROVIDER_VENDOR）
-  if (name.startsWith('grok')) return 'xai';
-  if (DOMESTIC_FAMILIES.some((family) => name.startsWith(family))) return 'domestic';
-  return 'unknown';
+  return VENDOR_RULES.find((rule) => rule.matches(name))?.vendor ?? 'unknown';
 }
 
 /**

@@ -27,6 +27,8 @@ vi.mock('../../electron/agent-channels/registry', () => ({
   providerLabel: (p: string) => p,
   verifyCommand: () => null,
   probeAllCached: async () => [],
+  probeChannels: async () => [],
+  probeChannel: async (provider: string) => ({ provider, label: provider, available: false }),
 }));
 
 vi.mock('@zh/db', () => ({

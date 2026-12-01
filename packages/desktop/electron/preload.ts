@@ -334,7 +334,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('chat:openAttachment', payload),
     builtinAgents: () => ipcRenderer.invoke('chat:builtinAgents'),
     // 探测各家 CLI 是否可用（只查可执行文件，不发真实请求）
-    probeChannels: () => ipcRenderer.invoke('chat:probeChannels'),
+    // 可只探指定几家 / 强制跳过缓存（界面的「重新检测」）
+    probeChannels: (payload?: { providers?: string[]; force?: boolean }) =>
+      ipcRenderer.invoke('chat:probeChannels', payload),
     // 本机模型清单（各家配置文件 + opencode models；读不到时返回空表）
     listModels: () => ipcRenderer.invoke('chat:listModels'),
     // 改动账本：列出可撤销的轮次 / 整轮撤销（撤销是真的写盘，主进程会先复核磁盘现状）

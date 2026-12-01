@@ -12,12 +12,13 @@
  * 编辑/移除从文字按钮改成图标，视觉更轻；两枚都保留 `aria-label` / `title`
  * —— 图标去掉文字后，读屏与悬停提示是唯一的可访问入口，不能省。
  */
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { ChatAgent } from './chat-core';
 import { chatAgentRoleLabel } from './chat-role';
 import type { ChannelProbeInfo } from './chat-contract';
 import { channelAvailability, type ChannelAvailability } from './channel-availability';
 import { SecondaryButton } from '../components/ui/SecondaryButton';
+import { ChipButton } from '../components/ui/ChipButton';
 import { AgentForm } from './AgentFormCard';
 import { QuickAddProviders, RemoveConfirm } from './AgentPanelParts';
 import { GroupProfileEditor, type GroupProfile } from './GroupProfileEditor';
@@ -82,6 +83,15 @@ interface AgentEditorProps {
   onClose: () => void;
   /** 群资料（群名 / 公告 / 保存）；缺省则不渲染顶部「群资料」块（测试与被裁掉入口的旧场景） */
   group?: GroupProfile;
+  /**
+   * 重新检测某一家 CLI（缺省不渲染按钮）。
+   *
+   * 15 号稿 §6.2 第 3 条：判断结论必须配一个可执行动作。用户装完 CLI 之后
+   * 不必去终端敲命令、也不必重启应用 —— 点一下这一行就够了。
+   *
+   * 返回 Promise：按钮在往返期间保持「检测中…」，否则瞬间完成时只会闪一下。
+   */
+  onReprobe?: (provider: string) => Promise<void>;
 }
 
 /**
@@ -103,6 +113,103 @@ interface AgentEditorProps {
  * 再改一次就回去了。失败时 `saveAgent` 会把错误写进横幅，胶囊本身仍显示
  * 库里的旧值（受控组件），不会留下一个假的成功态。
  */
+/** 行内的一枚小字状态：可用时说会话状态，不可用时说「未检测到 / 未探准」 */
+function ProbeStatusNote({
+  availability,
+  hasSession,
+}: {
+  availability: ChannelAvailability;
+  hasSession: boolean;
+}) {
+  if (availability === 'missing') {
+    return (
+      <span className="text-[11px]" style={{ color: 'rgb(var(--zh-warning-700))' }}>
+        未检测到
+      </span>
+    );
+  }
+  // 「未探准」与「未检测到」必须分开说：前者让用户去重装一个本来装好的 CLI
+  if (availability === 'unknown') {
+    return (
+      <span className="text-[11px]" style={{ color: 'rgb(var(--zh-warning-700))' }}>
+        未探准
+      </span>
+    );
+  }
+  return (
+    <span className="text-[11px] text-zh-ink-2">{hasSession ? '已建立会话' : '尚未发言'}</span>
+  );
+}
+
+/**
+ * 「重新检测」按钮：15 号稿 §6.2 第 3 条「失败必须给出可执行动作」的落点。
+ *
+ * 此前判断结论只能靠等下一次探测，用户看到橙点后的唯一出路是去终端敲命令。
+ * 现在装好 / 登录后点一下就能变绿，不必重启应用。
+ */
+function ReprobeButton({
+  name,
+  busy,
+  onClick,
+}: {
+  name: string;
+  busy: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <ChipButton
+      onClick={onClick}
+      disabled={busy}
+      title={busy ? '正在重新检测…' : '重新检测这家 CLI（装好或登录后点一下，不必重启应用）'}
+      aria-label={busy ? '正在重新检测' : `重新检测 ${name}`}
+    >
+      {busy ? '检测中…' : '重新检测'}
+    </ChipButton>
+  );
+}
+
+/** 行尾的动作区：模型胶囊 + 编辑 / 移除两枚图标按钮 */
+function RowActions({
+  name,
+  provider,
+  model,
+  canRemove,
+  onModel,
+  onEdit,
+  onAskRemove,
+}: {
+  name: string;
+  provider: string;
+  model: string | null | undefined;
+  canRemove: boolean;
+  onModel: (model: string) => void;
+  onEdit: () => void;
+  onAskRemove: () => void;
+}) {
+  return (
+    <span className="shrink-0 inline-flex items-center gap-1">
+      <ModelPicker provider={provider} value={model ?? ''} onChange={onModel} variant="chip" />
+      <button
+        onClick={onEdit}
+        title={`编辑 ${name}`}
+        aria-label={`编辑 ${name}`}
+        className="flex items-center justify-center w-7 h-7 rounded border border-zh-line bg-zh-card text-zh-ink-2 cursor-pointer transition-colors hover:text-brand-600 hover:border-brand-300"
+      >
+        <PencilGlyph />
+      </button>
+      <button
+        onClick={onAskRemove}
+        disabled={!canRemove}
+        title={canRemove ? `移除 ${name}` : '发言进行中，不能移除成员'}
+        aria-label={canRemove ? `移除 ${name}` : '发言进行中，不能移除成员'}
+        className="flex items-center justify-center w-7 h-7 rounded border border-zh-line bg-zh-card text-zh-ink-2 cursor-pointer transition-colors hover:text-red-600 hover:border-red-300 disabled:opacity-40 disabled:cursor-default"
+      >
+        <CloseGlyph />
+      </button>
+    </span>
+  );
+}
+
 function AgentRow({
   agent,
   probeAvailability,
@@ -110,6 +217,8 @@ function AgentRow({
   onEdit,
   onAskRemove,
   onModel,
+  onReprobe,
+  reprobing,
 }: {
   agent: ChatAgent;
   probeAvailability: ChannelAvailability;
@@ -118,23 +227,30 @@ function AgentRow({
   onAskRemove: () => void;
   /** 直接改模型；'' 表示跟随 CLI 默认 */
   onModel: (model: string) => void;
+  /**
+   * 重新检测这家（缺省不渲染那颗按钮）。
+   *
+   * 这是 15 号稿 §6.2 第 3 条「失败必须给出可执行动作」的落点：此前判断
+   * 「装没装」的结论只能靠等下一次探测，用户看到橙点后的唯一出路是去终端敲命令。
+   */
+  onReprobe?: () => void;
+  /** 该家正在重探（按钮置灰，避免连点） */
+  reprobing?: boolean;
 }) {
+  // 只有「没装」或「没测准」才值得给重探入口；可用时它是个噪音
+  const needReprobe = probeAvailability !== 'available' && onReprobe !== undefined;
   return (
     <div className="flex items-center gap-2 py-2 border-b border-zh-line last:border-b-0">
       <ProviderBadge provider={agent.provider} size={22} />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-[13px] font-medium text-zh-ink">{agent.name}</span>
-          {/* 确认没装才说「未检测到」；探测超时只是没测出来，
-              写在这里会让人去重装一个本来装好的 CLI */}
-          {probeAvailability === 'missing' ? (
-            <span className="text-[11px]" style={{ color: 'rgb(var(--zh-warning-700))' }}>
-              未检测到
-            </span>
-          ) : (
-            <span className="text-[11px] text-zh-ink-2">
-              {agent.sessionId ? '已建立会话' : '尚未发言'}
-            </span>
+          <ProbeStatusNote
+            availability={probeAvailability}
+            hasSession={agent.sessionId !== null}
+          />
+          {needReprobe && (
+            <ReprobeButton name={agent.name} busy={reprobing === true} onClick={onReprobe} />
           )}
           {/* 角色常显：分工是「谁能改文件」的唯一可见依据，不能藏在编辑表单里 */}
           <span
@@ -146,31 +262,15 @@ function AgentRow({
         </div>
         <p className="text-[12px] text-zh-ink-2 m-0 mt-0.5 leading-snug truncate">{agent.duty}</p>
       </div>
-      <span className="shrink-0 inline-flex items-center gap-1">
-        <ModelPicker
-          provider={agent.provider}
-          value={agent.model ?? ''}
-          onChange={onModel}
-          variant="chip"
-        />
-        <button
-          onClick={onEdit}
-          title={`编辑 ${agent.name}`}
-          aria-label={`编辑 ${agent.name}`}
-          className="flex items-center justify-center w-7 h-7 rounded border border-zh-line bg-zh-card text-zh-ink-2 cursor-pointer transition-colors hover:text-brand-600 hover:border-brand-300"
-        >
-          <PencilGlyph />
-        </button>
-        <button
-          onClick={onAskRemove}
-          disabled={!canRemove}
-          title={canRemove ? `移除 ${agent.name}` : '发言进行中，不能移除成员'}
-          aria-label={canRemove ? `移除 ${agent.name}` : '发言进行中，不能移除成员'}
-          className="flex items-center justify-center w-7 h-7 rounded border border-zh-line bg-zh-card text-zh-ink-2 cursor-pointer transition-colors hover:text-red-600 hover:border-red-300 disabled:opacity-40 disabled:cursor-default"
-        >
-          <CloseGlyph />
-        </button>
-      </span>
+      <RowActions
+        name={agent.name}
+        provider={agent.provider}
+        model={agent.model}
+        canRemove={canRemove}
+        onModel={onModel}
+        onEdit={onEdit}
+        onAskRemove={onAskRemove}
+      />
     </div>
   );
 }
@@ -240,6 +340,8 @@ function AgentMemberRows({
   onAskRemove,
   onCancelRemove,
   onConfirmRemove,
+  onReprobe,
+  reprobing,
 }: {
   agents: readonly ChatAgent[];
   editing: string | null;
@@ -254,6 +356,10 @@ function AgentMemberRows({
   onAskRemove: (key: string) => void;
   onCancelRemove: () => void;
   onConfirmRemove: () => void;
+  /** 重新检测某一家（缺省不渲染按钮）；入参是 provider，返回 Promise 供按钮显示「检测中…」 */
+  onReprobe?: (provider: string) => Promise<void>;
+  /** 正在重探的 provider；其余行的按钮不受影响 */
+  reprobing?: string | null;
 }) {
   return (
     <>
@@ -280,6 +386,8 @@ function AgentMemberRows({
               onModel={(model) =>
                 void onSave({ ...a, model: model.trim() === '' ? null : model.trim() })
               }
+              onReprobe={onReprobe ? () => onReprobe(a.provider) : undefined}
+              reprobing={reprobing === a.provider}
             />
             {pendingRemove === a.key && pendingAgent && (
               <RemoveConfirm
@@ -296,6 +404,30 @@ function AgentMemberRows({
   );
 }
 
+/**
+ * 「重新检测」的状态与动作（从 `AgentEditor` 抽出，压回 80 行门禁）。
+ *
+ * 只做两件事：记住哪一家正在探（只置灰那一行），以及把用户点击翻译成
+ * 一次带 Promise 的调用 —— 按钮靠这个 Promise 决定什么时候从「检测中…」恢复。
+ */
+function useReprobeAction(onReprobe?: (provider: string) => Promise<void>): {
+  reprobing: string | null;
+  reprobe: (provider: string) => Promise<void>;
+} {
+  const [reprobing, setReprobing] = useState<string | null>(null);
+
+  const reprobe = useCallback(
+    (provider: string): Promise<void> => {
+      // 同一时刻只允许一家在探：连点时第二下直接忽略，而不是排队
+      if (!onReprobe || reprobing !== null) return Promise.resolve();
+      setReprobing(provider);
+      return onReprobe(provider).finally(() => setReprobing(null));
+    },
+    [onReprobe, reprobing],
+  );
+  return { reprobing, reprobe };
+}
+
 export function AgentEditor({
   agents,
   channels,
@@ -306,10 +438,12 @@ export function AgentEditor({
   running,
   onClose,
   group,
+  onReprobe,
 }: AgentEditorProps) {
   const [editing, setEditing] = useState<string | null>(null);
   const [pendingRemove, setPendingRemove] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const { reprobing, reprobe } = useReprobeAction(onReprobe);
 
   const probeOf = (provider: string): ChannelAvailability => channelAvailability(channels, provider);
   const pendingAgent = agents.find((a) => a.key === pendingRemove);
@@ -349,6 +483,8 @@ export function AgentEditor({
         onAskRemove={setPendingRemove}
         onCancelRemove={() => setPendingRemove(null)}
         onConfirmRemove={() => void confirmRemove()}
+        onReprobe={onReprobe ? reprobe : undefined}
+        reprobing={reprobing}
       />
 
       <QuickAddProviders

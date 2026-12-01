@@ -42,6 +42,7 @@ import {
   type ChannelArgsOpts,
 } from './types';
 import { mcpEnvFor } from './mcp-injection';
+import { captureSessionId } from './streaming-protocol';
 
 /** 解析中的 OpenCode 会话状态 */
 export interface OpencodeState {
@@ -77,9 +78,7 @@ export function consumeOpencodeEvent(line: string, state: OpencodeState): void {
   if (!rec) return;
 
   // 会话 id 几乎每行都有：任何一条都能拿到，不必等特定事件
-  if (typeof rec.sessionID === 'string' && rec.sessionID !== '') {
-    state.sessionId = rec.sessionID;
-  }
+  captureSessionId(rec, 'sessionID', state);
 
   if (rec.type === 'text') consumeTextPart(rec, state);
   else if (rec.type === 'step_finish') consumeStepFinish(rec, state);

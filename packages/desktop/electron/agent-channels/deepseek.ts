@@ -81,6 +81,7 @@ import {
   type ChannelRunOpts,
   type ChannelRunResult,
 } from './types';
+import { captureSessionId } from './streaming-protocol';
 
 /** 解析中的 DeepSeek 会话状态 */
 export interface DeepseekState {
@@ -120,10 +121,7 @@ export function consumeDeepseekEvent(line: string, state: DeepseekState): void {
   const rec = tryParseJsonObject(line);
   if (!rec) return;
 
-  if (typeof rec.sessionId === 'string' && rec.sessionId !== '') {
-    state.sessionId = rec.sessionId;
-  }
-
+  captureSessionId(rec, 'sessionId', state);
   switch (rec.type) {
     case 'session':
       // sessionId 已在上面统一接住，这里无需重复处理
@@ -381,6 +379,9 @@ export const deepseekChannel: AgentChannel = {
   provider: baseChannel.provider,
   label: baseChannel.label,
   probe: () => baseChannel.probe(),
+  // 包装层必须显式转发：工厂的 `binTargets` 挂在内层对象上，
+  // 漏转发会让探测缓存对这家退化成「按时钟失效」
+  binTargets: baseChannel.binTargets,
   async run(opts: ChannelRunOpts): Promise<ChannelRunResult> {
     const first = await baseChannel.run(opts);
     if (first.ok) return first;

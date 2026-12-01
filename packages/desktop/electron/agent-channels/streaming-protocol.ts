@@ -67,6 +67,22 @@ export function parseWithTail(
 }
 
 /**
+ * 从事件里接住续聊钥匙（字段名各家不同：`sessionId` / `sessionID` / `session_id`）。
+ *
+ * 三个通道（OpenCode / DeepSeek / …）的解析器开头都是同一段「取字段、判类型、
+ * 非空才写」。抽成一处不只是去重：漏判空串会让续聊带着一个 `''` 去 resume，
+ * 而 CLI 那边只会表现为「每轮都失忆」，最难查。
+ */
+export function captureSessionId(
+  rec: Record<string, unknown>,
+  field: string,
+  state: { sessionId: string | null },
+): void {
+  const id = rec[field];
+  if (typeof id === 'string' && id !== '') state.sessionId = id;
+}
+
+/**
  * 把解析结果并入会话状态。
  *
  * 五个通道的 `consumeLine` 骨架相同：接住 session id、收下最终结论、

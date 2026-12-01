@@ -287,6 +287,9 @@ export const cursorChannel: AgentChannel = defineAgentChannel<CursorState>({
   fallbackBin: 'cursor-agent',
   // 与 probe 共用同一次挑选：否则会出现「显示可用但一发就找不到命令」
   resolveBin: async () => (await pickCursorBin()).bin,
+  // 指纹候选：两个候选名都要算 —— 官方装法只给 `agent`，旧镜像给 `cursor-agent`，
+  // 只算第一个会在「只装了 agent」的机器上把已装判成未装
+  binTargets: () => resolveCursorBinCandidates(),
   initState: emptyCursorState,
   buildArgs: buildCursorArgs,
   consumeLine: consumeCursorEvent,

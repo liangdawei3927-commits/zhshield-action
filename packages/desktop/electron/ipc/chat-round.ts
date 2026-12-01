@@ -396,7 +396,12 @@ function emitDone(opts: RoundOpts, results: SpokenResult[]): void {
 }
 
 /**
- * 全员失败的提示：带上各家的自检命令。
+ * 全员失败的提示：先指界面动作，再把终端命令当「备选」。
+ *
+ * 顺序是刻意的（15 号稿 §6.2 第 3 条）：非技术用户无法执行终端命令，
+ * 把 `claude -p "hi"` 放在第一句等于让他卡在这里。界面上现在有真正的出路 ——
+ * 「群管理」里每一家都有「重新检测」，装好 / 登录后点一下就能变绿，
+ * 不必重启应用。终端命令仍保留，但明确降级为「想自己查原因时用」。
  *
  * 返回 true 表示已告知用户并提前结束本轮（不该再推 round-done）。
  */
@@ -407,13 +412,17 @@ function reportAllFailed(opts: RoundOpts, results: SpokenResult[], warning: stri
   const cmds = [...new Set(results.map((r) => r.agent.provider))]
     .map((p) => verifyCommand(p))
     .filter((c): c is string => c !== null);
-  const howTo = cmds.length > 0 ? `（可分别执行 ${cmds.map((c) => '`' + c + '`').join(' / ')} 验证）` : '';
+  const names = [...new Set(results.map((r) => r.agent.name))].join('、');
+  const howTo =
+    cmds.length > 0
+      ? `\n如需自己排查，可在终端运行 ${cmds.map((c) => '`' + c + '`').join(' / ')}。`
+      : '';
   opts.emit(opts.win, {
     type: 'error',
     message:
-      '所有参与者均未返回结果。请检查各家的登录状态与安装情况' +
+      `所有参与者均未返回结果（${names}）。` +
+      '打开「群管理」，对其中一家点「重新检测」：装好或登录后即可直接重试，不必重启应用。' +
       howTo +
-      '。' +
       (warning ? `\n${warning}` : ''),
   });
   return true;

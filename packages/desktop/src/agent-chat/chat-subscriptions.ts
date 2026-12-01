@@ -4,7 +4,7 @@
  * 从 `chat-logic.ts` 抽出，让那个文件回到 400 行门禁之内；两者都是
  * 「挂载即订阅、卸载即退订」的纯接线，与聊天状态机本身无关。
  */
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type {
   ChannelProbeInfo,
   ChatEventPayload,
@@ -26,7 +26,10 @@ type StreamingMap = Record<string, string>;
  *（chat-logic 需要本模块的 hook）。改由调用方把桥传进来。
  */
 export interface SubscriptionBridge {
-  probeChannels?: () => Promise<{ ok: boolean; channels?: readonly ChannelProbeInfo[] }>;
+  probeChannels?: (payload?: {
+    providers?: string[];
+    force?: boolean;
+  }) => Promise<{ ok: boolean; channels?: readonly ChannelProbeInfo[] }>;
   onEvent: (cb: (raw: unknown) => void) => () => void;
 }
 
@@ -61,60 +64,161 @@ export interface ChatSubscriptionDeps {
  * 用户装 CLI 的流程是「切到终端装、再切回应用」—— 只探一次的话，
  * 切回来仍看到橙点，会以为装失败了。
  *
- * ## 为什么原注释里那句「十几毫秒 ×5」是错的
+ * ## 现在重探为什么便宜了（2026-12-01）
  *
- * 实测（2026-06-16，本机）：这一批 CLI 的 `--version` 从 0.9s 到 49.6s 不等，
- * 七家并发一次要 48 秒。原来的注释按「十几毫秒」估代价，于是这里毫无节流地
- * 每焦点一次就起七个进程；主进程那边当时也没有缓存（现已加 `probeAllCached`）。
- * 叠加起来的表现就是侧边栏橙点反复闪 —— 用户看到的就是「一会儿未装、
- * 一会儿正常」。
+ * 主进程那边已改成**指纹驱动**（`agent-channels/registry.ts`）：先读盘算
+ * 可执行文件的 realpath + mtime + size，指纹没变就直接用上次结论，
+ * **不起子进程**。所以「窗口每次聚焦都重探」不再是「每次都起七个进程、合计 48 秒」，
+ * 而是一串毫秒级的 stat。
  *
- * 现在两道闸各管一头：
- * - 主进程 `probeAllCached`：60s TTL + single-flight，重复调用不重复起进程；
- * - 这里：探测在途时不重复发起，避免用户连点几次窗口就排起一队 IPC。
+ * 这里仍保留一个很短的冷却（3 秒），但理由变了：它防的不再是「探测太贵」，
+ * 而是「用户按住 alt-tab 来回切时排起一队 IPC」。原先那个 30 秒冷却等于
+ * 把「装完要等半分钟才见绿」写进了界面层 —— 现在已经没有必要。
  *
- * 窗口获得焦点 30 秒内不重探：切窗口是高频动作，而探测结论在几十秒内不会变。
+ * ## `reprobe` 与自动探测的区别
+ *
+ * `reprobe` 是**用户显式点的动作**（群管理里每家那一行），因此：
+ * - 不受冷却约束；
+ * - 默认 `force: true`（跳过缓存）—— 用户点它就是因为不信当前结论；
+ * - 只探指定的那几家，失败也不清空别家的状态。
  */
-const FOCUS_REPROBE_COOLDOWN_MS = 30_000;
+const FOCUS_REPROBE_COOLDOWN_MS = 3_000;
+
+/** `reprobe` 的入参：探哪几家、要不要跳过缓存 */
+export interface ReprobeOptions {
+  providers?: string[];
+  force?: boolean;
+}
+
+/** 一次探测的返回形状（与桥一致，抽出来免得辅助函数里重复写一遍） */
+type ProbeReply = Promise<{ ok: boolean; channels?: readonly ChannelProbeInfo[] }>;
+
+/**
+ * 把探测结果并进现有状态。
+ *
+ * **按 provider 合并而不是整体替换**：按家重探只回那几家的结论，
+ * 整体替换会把其余六家从列表里抹掉，界面上一瞬间全变「未探准」。
+ *
+ * 保持既有顺序（侧边栏的排列不因一次探测而跳位），新增项追加在后。
+ */
+function mergeProbeResults(
+  prev: readonly ChannelProbeInfo[],
+  next: readonly ChannelProbeInfo[],
+): ChannelProbeInfo[] {
+  if (next.length === 0) return [...prev];
+  const byProvider = new Map(prev.map((c) => [c.provider, c]));
+  for (const c of next) byProvider.set(c.provider, c);
+  return [
+    ...prev.map((c) => byProvider.get(c.provider) ?? c),
+    ...next.filter((c) => !prev.some((p) => p.provider === c.provider)),
+  ];
+}
+
+/**
+ * 绑定探测副作用：挂载即探、聚焦重探、并给出显式 `reprobe`。
+ *
+ * 从 hook 体里提出来的理由只有一条：`useChannelProbe` 越过 80 行门禁。
+ * 拆出的边界是**「什么时候探」与「探完怎么落状态」** —— 后者归 hook，
+ * 这里只管定时/事件与在途标记。
+ *
+ * 返回 cleanup；`setReprobe` 用来把显式重探的实现交给 hook 保存。
+ */
+function bindProbeEffects(opts: {
+  probe: (payload?: { providers?: string[]; force?: boolean }) => ProbeReply;
+  merge: (next: readonly ChannelProbeInfo[]) => void;
+  setReprobe: (fn: (ro?: ReprobeOptions) => Promise<void>) => void;  /** 每次探测（自动 / 手动）成功后回写冷却时钟 */
+  markProbed: () => void;
+  /** 读冷却起点（毫秒时间戳） */
+  probedAt: () => number;
+  /** 标记自动探测已开始；已有在途时返回 false（合并掉这一发） */
+  beginProbe: () => boolean;
+  /** 标记自动探测已结束 */
+  endProbe: () => void;
+}): () => void {
+  const auto = (): void => {
+    if (Date.now() - opts.probedAt() < FOCUS_REPROBE_COOLDOWN_MS) return;
+    if (!opts.beginProbe()) return;
+    opts.markProbed();
+    void opts
+      .probe()
+      .then((r) => {
+        if (r.ok && r.channels) opts.merge(r.channels);
+      })
+      .finally(opts.endProbe);
+  };
+  // 首次挂载必须探：此时冷却起点为 0，判据自然放行
+  auto();
+
+  /**
+   * 显式重探：不受冷却、默认跳过缓存、只探指定的那几家。
+   *
+   * 不复用「自动探测在途」标记：用户点「重新检测」时若恰好有一次自动探测在途，
+   * 直接被丢掉会让按钮看起来没反应。两次 IPC 由主进程的串行链合并，
+   * 不会排出两个子进程（见 `registry.ts` 的 `probeChannel`）。
+   */
+  opts.setReprobe(async (ro: ReprobeOptions = {}): Promise<void> => {
+    try {
+      const r = await opts.probe({ providers: ro.providers, force: ro.force ?? true });
+      if (r.ok && r.channels) opts.merge(r.channels);
+    } finally {
+      opts.markProbed();
+    }
+  });
+
+  window.addEventListener('focus', auto);
+  return () => window.removeEventListener('focus', auto);
+}
 
 export function useChannelProbe(
   getBridge: () => SubscriptionBridge | null,
   setChannels: React.Dispatch<React.SetStateAction<ChannelProbeInfo[]>>,
-): void {
+): { reprobe: (opts?: ReprobeOptions) => Promise<void> } {
+  // 返回值语义在 hook 外不变：reprobe 用 ref 存一份最新实现，避免回调身份漂移
+  const reprobeRef = useRef<(opts?: ReprobeOptions) => Promise<void>>(async () => {});
+
   useEffect(() => {
     const bridge = getBridge();
-    if (!bridge?.probeChannels) return;
+    const call = bridge?.probeChannels;
+    if (!call) return;
 
-    // 探测在途标记：焦点事件可能在一次探测完成前连发多次
+    // 下面四个都是**每次 effect 重建**的局部量：它们只服务于这一次挂载
     let inFlight = false;
     let lastAt = 0;
-    // effect 已卸载后回调仍可能到达（IPC 不随组件销毁取消），写 state 会报警告
     let alive = true;
 
-    const probe = (): void => {
-      if (inFlight) return;
-      const now = Date.now();
-      if (now - lastAt < FOCUS_REPROBE_COOLDOWN_MS) return;
-      lastAt = now;
-      inFlight = true;
-      void bridge
-        .probeChannels?.()
-        .then((r) => {
-          if (alive && r.ok && r.channels) setChannels([...r.channels]);
-        })
-        .finally(() => {
-          inFlight = false;
-        });
-    };
-    // 首次挂载必须探：此时 lastAt 为 0，冷却判据自然放行
-    probe();
+    const cleanup = bindProbeEffects({
+      probe: (payload) => call(payload),
+      merge: (next) => {
+        // 卸载后 IPC 仍可能到达，写 state 会报警告
+        if (alive) setChannels((prev) => mergeProbeResults(prev, next));
+      },
+      setReprobe: (fn) => {
+        reprobeRef.current = fn;
+      },
+      markProbed: () => {
+        lastAt = Date.now();
+      },
+      probedAt: () => lastAt,
+      beginProbe: () => {
+        if (inFlight) return false;
+        inFlight = true;
+        return true;
+      },
+      endProbe: () => {
+        inFlight = false;
+      },
+    });
 
-    window.addEventListener('focus', probe);
     return () => {
       alive = false;
-      window.removeEventListener('focus', probe);
+      reprobeRef.current = async () => {};
+      cleanup();
     };
   }, [getBridge, setChannels]);
+
+  return {
+    reprobe: (opts?: ReprobeOptions) => reprobeRef.current(opts),
+  };
 }
 
 /** 事件订阅：所有进展走推送，不轮询 */

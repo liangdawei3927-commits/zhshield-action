@@ -74,8 +74,7 @@ import {
 import type { ChatAttachmentRef } from '@zh/db';
 import { importAttachments } from '../chat-attachment-store';
 import { registerChatAttachmentIpc } from './chat-attachments';
-import { probeAllCached } from '../agent-channels/registry';
-import { discoverLocalModelsCached } from '../model-local-discovery';
+import { registerChatProbeIpc } from './chat-probe';
 import { runAutoDiscussion } from './chat-autorounds';
 import {
   handoffChainOf,
@@ -288,33 +287,6 @@ function registerAgentIpc(): void {
       systemPrompt: a.systemPrompt,
     })),
   );
-
-  /**
-   * 探测各家通道可用性。
-   *
-   * 只检查可执行文件能否启动，**不发真实请求**：五家一次真实调用合计要
-   * 一分钟以上，探测不该这么贵。登录状态留给首次调用时报错
-   * （Gemini / Cursor / OpenCode 的报错信息都很明确，能直接告诉用户去登录）。
-   */
-  ipcMain.handle('chat:probeChannels', async () => ({ ok: true, channels: await probeAllCached() }));
-
-  /**
-   * 本机模型清单（各家配置文件 + `opencode models`，带 60 秒缓存）。
-   *
-   * 菜单点开时读一次：读不到（没装 / 没配置）就返回空数组，
-   * 渲染层据此回落到内置兜底清单 —— 这条链路永远不该抛给用户。
-   * 已经按该通道的口径收窄过（Claude 只有 Anthropic、OpenCode 只有免费档…），
-   * 渲染层拿到即可直接铺进「本家」段。
-   */
-  ipcMain.handle('chat:listModels', async () => {
-    try {
-      return { ok: true, providers: await discoverLocalModelsCached() };
-    } catch (err) {
-      // 读清单失败不该让菜单空着：返回空表，界面照旧显示内置清单
-      console.warn('[chat:listModels] 读取本机模型清单失败:', err);
-      return { ok: false, providers: {} };
-    }
-  });
 }
 
 /**
@@ -599,6 +571,7 @@ export function registerChatIpc(): void {
   registerChatGroupIpc();
   registerChatLedgerIpc();
   registerChatAttachmentIpc();
+  registerChatProbeIpc();
   registerCreateSession();
   registerSessionRead();
   registerAgentIpc();

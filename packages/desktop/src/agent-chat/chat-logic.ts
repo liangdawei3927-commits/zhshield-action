@@ -171,7 +171,10 @@ function useStallWatchdog(
 }
 
 /** 三个订阅型副作用：拉列表 / 探测通道 / 事件推送 */
-function useChatEffects(store: ChatStore, loadSessions: () => Promise<void>): void {
+function useChatEffects(
+  store: ChatStore,
+  loadSessions: () => Promise<void>,
+): ReturnType<typeof useChannelProbe> {
   const {
     setLoading,
     setChannels,
@@ -198,7 +201,7 @@ function useChatEffects(store: ChatStore, loadSessions: () => Promise<void>): vo
 
   // 通道探测与事件订阅（见 chat-subscriptions.ts）
   // getBridge 是模块级函数、引用恒定，传下去不会触发 effect 重跑
-  useChannelProbe(getBridge, setChannels);
+  const probe = useChannelProbe(getBridge, setChannels);
   useChatEventSubscription({
     getBridge,
     setStreaming,
@@ -216,7 +219,12 @@ function useChatEffects(store: ChatStore, loadSessions: () => Promise<void>): vo
     setAgentStatus,
     loadSessions,
   });
+
+  return probe;
 }
+
+/** `reprobe` 的入参：探哪几家、要不要跳过缓存（界面「重新检测」用） */
+export type { ReprobeOptions } from './chat-subscriptions';
 
 /**
  * 从 store 里挑出「给界面看的那一份」。
@@ -328,9 +336,10 @@ export function useChat(projectPath: string) {
     openSession,
   });
 
-  useChatEffects(store, loadSessions);
-
   const actions = useChatActionBindings(store, projectPath);
+
+  // 探测动作（reprobe）要在返回值里带出去：界面「重新检测」靠它
+  const probe = useChatEffects(store, loadSessions);
 
   return {
     ...pickChatView(store),
@@ -339,6 +348,7 @@ export function useChat(projectPath: string) {
     createSession,
     removeSession,
     clearSession,
+    reprobeChannels: probe.reprobe,
     ...actions,
   };
 }

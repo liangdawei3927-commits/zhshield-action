@@ -88,7 +88,16 @@ export interface ChatBridge {
   /** 用系统默认应用打开附件 */
   openAttachment: (p: { path: string }) => Promise<{ ok: boolean; error?: string }>;
   builtinAgents: () => Promise<BuiltinAgentTemplate[]>;
-  probeChannels: () => Promise<{ ok: boolean; channels?: ChannelProbeInfo[] }>;
+  /**
+   * 探测各家 CLI 是否可用（只查可执行文件，不发真实请求）。
+   *
+   * `providers` 只探指定几家（装完一家只重探它）；`force` 跳过缓存
+   * （界面上的「重新检测」）。两者都可省略 —— 省略即「按缓存探全部」。
+   */
+  probeChannels: (payload?: {
+    providers?: string[];
+    force?: boolean;
+  }) => Promise<{ ok: boolean; channels?: ChannelProbeInfo[] }>;
   /**
    * 本机模型清单：provider → 该通道「本家」口径下读到的模型名。
    *

@@ -62,19 +62,22 @@ function renderPanel(
     agents?: ChatAgent[];
     running?: boolean;
     unused?: readonly { provider: string; label: string }[];
+    channels?: ChannelProbeInfo[];
+    onReprobe?: (provider: string) => Promise<void>;
   } = {},
 ): string {
   const agents = opts.agents ?? [AGENT('claude', 'claude', 'Claude')];
   return renderToStaticMarkup(
     <AgentEditor
       agents={agents}
-      channels={CHANNELS}
+      channels={opts.channels ?? CHANNELS}
       onSave={async () => true}
       onRemove={async () => true}
       onAddProvider={vi.fn(async () => {})}
       unusedProviders={opts.unused ?? [{ provider: 'codex', label: 'Codex' }]}
       running={opts.running ?? false}
       onClose={() => {}}
+      onReprobe={opts.onReprobe}
     />,
   );
 }
@@ -180,6 +183,46 @@ describe('AgentEditor：发言中禁用移除与补齐', () => {
     const h = renderPanel();
     expect(h).toContain('title="移除 Claude"');
     expect(h).not.toContain('title="发言进行中，不能移除成员"');
+  });
+});
+
+/**
+ * 「重新检测」按钮：15 号稿 §6.2 第 3 条「失败必须给出可执行动作」的落点。
+ *
+ * 此前判断结论只能靠等下一次探测，用户看到橙点后的唯一出路是去终端敲命令 ——
+ * 非技术用户卡在这一步。现在每一行都能点，且只探这一家、跳过缓存。
+ */
+describe('AgentEditor：每行「重新检测」', () => {
+  it('确认没装时出现「重新检测」，带可访问名与悬停说明', () => {
+    const h = renderPanel({
+      channels: [{ provider: 'claude', label: 'Claude', available: false }],
+      onReprobe: async () => {},
+    });
+    expect(h).toContain('重新检测');
+    expect(h).toContain('aria-label="重新检测 Claude"');
+    expect(h).toContain('title="重新检测这家 CLI');
+  });
+
+  it('「未探准」（超时）也给重探入口 —— 那正是最需要重试的状态', () => {
+    const h = renderPanel({
+      channels: [{ provider: 'claude', label: 'Claude', available: false, indeterminate: true }],
+      onReprobe: async () => {},
+    });
+    expect(h).toContain('未探准');
+    expect(h).toContain('aria-label="重新检测 Claude"');
+  });
+
+  it('可用时不渲染重探按钮（那里它是噪音）', () => {
+    const h = renderPanel({ onReprobe: async () => {} });
+    expect(h).not.toContain('aria-label="重新检测 Claude"');
+  });
+
+  it('调用方没给 onReprobe 时不渲染按钮（旧场景逐字不变）', () => {
+    const h = renderPanel({
+      channels: [{ provider: 'claude', label: 'Claude', available: false }],
+    });
+    expect(h).toContain('未检测到');
+    expect(h).not.toContain('重新检测');
   });
 });
 

@@ -39,6 +39,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { runChild } from '../agent-spawn';
+import { defaultBinTargets } from './channel-signature';
 import type { ChannelProbeResult, TodoStatus } from '../../src/agent-chat/chat-contract';
 import {
   canWriteFiles,
@@ -152,6 +153,17 @@ export interface AgentChannel {
   run(opts: ChannelRunOpts): Promise<ChannelRunResult>;
   /** 能否跑（只检查可执行文件，不发真实请求） */
   probe(): Promise<ChannelProbe>;
+  /**
+   * 这家可能用到的可执行文件候选（裸名或绝对路径）。
+   *
+   * 探测缓存靠它算指纹（见 `agent-channels/channel-signature.ts`）：**只读盘、
+   * 不启进程**，因此实现里不得调用任何会 spawn 的函数 —— Cursor / WorkBuddy
+   * 的 `resolveBin` 会试跑候选，直接用它们会让「判断装没装」本身变成一次探测，
+   * 正好把要省掉的开销又加回来。
+   *
+   * 返回空数组或省略表示「这家算不出指纹」，此时退回按时钟失效。
+   */
+  binTargets?: () => string[] | Promise<string[]>;
 }
 
 /**
@@ -359,10 +371,8 @@ export interface PromptStyleArgsOpts {
  */
 export function buildPromptStyleArgs(opts: PromptStyleArgsOpts): string[] {
   const args = ['-p', opts.prompt];
-
   if (opts.sessionId) args.push('--resume', opts.sessionId);
   else args.push('--session-id', opts.newSessionId);
-
   args.push('--output-format', 'stream-json');
   if (opts.model?.trim()) args.push('--model', opts.model.trim());
   return args;
@@ -673,8 +683,13 @@ export interface ChannelSpec<S> {
   forceFail?: (state: S) => string | null;
   /** 自定义探测（默认跑 `--version`） */
   probe?: () => Promise<ChannelProbe>;
+  /**
+   * 覆盖「可执行文件候选」（探测缓存算指纹用，见 `AgentChannel.binTargets`）。
+   * 缺省由 `envVar` / `fallbackBin` 推出；多候选通道（Cursor / WorkBuddy）自己给。
+   * **必须只读列出、不得试跑** —— 算指纹的定义就是「不启进程」。
+   */
+  binTargets?: () => string[] | Promise<string[]>;
 }
-
 /** `buildArgs` 的入参：各家的差异全在这里构造 */
 export interface BuildArgsOpts {
   prompt: string;
@@ -754,11 +769,12 @@ export function defineAgentChannel<S>(spec: ChannelSpec<S>): AgentChannel {
   return {
     provider: spec.provider,
     label: spec.label,
+    /** 探测缓存算指纹用的候选清单；缺省由 `defaultBinTargets` 推出（不启进程） */
+    binTargets: () => spec.binTargets?.() ?? defaultBinTargets(spec.envVar, spec.fallbackBin),
 
+    /** 首轮 id 在这里生成一次，两条路径（参数 / state）用同一个值 */
     async run(opts: ChannelRunOpts): Promise<ChannelRunResult> {
-      // 首轮 id 在这里生成一次，两条路径（参数 / state）用同一个值
-      const newSessionId = opts.sessionId ?? randomUUID();
-      return runChannelLines(await callOf(opts, await binOf(), newSessionId));
+      return runChannelLines(await callOf(opts, await binOf(), opts.sessionId ?? randomUUID()));
     },
 
     async probe(): Promise<ChannelProbe> {

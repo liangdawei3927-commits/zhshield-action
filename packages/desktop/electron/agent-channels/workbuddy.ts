@@ -320,6 +320,13 @@ export const workbuddyChannel = defineAgentChannel<WorkBuddyState>({
   fallbackBin: CODEBUDDY_APP_BIN,
   // 与 probe 共用同一次挑选：否则会出现「显示可用但一发就报未登录」
   resolveBin: pickBin,
+  // 指纹候选：独立版优先，App 包内那份永远兜底 —— 必须两个都算，
+  // 否则「用户刚装上独立版」时指纹不变（App 包内那份一直在），探测结论就冻住了
+  binTargets: async () => {
+    const forced = process.env.ZH_CODEBUDDY_BIN?.trim();
+    if (forced) return [forced];
+    return [...standaloneBinCandidates(), CODEBUDDY_APP_BIN];
+  },
   env: LITE_BUNDLE_ENV,
   presetSessionId: true,
   buildArgs: (o) => buildWorkBuddyArgs(o),

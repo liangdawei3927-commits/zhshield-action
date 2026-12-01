@@ -52,6 +52,9 @@ export function AgentEditorSlot({
         unusedProviders={unusedProviders}
         running={chat.running}
         group={group}
+        /* 每行那颗「重新检测」：只探这一家、跳过缓存。返回值要 await ——
+           按钮靠它决定什么时候从「检测中…」恢复，否则结论回来前就能再点 */
+        onReprobe={(provider) => chat.reprobeChannels({ providers: [provider], force: true })}
         onClose={onClose}
       />
     </div>

@@ -44,7 +44,7 @@ export function MessageScrollBody({
   t,
   onEditMessage,
   onRetractMessage,
-  bottomRef,
+  scrollRef,
 }: {
   chat: ReturnType<typeof useChat>;
   empty: boolean;
@@ -53,10 +53,10 @@ export function MessageScrollBody({
   t: T;
   onEditMessage?: (m: ChatMessage) => void;
   onRetractMessage?: (m: ChatMessage) => void;
-  bottomRef: RefObject<HTMLDivElement>;
+  scrollRef: RefObject<HTMLDivElement>;
 }) {
   return (
-    <div className="flex-1 min-h-0 overflow-auto flex flex-col">
+    <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto flex flex-col">
       <div className={`py-4 pl-5 flex-1 flex flex-col ${withNav ? 'pr-7' : 'pr-5'}`}>
         {empty && <MessageEmptyHint centered={centered} t={t} />}
 
@@ -76,7 +76,6 @@ export function MessageScrollBody({
           onEditMessage={onEditMessage}
           onRetractMessage={onRetractMessage}
         />
-        <div ref={bottomRef} />
       </div>
     </div>
   );

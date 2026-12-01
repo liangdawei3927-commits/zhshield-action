@@ -10,7 +10,7 @@
  */
 import type { useChat } from '../agent-chat/chat-logic';
 import type { useChatGroups } from '../agent-chat/chat-groups-logic';
-import type { ChatGroupSummary, GroupMember, WriteLedgerState } from '../agent-chat/chat-contract';
+import type { ChatGroupSummary, GroupMember } from '../agent-chat/chat-contract';
 import type { ChatMessage } from '../agent-chat/chat-core';
 import type { PendingAttachment } from '../agent-chat/chat-attachments';
 import { memberToAgent } from '../agent-chat/group-member-logic';
@@ -25,14 +25,7 @@ import { MessageNavigator } from '../agent-chat/MessageNavigator';
 import { hasNavigator } from '../agent-chat/message-nav-logic';
 import { ChatComposer } from '../agent-chat/ChatViews';
 import { AgentBar } from '../agent-chat/AgentBar';
-import { ExecuteWorkbench } from '../agent-chat/ExecWorkbench';
-import {
-  ChatErrorBanner,
-  ChatNoticeBanner,
-  WriteLedgerBanner,
-  composerDisclaimer,
-} from '../agent-chat/TopicBanners';
-import { HandoffBanner } from '../agent-chat/HandoffBanner';
+import { TopicBanners, composerDisclaimer } from '../agent-chat/TopicBanners';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import type { useT } from '../i18n';
 
@@ -199,7 +192,8 @@ interface MessageAreaProps {
   onRemoveAgent: (agentKey: string) => Promise<boolean>;
   onAddProvider: (provider: string) => Promise<void>;
   unusedProviders: readonly { provider: string; label: string }[];
-  bottomRef: React.RefObject<HTMLDivElement>;
+  /** 消息区滚动容器（滚动策略在 `chat-scroll.ts`，这里只负责挂上去） */
+  scrollRef: React.RefObject<HTMLDivElement>;
   t: T;
   /** 用户气泡下方的「重新编辑发送」（页面层接线；缺省则不渲染该按钮） */
   onEditMessage?: (m: ChatMessage) => void;
@@ -218,7 +212,7 @@ export function MessageArea({
   onRemoveAgent,
   onAddProvider,
   unusedProviders,
-  bottomRef,
+  scrollRef,
   t,
   onEditMessage,
   onRetractMessage,
@@ -258,7 +252,7 @@ export function MessageArea({
         t={t}
         onEditMessage={onEditMessage}
         onRetractMessage={onRetractMessage}
-        bottomRef={bottomRef}
+        scrollRef={scrollRef}
       />
 
       {/* 贴在滚动区内侧：`right-2`（8px）让开 6px 宽的滚动条，两者不叠在一起 */}
@@ -291,7 +285,8 @@ export interface TopicPaneProps {
   /** 光标项目目录：只用于「这个附件在项目外」的提示 */
   projectPath?: string | null;
   showAgents: boolean;
-  bottomRef: React.RefObject<HTMLDivElement>;
+  /** 消息区滚动容器（滚动策略在 `chat-scroll.ts`） */
+  scrollRef: React.RefObject<HTMLDivElement>;
   setDraft: (v: string) => void;
   setMention: (v: string[]) => void;
   setShowAgents: (v: boolean) => void;
@@ -313,67 +308,6 @@ export interface TopicPaneProps {
  * 「任何时候都看得见它在干什么」。抽成独立组件是为了让 `TopicPane` 只剩下
  * 各块之间的拼接，不再背着工作台标签文案的推导。
  */
-function ExecuteWorkbenchSlot({ chat }: { chat: ReturnType<typeof useChat> }) {
-  // 流水线也要工作台：用户要看着执行者改了哪些文件、审查者验了什么
-  if (chat.mode !== 'execute' && chat.mode !== 'pipeline') return null;
-  const label = chat.roundInfo
-    ? `第 ${chat.roundInfo.round} 步${chat.running ? '' : ' · 已结束'}`
-    : undefined;
-  return (
-    <div className="shrink-0 px-5 pt-2">
-      <ExecuteWorkbench
-        progress={chat.toolProgress}
-        todos={chat.todos}
-        running={chat.running}
-        roundLabel={label}
-      />
-    </div>
-  );
-}
-
-/** 顶部一条条：知识账本 → 错误 → 执行工作台（顺序即优先级） */
-function TopicBanners({
-  ledger,
-  error,
-  chat,
-  t,
-}: {
-  ledger: WriteLedgerState | null;
-  error: string | null;
-  chat: ReturnType<typeof useChat>;
-  t: T;
-}) {
-  const handoff = chat.handoff;
-  return (
-    <>
-      {/* 账本横幅在错误条之上：它比「某家报错」更需要被看见 —— 撤销窗口只有这一轮 */}
-      {ledger && (
-        <WriteLedgerBanner
-          ledger={ledger}
-          onUndo={() => void chat.undoRound(ledger.roundId)}
-          t={t}
-        />
-      )}
-      {/* 交接提案需要用户点头才开下一轮：放在错误条之上，不让它被报错淹没 */}
-      {handoff && (
-        <HandoffBanner
-          proposal={handoff}
-          running={chat.running}
-          onConfirm={() => void chat.confirmHandoff(handoff.targetKey)}
-          onDismiss={() => chat.setHandoff(null)}
-        />
-      )}
-      {/* 提示条在错误条之上：它解释的是「为什么它忘了刚才的话」，
-          排进正文之前用户才看得到。错误条讲的是「哪里坏了」，两者不抢位 */}
-      {chat.notice && (
-        <ChatNoticeBanner text={chat.notice} onDismiss={() => chat.setNotice(null)} />
-      )}
-      {error && <ChatErrorBanner text={error} />}
-      <ExecuteWorkbenchSlot chat={chat} />
-    </>
-  );
-}
-
 /**
  * 主区输入区：把页面的回调拼成 `ChatComposer` 需要的形状。
  *
@@ -485,7 +419,7 @@ export function TopicPane(p: TopicPaneProps) {
         onRemoveAgent={p.onRemoveAgent}
         onAddProvider={p.onAddProvider}
         unusedProviders={p.unusedProviders}
-        bottomRef={p.bottomRef}
+        scrollRef={p.scrollRef}
         t={t}
         onEditMessage={canManageMessages ? (m) => void handleEditMessage(m) : undefined}
         onRetractMessage={canManageMessages ? handleRetractMessage : undefined}

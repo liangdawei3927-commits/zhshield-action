@@ -157,7 +157,7 @@ export function useChatPageCore(projectPath: string) {
    */
   const verify = useVerifyLaunch({ chat, groups, projectPath });
 
-  const { bottomRef, retry } = useChatPageEffects({ groups, chat, verifyPending: verify.pending });
+  const { scrollRef, retry } = useChatPageEffects({ groups, chat, verifyPending: verify.pending });
 
   const { addProvider, removeAgent, unusedProviders } = useGroupMemberActions({
     chat,
@@ -193,7 +193,7 @@ export function useChatPageCore(projectPath: string) {
   return {
     ...state,
     verify,
-    bottomRef,
+    scrollRef,
     retry,
     addProvider,
     removeAgent,

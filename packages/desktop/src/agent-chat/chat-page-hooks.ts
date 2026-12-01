@@ -26,6 +26,7 @@ import type { GroupMember } from './chat-contract';
 import type { ChatGroupSummary } from './chat-contract';
 import { parseMentions } from './chat-core';
 import { pickBootGroup, shouldAdvanceReadPoint } from './chat-read-policy';
+import { useChatScroll } from './chat-scroll';
 import { resolveGroupSession } from './chat-session-sync';
 import { getBridge, getGroupsBridge } from './chat-bridge-types';
 import { attachmentLimitError, mergeAttachments, type PendingAttachment } from './chat-attachments';
@@ -176,12 +177,15 @@ export function useChatPageEffects(opts: {
 }) {
   const { groups, chat } = opts;
   const verifyPending = opts.verifyPending ?? NEVER_PENDING;
-  const bottomRef = useRef<HTMLDivElement | null>(null);
 
-  // 新消息与流式增量都滚到底：用户要在内容增长时看到最新的字
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chat.messages, chat.streaming, chat.thinking]);
+  // 滚到底的策略收在 `chat-scroll.ts`：装载历史要「立刻停住」，追加一句才平滑滚。
+  // 写成同一行 smooth 会让「点进有记录的群」变成一段自动翻阅动画（2026-12 报障）。
+  const scrollRef = useChatScroll({
+    sessionId: chat.activeId,
+    messages: chat.messages,
+    streaming: chat.streaming,
+    thinking: chat.thinking,
+  });
 
   // 进页面时先让「当前群」有意义：
   // 一个群都没有 → 建一个（空白页面对用户没有信息量）；
@@ -232,7 +236,7 @@ export function useChatPageEffects(opts: {
     documentVisible,
   });
 
-  return { bottomRef, retry };
+  return { scrollRef, retry };
 }
 
 /**

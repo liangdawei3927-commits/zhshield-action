@@ -5,7 +5,7 @@
  * 换成面向动作的引导语，并放到消息区正中。
  *
  * 直接 SSR 渲染 `MessageArea`（不启 Electron、不连 IPC）：断言结构与文案，
- * 滚动行为仍由 `bottomRef` 的既有实现保证。
+ * 滚动行为由 `chat-scroll.ts` 的策略单测覆盖（不在这里断言）。
  */
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -27,7 +27,7 @@ type ViewChat = ReturnType<typeof useChat>;
 type T = ReturnType<typeof useT>;
 
 const t = ((key: string) => COPY[key] ?? key) as unknown as T;
-const bottomRef = { current: null } as RefObject<HTMLDivElement>;
+const scrollRef = { current: null } as RefObject<HTMLDivElement | null>;
 
 function chatWith(messages: readonly ChatMessage[] = [], running = false): ViewChat {
   return {
@@ -50,7 +50,7 @@ function render(chat: ViewChat, showAgents = false): string {
       onRemoveAgent={async () => true}
       onAddProvider={async () => {}}
       unusedProviders={[]}
-      bottomRef={bottomRef}
+      scrollRef={scrollRef}
       t={t}
     />,
   );

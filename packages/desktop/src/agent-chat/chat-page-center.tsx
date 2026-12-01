@@ -82,7 +82,7 @@ export function ChatCenter({ vm }: { vm: ChatPageVm }) {
           onRemoveAttachment={vm.attach.remove}
           onPreviewAttachment={vm.setAttachmentPreview}
           showAgents={vm.showAgents}
-          bottomRef={vm.bottomRef}
+          scrollRef={vm.scrollRef}
           setDraft={vm.setDraft}
           setMention={vm.setMention}
           setShowAgents={vm.setShowAgents}

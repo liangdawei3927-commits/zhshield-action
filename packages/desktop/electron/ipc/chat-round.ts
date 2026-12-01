@@ -356,6 +356,12 @@ async function runConcurrent(
         onStream: sinks.stream,
         onTool: sinks.tool,
         onTodo: sinks.todo,
+      }).then((r) => {
+        // 谁先说完就先推谁：攒到整轮结束再推，先答完的那家会在界面上一直
+        // 挂着「生成中」，成员条的心跳也停在那儿，90 秒后被看门狗判成
+        // 「暂无响应」（用户 2026-12-02 报障，六家串行时必然复现）
+        emitSpoken(opts, r);
+        return r;
       }),
     ),
   );
@@ -405,6 +411,9 @@ async function runSerial(
       onTodo: sinks.todo,
     });
     done.push(r);
+    // 串行时这一家之后还有六家要跑，若也攒到整轮结束，「已完成」要等几分钟
+    // 才出现，而它这期间一直挂在「生成中」（同 runConcurrent 的理由）
+    emitSpoken(opts, r);
     // 只有能写的人值得一次快照：审查者 / 顾问只读，不会改动任何文件
     if (attribution && canWriteFiles(speakerPermission(agent.role, opts.permission))) {
       await trackSpeakerChanges(opts.projectPath as string, attribution, agent.key);
@@ -420,7 +429,29 @@ async function runSerial(
  * 并发与串行的差异只在「提示词里带不带本轮已发言者」以及「是否等待」，
  * 其余（失败处理、记账、推送）共用同一套，避免两种模式行为漂移。
  */
-/** 逐条推送「这家说完了」事件（两种模式共用同一套收尾口径） */
+/**
+ * 推送「这一家说完了」。
+ *
+ * 必须在**它自己说完的那一刻**发，不能攒到整轮结束：一轮里六家串行要跑几分钟，
+ * 先答完的那家若还挂着「生成中」，用户会以为它卡住了；而它的心跳也停在那里，
+ * 90 秒后被看门狗判成「暂无响应」（用户 2026-12-02 报障，重启后仍复现）。
+ */
+function emitSpoken(opts: RoundOpts, r: SpokenResult): void {
+  opts.emit(opts.win, {
+    type: 'agent-done',
+    agentKey: r.agent.key,
+    name: r.agent.name,
+    provider: r.agent.provider,
+    providerLabel: providerLabel(r.agent.provider),
+    text: r.message.content,
+    costUsd: r.costUsd,
+    tokens: r.tokens,
+    failed: r.message.failed,
+    error: r.message.failed ? '未给出回应' : undefined,
+  });
+}
+
+/** 逐条推送的收尾只省「失忆提示」：逐条内容已在各家说完时推过 */
 function emitDone(opts: RoundOpts, results: SpokenResult[]): void {
   // 失忆提示（17 号稿附录 D.3）：会话被重开导致上下文归零，必须让用户知道。
   //
@@ -435,20 +466,6 @@ function emitDone(opts: RoundOpts, results: SpokenResult[]): void {
       message:
         `${reset.map((r) => r.agent.name).join('、')} 的原会话已失效，已自动重开新会话。` +
         `上下文从头开始——它不记得重启前的对话了，需要的话把关键背景再说一遍。`,
-    });
-  }
-  for (const r of results) {
-    opts.emit(opts.win, {
-      type: 'agent-done',
-      agentKey: r.agent.key,
-      name: r.agent.name,
-      provider: r.agent.provider,
-      providerLabel: providerLabel(r.agent.provider),
-      text: r.message.content,
-      costUsd: r.costUsd,
-      tokens: r.tokens,
-      failed: r.message.failed,
-      error: r.message.failed ? '未给出回应' : undefined,
     });
   }
 }

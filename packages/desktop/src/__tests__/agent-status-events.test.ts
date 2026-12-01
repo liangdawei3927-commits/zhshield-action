@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { applyChatEvent, type EventSink } from '../agent-chat/chat-events';
 import type { ChatEventPayload } from '../agent-chat/chat-contract';
 import type { AgentStatusMap } from '../agent-chat/agent-status';
-import { initialAgentStatus } from '../agent-chat/agent-status';
+import { AGENT_STALL_MS, demoteStalled, initialAgentStatus } from '../agent-chat/agent-status';
 
 function harness(): { sink: EventSink; status: () => AgentStatusMap; fire: (e: ChatEventPayload) => void } {
   let map: AgentStatusMap = initialAgentStatus([
@@ -69,6 +69,37 @@ describe('事件驱动的五态迁移', () => {
     h.fire({ type: 'agent-start', agentKey: 'claude', name: 'Claude' });
     h.fire({ type: 'round-done', totalCostUsd: 0, totalTokens: 0 });
     expect(h.status().claude?.state).toBe('idle');
+  });
+
+  it('agent-delta 刷新停滞计时：流式输出不会到 90 秒就被误判 stalled', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(0);
+      const h = harness();
+      h.fire({ type: 'agent-start', agentKey: 'claude', name: 'Claude' });
+      // 距开跑已 85 秒，但流一直在推：最后一次增量就在 5 秒前
+      vi.setSystemTime(AGENT_STALL_MS - 5_000);
+      h.fire({ type: 'agent-delta', agentKey: 'claude', name: 'Claude', text: '仍在输出' });
+      vi.setSystemTime(AGENT_STALL_MS + 5_000);
+      expect(demoteStalled(h.status(), Date.now()).claude?.state).toBe('working');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tool-progress / todo-list 同样是活动心跳：执行档长时间不吐正文也不误判', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(0);
+      const h = harness();
+      h.fire({ type: 'agent-start', agentKey: 'claude', name: 'Claude' });
+      vi.setSystemTime(AGENT_STALL_MS - 5_000);
+      h.fire({ type: 'tool-progress', agentKey: 'claude', name: 'Claude', kind: 'read', detail: 'src/a.ts' });
+      vi.setSystemTime(AGENT_STALL_MS + 5_000);
+      expect(demoteStalled(h.status(), Date.now()).claude?.state).toBe('working');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('整体 error：全员回 idle，不把中止算成某一家的失败', () => {

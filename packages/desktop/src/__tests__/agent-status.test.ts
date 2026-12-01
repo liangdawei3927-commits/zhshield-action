@@ -22,6 +22,7 @@ import {
   markWorking,
   resetAllIdle,
   resetRoundStatus,
+  touchAgent,
   type AgentStatusMap,
 } from '../agent-chat/agent-status';
 
@@ -81,6 +82,30 @@ describe('停滞：闪烁必须停，否则是谎报「还在工作」', () => {
   it('无变化时返回原对象（每秒空转不能引发整栏重渲染）', () => {
     const s = markFinished(initialAgentStatus(agents), 'claude', false, 0);
     expect(demoteStalled(s, AGENT_STALL_MS * 10)).toBe(s);
+  });
+});
+
+describe('活动心跳：停滞计时应从最后一个事件起算', () => {
+  it('working 收到新事件刷新 at：距开跑已 90 秒，距最后增量只有 20 秒 → 保持 working', () => {
+    let s = markWorking(initialAgentStatus(agents), 'claude', 0);
+    s = touchAgent(s, 'claude', AGENT_STALL_MS - 20_000);
+    expect(demoteStalled(s, AGENT_STALL_MS).claude?.state).toBe('working');
+  });
+
+  it('stalled 收到新事件升回 working：卡住后又出内容，不能一直挂「暂无响应」', () => {
+    let s = markWorking(initialAgentStatus(agents), 'claude', 0);
+    s = demoteStalled(s, AGENT_STALL_MS);
+    s = touchAgent(s, 'claude', AGENT_STALL_MS + 1_000);
+    expect(s.claude?.state).toBe('working');
+  });
+
+  it('done / failed / idle 不被迟到的增量复活，且返回原对象', () => {
+    let s = markFinished(initialAgentStatus(agents), 'claude', false, 0);
+    s = markFinished(s, 'codex', true, 0);
+    expect(touchAgent(s, 'claude', 500)).toBe(s);
+    expect(touchAgent(s, 'codex', 500)).toBe(s);
+    const idle = initialAgentStatus(agents);
+    expect(touchAgent(idle, 'claude', 500)).toBe(idle);
   });
 });
 

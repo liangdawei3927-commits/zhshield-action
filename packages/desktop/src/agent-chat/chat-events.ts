@@ -22,13 +22,21 @@ import {
   markWorking,
   resetAllIdle,
   resetRoundStatus,
+  touchAgent,
   type AgentStatusMap,
 } from './agent-status';
 
 /** 事件处理所需的状态写入器 */
 export interface EventSink {
   setStreaming: (fn: (prev: StreamingMap) => StreamingMap) => void;
-  setThinking: (v: { key: string; name: string } | null) => void;
+  /**
+   * 「某人正在思考」的等待态；只存一家。
+   *
+   * 收函数而不只是收值：某一家说完时要先看这个槽里是不是**它自己**，
+   * 否则并发档里先答完的那家会把还等着首字的另一家一起清掉 ——
+   * 表现是「它明明还在跑，界面上却什么都没有了」。
+   */
+  setThinking: (v: React.SetStateAction<{ key: string; name: string } | null>) => void;
   appendMessage: (m: ChatMessage) => void;
   addCost: (delta: number) => void;
   addTokens: (delta: number) => void;
@@ -100,6 +108,9 @@ export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
       return;
     case 'agent-delta':
       sink.setStreaming((prev) => ({ ...prev, [e.agentKey ?? '']: e.text ?? '' }));
+      // 增量是「还在干活」最直接的证据：不刷新计时，90 秒后仍会被标成
+      // 「暂无响应」，哪怕流一直没断（用户 2026-12-02 报障）
+      sink.setAgentStatus((prev) => touchAgent(prev, e.agentKey ?? ''));
       return;
     case 'agent-done':
       handleAgentDone(e, sink);
@@ -110,6 +121,8 @@ export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
     case 'todo-list':
       // 全量替换：执行者重写清单，谁被删掉就该从界面上消失
       sink.setTodos((prev) => ({ ...prev, [e.agentKey ?? '']: e.todos ?? [] }));
+      // 重写清单也是它还在推进的证据：执行档长时间不吐正文时，靠这类事件续命
+      sink.setAgentStatus((prev) => touchAgent(prev, e.agentKey ?? ''));
       return;
     case 'round-phase':
       handleRoundPhase(e, sink);
@@ -150,7 +163,9 @@ function handleAgentStart(e: ChatEventPayload, sink: EventSink): void {
 /** 某家说完了：流式缓冲合并成正式消息并清掉临时态，顺带记账 */
 function handleAgentDone(e: ChatEventPayload, sink: EventSink): void {
   const key = e.agentKey ?? '';
-  sink.setThinking(null);
+  // 只清自己那格：并发档里先答完的这家若把槽一并清空，还在等首字的
+  // 另一家的「正在思考」会凭空消失，看起来像它被中止了
+  sink.setThinking((cur) => (cur !== null && cur.key === key ? null : cur));
   sink.setStreaming((prev) => dropStreaming(prev, key));
   sink.appendMessage({
     id: `live_${key}_${Date.now()}`,
@@ -187,6 +202,8 @@ function handleToolProgress(e: ChatEventPayload, sink: EventSink): void {
     const list = [...(prev[key] ?? []), item];
     return { ...prev, [key]: list.slice(-PROGRESS_CAP) };
   });
+  // 工具调用开始同样是真实活动（执行档里往往没有正文增量），要刷新停滞计时
+  sink.setAgentStatus((prev) => touchAgent(prev, key));
 }
 
 /** 轮次指示：缺字段一律兜底，IPC 是 any，少了轮次不该让界面显示 NaN */

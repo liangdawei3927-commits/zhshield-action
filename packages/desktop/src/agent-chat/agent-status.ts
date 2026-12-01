@@ -82,6 +82,33 @@ export function markFinished(
 }
 
 /**
+ * 活动心跳：收到该参与者的任何真实事件（增量正文 / 工具进度 / 待办更新）时刷新计时。
+ *
+ * ## 为什么必须有这一步
+ *
+ * 停滞的口径是「多久没有新内容」（13 号稿 2.3），所以计时起点必须是**最后一个
+ * 真实事件**，而不是 `agent-start`。漏掉这一步时，一家持续输出十几分钟的 Agent
+ * 会被看门狗从开跑时刻算起、到 90 秒就标成「暂无响应」—— 界面上明明还在滚字。
+ *
+ * ## 为什么 stalled 要升回 working
+ *
+ * 停顿超过阈值后又来了增量，说明它没卡住。不升回去，一次误判会一直挂到
+ * `agent-done`，用户在整个生成期都看到一句「暂无响应」。
+ *
+ * ## 为什么 done / failed / idle 不动
+ *
+ * 它们是终态或未开跑。迟到的增量事件不能把已经结束的一家「复活」成 working，
+ * 也不能让没参与的成员凭空开始闪。
+ */
+export function touchAgent(map: AgentStatusMap, key: string, at = Date.now()): AgentStatusMap {
+  const entry = map[key];
+  if (!entry || entry.state === 'done' || entry.state === 'failed' || entry.state === 'idle') {
+    return map;
+  }
+  return { ...map, [key]: { state: 'working', at } };
+}
+
+/**
  * 把长时间没有新增内容的 `working` 降为 `stalled`。
  *
  * 只动 `working`：`done` / `failed` 是终态，`idle` 本来就没在工作。

@@ -53,6 +53,13 @@ export interface EventSink {
    * 混在一起会导致「跑完这一轮，成员条立刻变回一片灰」。
    */
   setAgentStatus: (fn: (prev: AgentStatusMap) => AgentStatusMap) => void;
+  /**
+   * 过程提示（能力正常降级，不是故障）。
+   *
+   * 与 `setError` 分开：错误条是红的，用户会去查「是不是没装好」；
+   * 而这条要说的往往是「它重开了一条新会话，所以忘了刚才的话」。
+   */
+  setNotice: (v: string | null) => void;
 }
 
 /** 每名执行者的待办清单；键是 agentKey */
@@ -116,6 +123,11 @@ export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
     case 'handoff-proposed':
       // 只落提案，不自动开轮：确认动作在用户点按钮之后（见 chat:confirmHandoff）
       sink.setHandoff(e.proposal ?? null);
+      return;
+    case 'notice':
+      // 不碰 running / streaming / agentStatus：降级提示只是告知，
+      // 这一轮还在正常跑，把它当成故障收尾会打断正在进行的输出。
+      sink.setNotice(e.message ?? null);
       return;
     case 'error':
       handleError(e, sink);

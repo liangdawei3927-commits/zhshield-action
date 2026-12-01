@@ -43,6 +43,8 @@ export interface ChatSubscriptionDeps {
   setTotalTokens: React.Dispatch<React.SetStateAction<number>>;
   setRunning: (v: boolean) => void;
   setError: (v: string | null) => void;
+  /** 过程提示（能力正常降级，与 error 分开渲染） */
+  setNotice: (v: string | null) => void;
   /** 本轮改动账本；null 表示没有可撤销的轮次 */
   setWriteLedger: (v: WriteLedgerState | null) => void;
   /** 轮次指示：第 N/10 轮与阶段 */
@@ -232,6 +234,7 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
     setTotalTokens,
     setRunning,
     setError,
+    setNotice,
     setWriteLedger,
     setRoundInfo,
     setToolProgress,
@@ -254,6 +257,7 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
         addTokens: (delta) => setTotalTokens((c) => c + delta),
         setRunning,
         setError,
+        setNotice,
         setWriteLedger,
         setRoundInfo,
         setToolProgress,
@@ -273,6 +277,7 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
     setTotalTokens,
     setRunning,
     setError,
+    setNotice,
     setWriteLedger,
     setRoundInfo,
     setAgentStatus,

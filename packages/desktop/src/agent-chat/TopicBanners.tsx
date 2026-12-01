@@ -7,6 +7,9 @@
 import type { ChatPermission } from './chat-core';
 import { pickChatDisclaimer } from './chat-permission';
 import type { WriteLedgerState } from './chat-contract';
+import type { useChat } from './chat-logic';
+import { ExecuteWorkbench } from './ExecWorkbench';
+import { HandoffBanner } from './HandoffBanner';
 import type { useT } from '../i18n';
 
 type T = ReturnType<typeof useT>;
@@ -19,6 +22,48 @@ export function ChatErrorBanner({ text }: { text: string }) {
       style={{ background: 'rgb(var(--zh-danger-100))', color: 'rgb(var(--zh-danger-700))' }}
     >
       {text}
+    </div>
+  );
+}
+
+/**
+ * 过程提示条：能力**正常降级**，不是故障。
+ *
+ * ## 为什么不能复用错误条
+ *
+ * 错误条是红的，用户看到的第一反应是「是不是没装好 / 坏了」，于是去查
+ * 安装、查登录、查网络——全是白费。而这条要说的通常是「它的原会话被那边
+ * 清理了，已自动重开，上下文从现在开始」：系统一切正常，只是它不记得之前了。
+ *
+ * 把它画成故障，用户会把时间花在错误的排查方向上；而真正的处置很简单
+ * ——把关键背景再说一遍。所以这里用中性色，并给一个可关闭的叉。
+ *
+ * ## 为什么可关闭
+ *
+ * 提示是**一次性的告知**，不是常驻状态。用户读完之后它继续占着顶部，
+ * 会把本该属于正文的空间挤掉。
+ */
+export function ChatNoticeBanner({
+  text,
+  onDismiss,
+}: {
+  text: string;
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      className="px-4 py-2 text-[12px] shrink-0 flex items-start gap-3"
+      style={{ background: 'rgb(var(--zh-brand-50))', color: 'rgb(var(--zh-ink))' }}
+    >
+      <span className="flex-1">{text}</span>
+      <button
+        onClick={onDismiss}
+        className="shrink-0 bg-transparent border-0 p-0 cursor-pointer text-[13px] leading-none text-zh-ink-2 hover:text-zh-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 rounded"
+        title="知道了"
+        aria-label="关闭提示"
+      >
+        ×
+      </button>
     </div>
   );
 }
@@ -86,4 +131,65 @@ export function composerDisclaimer(permission: ChatPermission | undefined, t: T)
     manual: t('chat.disclaimerManual'),
     auto: t('chat.disclaimerAuto'),
   });
+}
+
+export function ExecuteWorkbenchSlot({ chat }: { chat: ReturnType<typeof useChat> }) {
+  // 流水线也要工作台：用户要看着执行者改了哪些文件、审查者验了什么
+  if (chat.mode !== 'execute' && chat.mode !== 'pipeline') return null;
+  const label = chat.roundInfo
+    ? `第 ${chat.roundInfo.round} 步${chat.running ? '' : ' · 已结束'}`
+    : undefined;
+  return (
+    <div className="shrink-0 px-5 pt-2">
+      <ExecuteWorkbench
+        progress={chat.toolProgress}
+        todos={chat.todos}
+        running={chat.running}
+        roundLabel={label}
+      />
+    </div>
+  );
+}
+
+/** 顶部一条条：知识账本 → 错误 → 执行工作台（顺序即优先级） */
+export function TopicBanners({
+  ledger,
+  error,
+  chat,
+  t,
+}: {
+  ledger: WriteLedgerState | null;
+  error: string | null;
+  chat: ReturnType<typeof useChat>;
+  t: T;
+}) {
+  const handoff = chat.handoff;
+  return (
+    <>
+      {/* 账本横幅在错误条之上：它比「某家报错」更需要被看见 —— 撤销窗口只有这一轮 */}
+      {ledger && (
+        <WriteLedgerBanner
+          ledger={ledger}
+          onUndo={() => void chat.undoRound(ledger.roundId)}
+          t={t}
+        />
+      )}
+      {/* 交接提案需要用户点头才开下一轮：放在错误条之上，不让它被报错淹没 */}
+      {handoff && (
+        <HandoffBanner
+          proposal={handoff}
+          running={chat.running}
+          onConfirm={() => void chat.confirmHandoff(handoff.targetKey)}
+          onDismiss={() => chat.setHandoff(null)}
+        />
+      )}
+      {/* 提示条在错误条之上：它解释的是「为什么它忘了刚才的话」，
+          排进正文之前用户才看得到。错误条讲的是「哪里坏了」，两者不抢位 */}
+      {chat.notice && (
+        <ChatNoticeBanner text={chat.notice} onDismiss={() => chat.setNotice(null)} />
+      )}
+      {error && <ChatErrorBanner text={error} />}
+      <ExecuteWorkbenchSlot chat={chat} />
+    </>
+  );
 }

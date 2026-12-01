@@ -26,7 +26,12 @@ import { hasNavigator } from '../agent-chat/message-nav-logic';
 import { ChatComposer } from '../agent-chat/ChatViews';
 import { AgentBar } from '../agent-chat/AgentBar';
 import { ExecuteWorkbench } from '../agent-chat/ExecWorkbench';
-import { ChatErrorBanner, WriteLedgerBanner, composerDisclaimer } from '../agent-chat/TopicBanners';
+import {
+  ChatErrorBanner,
+  ChatNoticeBanner,
+  WriteLedgerBanner,
+  composerDisclaimer,
+} from '../agent-chat/TopicBanners';
 import { HandoffBanner } from '../agent-chat/HandoffBanner';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import type { useT } from '../i18n';
@@ -357,6 +362,11 @@ function TopicBanners({
           onConfirm={() => void chat.confirmHandoff(handoff.targetKey)}
           onDismiss={() => chat.setHandoff(null)}
         />
+      )}
+      {/* 提示条在错误条之上：它解释的是「为什么它忘了刚才的话」，
+          排进正文之前用户才看得到。错误条讲的是「哪里坏了」，两者不抢位 */}
+      {chat.notice && (
+        <ChatNoticeBanner text={chat.notice} onDismiss={() => chat.setNotice(null)} />
       )}
       {error && <ChatErrorBanner text={error} />}
       <ExecuteWorkbenchSlot chat={chat} />

@@ -129,4 +129,19 @@ export type ChatEvent =
         requiresConfirm: boolean;
       };
     }
+  | {
+      /**
+       * 过程提示：**能力正常降级**，不是故障。
+       *
+       * 与 `error` 分开是有理由的：错误条是红的，用户看到会去查「是不是没装好」；
+       * 而这条要说的往往是「它重开了一条新会话，所以忘了刚才的话」——
+       * 那是正常发生的降级，去查安装只会白费力气。
+       *
+       * 与 `round-phase.note` 也不同：后者的生命周期是一轮，这条属于会话。
+       */
+      type: 'notice';
+      /** 提示级别（目前只有 info；预留以便日后加 warn 而不改协议） */
+      level: 'info';
+      message: string;
+    }
   | { type: 'error'; message: string };

@@ -53,6 +53,14 @@ export interface ChatStore {
   setRunning: React.Dispatch<React.SetStateAction<boolean>>;
   error: string | null;
   setError: React.Dispatch<React.SetStateAction<string | null>>;
+  /**
+   * 过程提示（能力正常降级）。
+   *
+   * 与 `error` 分开存放：两者颜色与含义都不同——错误是「坏了，去查」，
+   * 提示是「它重开了会话，所以忘了刚才的话」。混成一个字段就没法分开渲染。
+   */
+  notice: string | null;
+  setNotice: React.Dispatch<React.SetStateAction<string | null>>;
   /** 本轮改动账本；null = 没有可撤销的轮次（规划档 / 没动文件 / 已切走） */
   writeLedger: WriteLedgerState | null;
   setWriteLedger: React.Dispatch<React.SetStateAction<WriteLedgerState | null>>;
@@ -148,6 +156,7 @@ function useStateBundle() {
   const [thinking, setThinking] = useState<{ key: string; name: string } | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [writeLedger, setWriteLedger] = useState<WriteLedgerState | null>(null);
   const [roundInfo, setRoundInfo] = useState<RoundInfo | null>(null);
   const [handoff, setHandoff] = useState<HandoffProposal | null>(null);
@@ -184,6 +193,8 @@ function useStateBundle() {
     setRunning,
     error,
     setError,
+    notice,
+    setNotice,
     writeLedger,
     setWriteLedger,
     roundInfo,

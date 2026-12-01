@@ -243,6 +243,8 @@ export interface ChatEventPayload {
   mode?: ChatSessionMode;
   /** `round-phase` 专用：本轮附加说明（收敛判定结论等） */
   note?: string;
+  /** `notice` 专用：提示级别。只有 info —— 降级不是故障，不该画成红条 */
+  level?: 'info';
   /** `tool-progress` 专用：五类归一化后的动作 */
   kind?: 'read' | 'edit' | 'run' | 'search' | 'other';
   /** `tool-progress` 专用：文件路径 / 命令 / 查询词 */

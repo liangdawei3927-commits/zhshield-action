@@ -120,6 +120,18 @@ export interface SpokenResult {
   message: ChatMessage;
   costUsd: number;
   tokens?: number;
+  /**
+   * 本次发言是否**丢掉**了原有上下文。
+   *
+   * 两种情况会换掉会话 id，但含义完全不同：
+   * - 首次建会话：`agent.sessionId` 本来为空，没有可丢的东西，不算失忆。
+   * - 死会话重开：原 id 被换成新的，**上下文归零**——参谋是永久会话，
+   *   每次重开都是一次静默失忆，用户只看到「它好像忘了刚才的话」。
+   *
+   * 只有后者置 true，界面据此提示。把首次建会话也算进来会让每个新群
+   * 都弹一次「它失忆了」，用户立刻学会无视这条提示。
+   */
+  sessionReset?: boolean;
 }
 
 /**
@@ -231,6 +243,12 @@ export async function speakOnce(opts: SpeakOpts): Promise<SpokenResult> {
     ? await invokeChannel(opts, channel)
     : unsupportedChannel(agent);
 
+  // 会话 id 变了有两种情况，含义完全不同（见 `SpokenResult.sessionReset`）：
+  // - 原来为空 → 首次建会话，没什么可丢的
+  // - 原来非空 → 死会话被重开，上下文归零，这是一次**静默失忆**
+  const sessionReset =
+    Boolean(agent.sessionId) && Boolean(result.sessionId) && result.sessionId !== agent.sessionId;
+
   // 首次发言后拿到会话 id：续聊靠它，丢了就失忆
   if (result.sessionId && result.sessionId !== agent.sessionId) {
     setChatAgentSessionId(db, sessionId, agent.key, result.sessionId);
@@ -257,6 +275,7 @@ export async function speakOnce(opts: SpeakOpts): Promise<SpokenResult> {
     message: toChatMessage(row),
     costUsd: result.costUsd,
     tokens: result.tokens,
+    sessionReset,
   };
 }
 
@@ -403,6 +422,21 @@ async function runSerial(
  */
 /** 逐条推送「这家说完了」事件（两种模式共用同一套收尾口径） */
 function emitDone(opts: RoundOpts, results: SpokenResult[]): void {
+  // 失忆提示（17 号稿附录 D.3）：会话被重开导致上下文归零，必须让用户知道。
+  //
+  // 用 `notice` 而不是 `error`：这不是故障，是能力正常降级。画成红条会让
+  // 用户去查「是不是没装好」，而真实原因只是原会话在那边被清理了。
+  // 一次只发一条：同一轮里多家都重开时，逐条弹没意义。
+  const reset = results.filter((r) => r.sessionReset);
+  if (reset.length > 0) {
+    opts.emit(opts.win, {
+      type: 'notice',
+      level: 'info',
+      message:
+        `${reset.map((r) => r.agent.name).join('、')} 的原会话已失效，已自动重开新会话。` +
+        `上下文从头开始——它不记得重启前的对话了，需要的话把关键背景再说一遍。`,
+    });
+  }
   for (const r of results) {
     opts.emit(opts.win, {
       type: 'agent-done',

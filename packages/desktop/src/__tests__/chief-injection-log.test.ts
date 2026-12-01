@@ -1,0 +1,86 @@
+/**
+ * 注入留痕（17 号稿 §C.5「必须留痕」）。
+ *
+ * ## 为什么这条不能只靠人工检查
+ *
+ * 留痕是**审计设施**：它出错时不会有人报障，因为界面上什么都没变。
+ * 而它唯一的价值恰恰是「事后能回答参谋当时看到了什么」——等到真需要查
+ * 的时候，才发现日志里只有条数没有内容，或者压根没写，那就白记了。
+ *
+ * 所以这里锁三件事：内容真的写进去了、失败不打断业务、超限会轮转。
+ */
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const hoisted = vi.hoisted(() => ({ userData: '' }));
+
+vi.mock('electron', () => ({
+  app: {
+    getPath: (key: string) => (key === 'userData' ? hoisted.userData : hoisted.userData),
+  },
+}));
+
+import { logInjection, chiefOfStaffDir } from '../../electron/ipc/staff-session-opts';
+
+let dir: string;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'zh-injection-'));
+  hoisted.userData = dir;
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function logPath(): string {
+  return join(chiefOfStaffDir(), 'injection.log');
+}
+
+describe('logInjection', () => {
+  it('把注入内容本身写进日志，而不只是条数', () => {
+    logInjection('- 11-09 门禁不兼巡检', { sessionId: 's1' });
+
+    const text = readFileSync(logPath(), 'utf8');
+    // 内容必须在：只记「注入了 1 条」答不了「它当时为什么这么判」
+    expect(text).toContain('- 11-09 门禁不兼巡检');
+    expect(text).toContain('session=s1');
+  });
+
+  it('空档案也留一条，标明是空的而不是漏记', () => {
+    logInjection('');
+    const text = readFileSync(logPath(), 'utf8');
+    // 「没写日志」与「当时没有档案」是两件事，事后必须能区分
+    expect(text).toContain('档案缺失或索引为空');
+  });
+
+  it('多条按追加写，不覆盖前一条', () => {
+    logInjection('第一条');
+    logInjection('第二条');
+    const text = readFileSync(logPath(), 'utf8');
+    expect(text).toContain('第一条');
+    expect(text).toContain('第二条');
+  });
+
+  it('超过 2MB 轮转到 .1，只留上一份', () => {
+    // 先塞一个超限的旧日志
+    logInjection('x'.repeat(1024));
+    const big = 'y'.repeat(2 * 1024 * 1024 + 1);
+    writeFileSync(logPath(), big, 'utf8');
+
+    logInjection('轮转之后的新内容');
+
+    expect(existsSync(`${logPath()}.1`)).toBe(true);
+    const fresh = readFileSync(logPath(), 'utf8');
+    expect(fresh).toContain('轮转之后的新内容');
+    // 新文件里不该再含那一大坨
+    expect(fresh.length).toBeLessThan(10_000);
+  });
+
+  it('目录不可写时不抛错（审计失败不打断业务）', () => {
+    hoisted.userData = '/dev/null/definitely-not-writable';
+    expect(() => logInjection('任意内容')).not.toThrow();
+  });
+});

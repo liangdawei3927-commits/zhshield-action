@@ -14,7 +14,14 @@
  * - 档位拒绝：`execute` / `pipeline` 一旦放行，参谋就能改文件
  */
 import { app } from 'electron';
-import { existsSync, readFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import type { getStaffGroup } from '@zh/db';
 
@@ -73,6 +80,51 @@ export function staffMemoryBlock(): string {
   }
 }
 
+/** 注入日志单文件上限。超过就轮转，只留上一份 */
+const INJECTION_LOG_MAX = 2 * 1024 * 1024;
+
+/**
+ * 记一条注入留痕（17 号稿 §C.5「必须留痕」）。
+ *
+ * ## 为什么必须记内容本身，而不只是记「注入了几条」
+ *
+ * 事后要回答的问题是「参谋当时为什么这么判」。只记条数答不了这个——
+ * 档案每天都在变，同一个条数对应的可能是完全不同的内容。
+ *
+ * ## 为什么要轮转
+ *
+ * 每一轮都写一份完整索引（约 2KB），长期使用会无限增长。超上限时把
+ * 当前文件改名为 `.1`、新开一份：保留最近两份，够回答「刚才那次为什么」，
+ * 又不至于吃满磁盘。
+ *
+ * ## 为什么失败静默
+ *
+ * 写日志失败不该打断整轮对话。日志是审计设施，不是业务前提——
+ * 这与 `staffMemoryBlock` 读不到时返回空串是同一条原则。
+ */
+export function logInjection(content: string, meta: { sessionId?: string } = {}): void {
+  try {
+    const dir = chiefOfStaffDir();
+    // 档案目录可能还不存在（全新安装、用户从未建过档案）。不先建目录的话
+    // appendFileSync 会失败，而失败又会被下面的 catch 吞掉——日志看起来
+    // 在写，实际一条没有。这正是「审计设施静默失效」，比不写更糟。
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, 'injection.log');
+    try {
+      if (statSync(file).size > INJECTION_LOG_MAX) renameSync(file, `${file}.1`);
+    } catch {
+      // 文件还不存在，或改名失败：都不影响本次写入
+    }
+    const head = content === '' ? '(空：档案缺失或索引为空)' : content;
+    const entry =
+      `\n=== ${new Date().toISOString()} session=${meta.sessionId ?? '-'} ` +
+      `bytes=${Buffer.byteLength(content, 'utf8')} ===\n${head}\n`;
+    appendFileSync(file, entry, 'utf8');
+  } catch {
+    // 审计设施失败不打断业务
+  }
+}
+
 /** 参谋只做判断，不支持的两档 */
 const REJECTED_MODES = new Set(['execute', 'pipeline']);
 
@@ -103,5 +155,9 @@ export function staffRoundOpts(db: Db, isStaff: boolean): {
   memoryBlock?: string;
 } {
   if (!isStaff) return {};
-  return { workDir: chiefOfStaffDir(), memoryBlock: staffMemoryBlock() };
+  const memoryBlock = staffMemoryBlock();
+  // 留痕只写不读，返回值与不写日志时**完全一致**——群聊侧的空对象语义
+  // 也不能被这条副作用改变。
+  logInjection(memoryBlock);
+  return { workDir: chiefOfStaffDir(), memoryBlock };
 }

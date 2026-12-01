@@ -63,6 +63,42 @@ export function chiefOfStaffDir(): string {
 }
 
 /**
+ * 档案目录里的每一项，**只在这里拼一次**。
+ *
+ * ## 为什么值得单列一个函数
+ *
+ * 2026-12-01 排查时我自己在这个目录里迷路过：`index.md` 在根、档案正文在
+ * `profile/`、回测副本 `kit-tmp/` 也在根。当时按 `chief-of-staff/judgment-log.md`
+ * 去找，报「文件不存在」，一度以为档案丢了。
+ *
+ * 根因不是目录长得乱，而是**路径没有单一来源**：`index.md` 由 `staffMemoryBlock`
+ * 拼、`injection.log` 由 `logInjection` 拼、`profile/` 只在注释里提过。三处各写
+ * 各的，加第四个文件时必然再写第四处，而任何一处写错都不会报错——只会静默
+ * 读不到、静默写不进。
+ *
+ * 这里不搬动任何用户文件：目录布局是既成事实，档案是用户长期积累的东西，
+ * 为了「整洁」去挪它，收益远小于风险。要修的是代码，不是数据。
+ */
+export function archivePaths(): {
+  /** 档案根。也是参谋的 `workDir`——它据此读 `profile/` 里的正文 */
+  root: string;
+  /** 索引层：每轮注入的就是这一份 */
+  index: string;
+  /** 注入留痕 */
+  injectionLog: string;
+  /** 档案正文（judgment-log / identity / stance / bias-tags）所在目录 */
+  profileDir: string;
+} {
+  const root = chiefOfStaffDir();
+  return {
+    root,
+    index: join(root, 'index.md'),
+    injectionLog: join(root, 'injection.log'),
+    profileDir: join(root, 'profile'),
+  };
+}
+
+/**
  * 本轮要注入的档案片段。
  *
  * 只送**索引层**（`index.md`）而不是全量：档案会一直变厚，全量注入会让每轮
@@ -74,7 +110,7 @@ export function chiefOfStaffDir(): string {
  */
 export function staffMemoryBlock(): string {
   try {
-    return readFileSync(join(chiefOfStaffDir(), 'index.md'), 'utf8').trim();
+    return readFileSync(archivePaths().index, 'utf8').trim();
   } catch {
     return '';
   }
@@ -104,12 +140,12 @@ const INJECTION_LOG_MAX = 2 * 1024 * 1024;
  */
 export function logInjection(content: string, meta: { sessionId?: string } = {}): void {
   try {
-    const dir = chiefOfStaffDir();
+    const paths = archivePaths();
     // 档案目录可能还不存在（全新安装、用户从未建过档案）。不先建目录的话
     // appendFileSync 会失败，而失败又会被下面的 catch 吞掉——日志看起来
     // 在写，实际一条没有。这正是「审计设施静默失效」，比不写更糟。
-    mkdirSync(dir, { recursive: true });
-    const file = join(dir, 'injection.log');
+    mkdirSync(paths.root, { recursive: true });
+    const file = paths.injectionLog;
     try {
       if (statSync(file).size > INJECTION_LOG_MAX) renameSync(file, `${file}.1`);
     } catch {

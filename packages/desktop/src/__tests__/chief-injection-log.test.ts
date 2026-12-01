@@ -22,7 +22,7 @@ vi.mock('electron', () => ({
   },
 }));
 
-import { logInjection, chiefOfStaffDir } from '../../electron/ipc/staff-session-opts';
+import { logInjection, chiefOfStaffDir, archivePaths } from '../../electron/ipc/staff-session-opts';
 
 let dir: string;
 
@@ -82,5 +82,24 @@ describe('logInjection', () => {
   it('目录不可写时不抛错（审计失败不打断业务）', () => {
     hoisted.userData = '/dev/null/definitely-not-writable';
     expect(() => logInjection('任意内容')).not.toThrow();
+  });
+});
+
+describe('archivePaths：路径的单一来源', () => {
+  it('所有档案文件都在同一个根下，不会各自拼到别处', () => {
+    const p = archivePaths();
+    // 这条锁的是 2026-12-01 那次排查的根因：index / injection.log / profile
+    // 曾由三处各写各的，任一处写错都不会报错，只会静默读不到。
+    expect(p.index).toBe(join(p.root, 'index.md'));
+    expect(p.injectionLog).toBe(join(p.root, 'injection.log'));
+    expect(p.profileDir).toBe(join(p.root, 'profile'));
+    expect(p.root).toBe(chiefOfStaffDir());
+  });
+
+  it('logInjection 真的写到 archivePaths 声明的位置', () => {
+    logInjection('定位一致性');
+    // 断言而不是假设：两处若各拼一个路径，测试会在这里失败，
+    // 而不是等到某天用户问「为什么日志里什么都没有」
+    expect(readFileSync(archivePaths().injectionLog, 'utf8')).toContain('定位一致性');
   });
 });

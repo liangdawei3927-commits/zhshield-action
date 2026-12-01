@@ -84,6 +84,17 @@ describe('memoryBlock（17 号稿 §C.5）', () => {
     expect(p).toContain('档案里没有依据');
   });
 
+  it('要求按来源分级，回溯条不得说成「你说过」（P0-2）', () => {
+    const p = buildChatPrompt({ ...base, memoryBlock: '- 某条判断 【回溯】' });
+    // 两种标记的含义必须都写进提示词，否则标记只是装饰
+    expect(p).toContain('【亲口】');
+    expect(p).toContain('【回溯】');
+    // 「亲口」可直接引用，「回溯」不得冒充用户原话——这是 12-01 那次
+    // 「引着假出处自信地答反」的直接对策
+    expect(p).toContain('不得说成「你说过」');
+    expect(p).toContain('以当场为准');
+  });
+
   it('首次发言与非首次发言两条分支都注入', () => {
     const first = buildChatPrompt({ ...base, memoryBlock: '- 甲' });
     const later = buildChatPrompt({ ...base, firstTime: false, memoryBlock: '- 甲' });

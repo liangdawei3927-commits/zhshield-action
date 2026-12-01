@@ -3,7 +3,8 @@ import { SectionTitle } from './sidebar-common';
 import { BounceCard } from '../ui/Bounce';
 import { MiniSectionIcon } from '../ui/Icons';
 import { useT, useI18n, SUPPORTED_LANGUAGES } from '../../i18n';
-import { useTheme, type ThemeMode } from '../../hooks/useTheme';
+import { useThemeMode } from '../../contexts/ThemeContext';
+import type { ThemeMode } from '../../hooks/useTheme';
 import { useAppVersion } from '../../hooks/useAppVersion';
 import type { LanguageCode } from '@zh/i18n';
 
@@ -18,7 +19,8 @@ const LANGUAGE_DEFAULT_ORDER: readonly LanguageCode[] = ['en', 'zh-Hans', 'zh-Ha
 
 export function ThemeSection() {
   const t = useT();
-  const { mode, setMode } = useTheme();
+  // 模式状态来自应用根部的 ThemeProvider；本分区只负责展示与切换
+  const { mode, setMode } = useThemeMode();
   return (
     <section>
       <SectionTitle

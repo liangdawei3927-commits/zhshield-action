@@ -2,7 +2,7 @@
 import { augmentProcessPath } from './env';
 augmentProcessPath();
 
-import { app, BrowserWindow, ipcMain, dialog, shell, session } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, shell, session, nativeTheme } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { t, initI18n, setLanguage, resolveLanguage } from '@zh/i18n';
@@ -114,6 +114,18 @@ function isSelfNavigation(url: string): boolean {
   }
 }
 
+/**
+ * 窗口底色：跟随系统深浅外观。
+ *
+ * 曾写死 `#FFFFFF`，深色系统下窗口从创建到首帧之间会闪一块白 —— 这一层是 Chromium
+ * 自己的底板，不归渲染进程的 `<html data-theme>` 管。取 `index.css` 两个主题的
+ * `--zh-bg-primary`（浅 #F5F8F7 / 深 #152220）；用户显式选了与系统相反的主题时仍可能
+ * 有极短色差，但都不会是刺眼的纯白。
+ */
+function windowBackgroundColor(): string {
+  return nativeTheme.shouldUseDarkColors ? '#152220' : '#F5F8F7';
+}
+
 function createWindow() {
   const window = new BrowserWindow({
     width: 1200,
@@ -129,7 +141,7 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
     },
-    backgroundColor: '#FFFFFF',
+    backgroundColor: windowBackgroundColor(),
     show: false,
   });
   setMainWindow(window);

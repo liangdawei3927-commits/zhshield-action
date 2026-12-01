@@ -48,12 +48,21 @@ export function EmptyTopicView({
   group,
   verifyScope,
   onRetry,
+  hasGroups = false,
 }: {
   group: ChatGroupSummary | null;
   /** 正在核实的范围（如「重复代码 213 处」）；无核实任务时为空 */
   verifyScope?: string | null;
   /** 会话没建起来时重试一次（不是「新开话题」：一个群本来就只有这个会话） */
   onRetry: () => void;
+  /**
+   * 左侧已经有群、只是没有选中。
+   *
+   * 冷启动时若有未读的群，不会自动进任何一个（口径见 `chat-read-policy.ts`），
+   * 中间区就落在这个状态。此时说「创建一个 Agent 群聊」是错的
+   * —— 群明明在左边列着，用户会以为自己的群没了。
+   */
+  hasGroups?: boolean;
 }) {
   return (
     <div className="flex-1 flex flex-col items-center justify-center px-8 text-center">
@@ -62,12 +71,16 @@ export function EmptyTopicView({
           ? `正在为「${verifyScope}」准备 Agent 群聊…`
           : group
             ? `正在打开「${group.name}」…`
-            : '创建一个 Agent 群聊'}
+            : hasGroups
+              ? '在左侧选择一个群聊'
+              : '创建一个 Agent 群聊'}
       </p>
       <p className="text-[13px] text-zh-ink m-0 max-w-[380px] leading-relaxed">
         {verifyScope
           ? '正在挑选可用的模型并建立会话，马上把问题发出去。'
-          : '马上进入多 Agent 协同交流。'}
+          : hasGroups
+            ? '有未读消息的群会亮红点，点进去即视为已读。'
+            : '马上进入多 Agent 协同交流。'}
       </p>
       {group && (
         <button

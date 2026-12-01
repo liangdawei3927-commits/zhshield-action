@@ -25,6 +25,7 @@ import {
 import type { GroupMember } from './chat-contract';
 import type { ChatGroupSummary } from './chat-contract';
 import { parseMentions } from './chat-core';
+import { pickBootGroup, shouldAdvanceReadPoint } from './chat-read-policy';
 import { resolveGroupSession } from './chat-session-sync';
 import { getBridge, getGroupsBridge } from './chat-bridge-types';
 import { attachmentLimitError, mergeAttachments, type PendingAttachment } from './chat-attachments';
@@ -108,6 +109,25 @@ export function useSessionSync(opts: {
 }
 
 /**
+ * 窗口是否可见（`document.visibilityState`）。
+ *
+ * 只在这里读一次、以状态发布，避免每个用到「读没读」的地方各自挂监听
+ * —— 监听一多，顺序就没人说得清。非浏览器环境（node 测试 / SSR）没有
+ * 「用户在别的应用里」这回事，一律视为可见。
+ */
+function useDocumentVisible(): boolean {
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const sync = (): void => setVisible(document.visibilityState !== 'hidden');
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => document.removeEventListener('visibilitychange', sync);
+  }, []);
+  return visible;
+}
+
+/**
  * 群行第二行要显示「最后一条发言」，消息一变就得重算一次群摘要。
  *
  * 只在**条数**变化时拉：流式增量的每个字都拉会把 IPC 打满，而预览本来
@@ -116,22 +136,30 @@ export function useSessionSync(opts: {
  * 顺带把「当前打开着的群」标成已读：用户正看着它，新消息一落库就推进
  * 已读位点。否则切到别的群时，侧边栏会给自己刚读完的群亮红点 ——
  * 看上去就是「明明刚看完，却说有新消息」。
+ *
+ * **但只在窗口可见时推进**：最小化或切到别的应用时 Agent 还在说话，
+ * 用户没看见，不能替他清红点（口径见 `chat-read-policy.ts`）。
+ * 窗口重新可见时 effect 会重跑一次，那一刻把当前群补标成已读 ——
+ * 用户回来了，消息就在眼前，这才是「读到」。
  */
 function useGroupPreviewSync(opts: {
   reload: () => Promise<void>;
   messageCount: number;
   activeGroupId: string | null;
+  documentVisible: boolean;
 }): void {
-  const { reload, messageCount, activeGroupId } = opts;
+  const { reload, messageCount, activeGroupId, documentVisible } = opts;
   const syncedRef = useRef(false);
   useEffect(() => {
     if (!syncedRef.current) {
       syncedRef.current = true;
       return;
     }
-    if (activeGroupId) void getGroupsBridge()?.markRead(activeGroupId);
+    if (activeGroupId && shouldAdvanceReadPoint({ activeGroupId, documentVisible })) {
+      void getGroupsBridge()?.markRead(activeGroupId);
+    }
     void reload();
-  }, [messageCount, reload, activeGroupId]);
+  }, [messageCount, reload, activeGroupId, documentVisible]);
 }
 
 /** 页面级副作用与选中逻辑（滚到底 / 首次建群 / 成员刷新 + 会话对齐） */
@@ -180,8 +208,10 @@ export function useChatPageEffects(opts: {
     }
     bootedRef.current = true;
     if (activeGroupId === null) {
-      const first = groups.groups[0];
-      if (first) groups.selectGroup(first.id);
+      // 跳过有未读的群（口径见 `pickBootGroup`）：冷启动的自动选中不是「读」动作，
+      // 全都有未读时停在列表，让红点由用户自己消化
+      const bootId = pickBootGroup(groups.groups);
+      if (bootId) groups.selectGroup(bootId);
     }
   }, [groups, chat.loading, activeGroupId]);
 
@@ -194,10 +224,12 @@ export function useChatPageEffects(opts: {
   }, [activeGroupId, groups.loadMembers]);
 
   const { retry } = useSessionSync({ activeGroupId, chat });
+  const documentVisible = useDocumentVisible();
   useGroupPreviewSync({
     reload: groups.reload,
     messageCount: chat.messages.length,
     activeGroupId,
+    documentVisible,
   });
 
   return { bottomRef, retry };

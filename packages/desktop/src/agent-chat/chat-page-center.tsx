@@ -58,6 +58,7 @@ export function ChatCenter({ vm }: { vm: ChatPageVm }) {
       ) : vm.chat.activeId === null ? (
         <EmptyTopicView
           group={vm.activeGroup}
+          hasGroups={vm.groups.groups.length > 0}
           verifyScope={vm.verify.request ? verifyScopeLabel(vm.verify.request) : null}
           onRetry={vm.retry}
         />

@@ -4,13 +4,16 @@
  * 从 `chat-page-views.tsx` 抽成独立文件，只为给那个文件减行 —— 它原本把
  * 「面板 / 公告浮层 / 滚动区 / 导航」四种结构塞在一起，越过 400 行门禁。
  * 这里只管「滚动区里画什么」，与面板、公告浮层无关。
+ *
+ * 执行 / 流水线的「执行工作台」也画在这里、跟在最后一条消息之后（2026-12-02
+ * 用户要求）：它讲的是这一轮在干什么，接在发言后读着才顺；钉在顶部会和正文割裂。
  */
 import type { RefObject } from 'react';
 import type { useChat } from './chat-logic';
 import type { ChatMessage } from './chat-core';
 import type { useT } from '../i18n';
 import { MessageStream } from './MessageStream';
-import { TodoPanel, ToolTrace } from './ExecWorkbench';
+import { ExecuteWorkbench, TodoPanel, ToolTrace } from './ExecWorkbench';
 
 type T = ReturnType<typeof useT>;
 
@@ -60,7 +63,7 @@ export function MessageScrollBody({
       <div className={`py-4 pl-5 flex-1 flex flex-col ${withNav ? 'pr-7' : 'pr-5'}`}>
         {empty && <MessageEmptyHint centered={centered} t={t} />}
 
-        {/* 只给讨论档：执行档 / 流水线的信息已经在栏头那块工作台里了，
+        {/* 只给讨论档：执行档 / 流水线的信息由下方工作台承载，
             这里再画一遍就是同一批调用出现两次（2026-11-28 截图中确认） */}
         {chat.mode !== 'execute' && chat.mode !== 'pipeline' && (
           <>
@@ -76,6 +79,24 @@ export function MessageScrollBody({
           onEditMessage={onEditMessage}
           onRetractMessage={onRetractMessage}
         />
+        {/* 执行 / 流水线的工作台跟在最后一条消息下面，而不是钉在顶部：
+            它描述的是「这一轮在干什么」，读起来本就该接在发言之后；
+            置顶时它顶着聊天记录、和正文割裂（用户 2026-12-02 的反馈）。
+            开合与栏头都在组件内部，这里只负责带上当前这轮的数据。 */}
+        {chat.mode !== 'execute' && chat.mode !== 'pipeline' ? null : (
+          <div className="mt-3.5">
+            <ExecuteWorkbench
+              progress={chat.toolProgress}
+              todos={chat.todos}
+              running={chat.running}
+              roundLabel={
+                chat.roundInfo
+                  ? `第 ${chat.roundInfo.round} 步${chat.running ? '' : ' · 已结束'}`
+                  : undefined
+              }
+            />
+          </div>
+        )}
       </div>
     </div>
   );

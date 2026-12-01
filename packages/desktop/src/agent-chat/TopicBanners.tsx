@@ -9,7 +9,6 @@ import { pickChatDisclaimer } from './chat-permission';
 import type { RoundCapBlock, WriteLedgerState } from './chat-contract';
 import { CHAT_ROUND_EXTEND_STEP } from './chat-session-mode';
 import type { useChat } from './chat-logic';
-import { ExecuteWorkbench } from './ExecWorkbench';
 import { HandoffBanner } from './HandoffBanner';
 import type { useT } from '../i18n';
 
@@ -184,24 +183,6 @@ export function composerDisclaimer(permission: ChatPermission | undefined, t: T)
   });
 }
 
-export function ExecuteWorkbenchSlot({ chat }: { chat: ReturnType<typeof useChat> }) {
-  // 流水线也要工作台：用户要看着执行者改了哪些文件、审查者验了什么
-  if (chat.mode !== 'execute' && chat.mode !== 'pipeline') return null;
-  const label = chat.roundInfo
-    ? `第 ${chat.roundInfo.round} 步${chat.running ? '' : ' · 已结束'}`
-    : undefined;
-  return (
-    <div className="shrink-0 px-5 pt-2">
-      <ExecuteWorkbench
-        progress={chat.toolProgress}
-        todos={chat.todos}
-        running={chat.running}
-        roundLabel={label}
-      />
-    </div>
-  );
-}
-
 /** 顶部一条条：改动账本 → 交接 → 提示 → 上限 → 错误（顺序即优先级） */
 export function TopicBanners({
   ledger,
@@ -251,7 +232,6 @@ export function TopicBanners({
         />
       )}
       {error && <ChatErrorBanner text={error} />}
-      <ExecuteWorkbenchSlot chat={chat} />
     </>
   );
 }

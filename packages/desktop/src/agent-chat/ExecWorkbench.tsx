@@ -8,7 +8,9 @@
  * `ToolTrace`（讨论档的一行轻提示）与 `ExecuteWorkbench`（执行档的常驻面板）
  * 放在一起：两者看的是同一种数据，差别只在密度，分开反而要各自导一遍类型。
  */
+import { useState } from 'react';
 import type { TodoItemView, ToolProgressItem } from './chat-contract';
+import { ComposerGlyph } from './composer-glyphs';
 
 /** 五类工具动作的中文标签：用户在时间线上看到的是「读 / 改 / 跑 / 查」 */
 const TOOL_LABEL: Record<ToolProgressItem['kind'], string> = {
@@ -162,6 +164,11 @@ export function ExecuteWorkbench({
   /** 栏头文案：「第 N 步 · 执行」；不传则不显示 */
   roundLabel?: string;
 }) {
+  // 折叠只影响「时间线 / 待办」正文，栏头（标题 + 轮次 + 状态）始终在：
+  // 收起后用户仍要看得出「这是执行工作台、跑到第几步、还在不在跑」。
+  // 默认展开 —— 工作台的价值就是一眼看到它在干什么，先藏起来等于没有。
+  const [open, setOpen] = useState(true);
+
   const groups = Object.entries(progress).filter(([, list]) => list.length > 0);
   const todoGroups = Object.entries(todos).filter(([, list]) => list.length > 0);
   if (groups.length === 0 && todoGroups.length === 0) return null;
@@ -170,9 +177,27 @@ export function ExecuteWorkbench({
     <section
       className="mb-3 rounded-xl border border-zh-line bg-zh-panel"
       data-testid="execute-workbench"
+      data-open={open ? 'true' : 'false'}
     >
-      <header className="flex items-center justify-between border-b border-zh-line px-3 py-2">
-        <span className="text-[12px] font-medium text-zh-ink">执行工作台</span>
+      {/* 栏头本身是折叠开关：整条都能点，比只点一个 12px 的小箭头好按得多 */}
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between border-b border-zh-line px-3 py-2 bg-transparent text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
+        data-testid="workbench-toggle"
+      >
+        <span className="flex items-center gap-1.5 text-[12px] font-medium text-zh-ink">
+          {/* 箭头随开合旋转：右边（收起态）朝右，展开后朝下，形状本身说明可点 */}
+          <span
+            className={`inline-flex text-zh-ink-2 transition-transform duration-150 ${
+              open ? 'rotate-0' : '-rotate-90'
+            }`}
+          >
+            <ComposerGlyph kind="chevron" />
+          </span>
+          执行工作台
+        </span>
         <span className="flex items-center gap-2 text-[11px] text-zh-ink-2">
           {roundLabel && <span data-testid="workbench-round">{roundLabel}</span>}
           {running && (
@@ -182,14 +207,18 @@ export function ExecuteWorkbench({
             </span>
           )}
         </span>
-      </header>
+      </button>
 
-      {todoGroups.map(([key, list]) => (
-        <WorkbenchTodoGroup key={`todo-${key}`} groupKey={key} list={list} />
-      ))}
-      {groups.map(([key, list]) => (
-        <WorkbenchTraceGroup key={`trace-${key}`} groupKey={key} list={list} />
-      ))}
+      {open && (
+        <>
+          {todoGroups.map(([key, list]) => (
+            <WorkbenchTodoGroup key={`todo-${key}`} groupKey={key} list={list} />
+          ))}
+          {groups.map(([key, list]) => (
+            <WorkbenchTraceGroup key={`trace-${key}`} groupKey={key} list={list} />
+          ))}
+        </>
+      )}
     </section>
   );
 }

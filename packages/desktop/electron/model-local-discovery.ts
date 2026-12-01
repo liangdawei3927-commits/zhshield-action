@@ -37,6 +37,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { runChild } from './agent-spawn';
+import { createCachedPromise } from './cached-promise';
 import { bareModelName, narrowToOwnVendor } from '../src/agent-chat/model-vendor';
 
 /** 一个通道的发现规格 */
@@ -185,20 +186,8 @@ async function discoverOne(spec: DiscoverySpec): Promise<string[]> {
 /** 全部通道的发现结果：provider → 本机读到的模型名（读不到的为空数组） */
 export type ModelDiscovery = Record<string, string[]>;
 
-/** 进程级缓存（与通道探测同一理由：菜单每开一次就要一次，不能每次都读盘 + 起子进程） */
-interface DiscoveryCache {
-  at: number;
-  promise: Promise<ModelDiscovery>;
-}
-
 const DISCOVERY_STATE_KEY = Symbol.for('zh.model-discovery.state.v1');
 const DISCOVERY_TTL_MS = 60_000;
-
-function discoveryState(): { cache: DiscoveryCache | null } {
-  const g = globalThis as unknown as Record<symbol, { cache: DiscoveryCache | null }>;
-  g[DISCOVERY_STATE_KEY] ??= { cache: null };
-  return g[DISCOVERY_STATE_KEY];
-}
 
 /** 裸发现（不走缓存）：每次都真读一遍，供单测与缓存失效后的重试用 */
 export async function discoverLocalModels(): Promise<ModelDiscovery> {
@@ -213,22 +202,16 @@ export async function discoverLocalModels(): Promise<ModelDiscovery> {
 /**
  * 带缓存的本机模型清单（**生产调用方都该用这个**）。
  *
- * 失败不写缓存：一次读盘抖动不该把清单冻住一分钟。
+ * 缓存语义与通道探测同源（`cached-promise.ts`）：进程级 single-flight + 60s TTL，
+ * 失败不留缓存 —— 菜单每开一次都会读，一次读盘抖动不该把清单冻住一分钟。
  */
-export function discoverLocalModelsCached(): Promise<ModelDiscovery> {
-  const state = discoveryState();
-  const cached = state.cache;
-  if (cached && Date.now() - cached.at < DISCOVERY_TTL_MS) return cached.promise;
+const discoveryCache = createCachedPromise(
+  DISCOVERY_STATE_KEY,
+  DISCOVERY_TTL_MS,
+  discoverLocalModels,
+);
 
-  const promise = discoverLocalModels().catch((err: unknown) => {
-    state.cache = null;
-    throw err;
-  });
-  state.cache = { at: Date.now(), promise };
-  return promise;
-}
+export const discoverLocalModelsCached = discoveryCache.get;
 
 /** 单测用：清掉缓存（进程级状态，测试之间必须隔离） */
-export function resetModelDiscoveryCacheForTest(): void {
-  discoveryState().cache = null;
-}
+export const resetModelDiscoveryCacheForTest = discoveryCache.reset;

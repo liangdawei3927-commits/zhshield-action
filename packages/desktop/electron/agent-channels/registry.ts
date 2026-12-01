@@ -3,6 +3,7 @@
  *
  * 加一家厂商只需在这里注册，调度层与 UI 无需改动 —— 这是做适配层的目的。
  */
+import { createCachedPromise } from '../cached-promise';
 import { claudeChannel } from './claude';
 import { codexChannel } from './codex';
 import { cursorChannel } from './cursor';
@@ -85,12 +86,6 @@ export function verifyCommand(provider: string): string | null {
   }
 }
 
-/** 探测结果的进程内缓存（single-flight + TTL） */
-interface ProbeCache {
-  at: number;
-  promise: Promise<Awaited<ReturnType<typeof probeAll>>>;
-}
-
 /**
  * 探测缓存必须**进程级共享**。
  *
@@ -102,12 +97,6 @@ interface ProbeCache {
  */
 const PROBE_STATE_KEY = Symbol.for('zh.channel-probe.state.v1');
 
-function probeState(): { cache: ProbeCache | null } {
-  const g = globalThis as unknown as Record<symbol, { cache: ProbeCache | null }>;
-  g[PROBE_STATE_KEY] ??= { cache: null };
-  return g[PROBE_STATE_KEY];
-}
-
 /**
  * 缓存多久算过期。
  *
@@ -116,6 +105,8 @@ function probeState(): { cache: ProbeCache | null } {
  * 且与 `chat-judge.ts` 原有的 TTL 一致。
  */
 const PROBE_TTL_MS = 60_000;
+
+const probeCache = createCachedPromise(PROBE_STATE_KEY, PROBE_TTL_MS, probeAll);
 
 /**
  * 探测全部通道（带进程内 single-flight + TTL）。
@@ -127,24 +118,10 @@ const PROBE_TTL_MS = 60_000;
  * 两次可能重叠 —— 不合并的话第二次会排在第一次后面再起七个进程，
  * 界面上的橙点于是「灭了又亮」。
  */
-export function probeAllCached(): Promise<Awaited<ReturnType<typeof probeAll>>> {
-  const state = probeState();
-  const cached = state.cache;
-  if (cached && Date.now() - cached.at < PROBE_TTL_MS) return cached.promise;
-
-  const promise = probeAll().catch((err: unknown) => {
-    // 失败不留缓存：下一次要真重试，否则一次抖动会把七家冻住一分钟
-    state.cache = null;
-    throw err;
-  });
-  state.cache = { at: Date.now(), promise };
-  return promise;
-}
+export const probeAllCached = probeCache.get;
 
 /** 单测用：清掉探测缓存（进程级状态，测试之间必须隔离） */
-export function resetChannelProbeCacheForTest(): void {
-  probeState().cache = null;
-}
+export const resetChannelProbeCacheForTest = probeCache.reset;
 
 /** 探测全部通道的可用性（裸探测：每调一次就起七个进程，业务方请用 probeAllCached） */
 export async function probeAll(): Promise<

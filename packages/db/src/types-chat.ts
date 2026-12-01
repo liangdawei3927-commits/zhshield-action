@@ -80,6 +80,14 @@ export interface ChatSessionRow {
    * 语义是「本轮全员发言均已落库」的次数，用户触发与自动续跑都算。
    */
   round_seq: number;
+  /**
+   * 手动解除轮次上限时额外获得的轮次数（迁移 026）。
+   *
+   * 有效上限 = `CHAT_MAX_ROUNDS` + 本值。用「额外额度」而不是「把上限改成另一个绝对值」：
+   * 上限常量将来若调整（比如产品上把讨论改成 8 轮），已续过额度的话题应当跟着
+   * 平移，而不是被一个写死的旧绝对值锁住。
+   */
+  round_cap_extra: number;
   created_at: string;
   updated_at: string;
 }

@@ -10,7 +10,7 @@
  */
 import { useCallback } from 'react';
 import type { ChatAgent, ChatMessage, ChatPermission } from './chat-core';
-import type { TodoItemView, ToolProgressItem, UndoRoundReply, WriteLedgerState } from './chat-contract';
+import type { TodoItemView, RoundCapBlock, ToolProgressItem, UndoRoundReply, WriteLedgerState } from './chat-contract';
 import type { PendingAttachment } from './chat-attachments';
 import type { ChatSessionMode } from './chat-session-mode';
 import type { StreamingMap } from './chat-logic';
@@ -47,6 +47,12 @@ interface ChatActionsOpts {
   setThinking: (v: { key: string; name: string } | null) => void;
   setStreaming: (v: StreamingMap) => void;
   setError: (v: string | null) => void;
+  /**
+   * 「已达轮次上限」的可解除状态（null = 没有）。
+   *
+   * 与 `setError` 分开：错误条没有出路，这条要带一颗「再续 N 轮」的按钮。
+   */
+  setCapBlock: (v: RoundCapBlock | null) => void;
   /** 撤销成功后清掉「可撤销」提示；null 表示当前没有待撤销的轮次 */
   setWriteLedger: (v: WriteLedgerState | null) => void;
   /** 发新任务时清空上一条任务的工具进度时间线 */
@@ -190,6 +196,9 @@ async function dispatchSend(
 
   opts.setError(null);
   opts.setRunning(true);
+  // 发得出去就说明上限已经不挡路了（可能刚续过额度）：横幅必须收掉，
+  // 否则界面会一直挂着「已达上限」，而用户明明已经发出去了
+  opts.setCapBlock(null);
   const res = await bridge.send({
     sessionId,
     text,
@@ -201,12 +210,60 @@ async function dispatchSend(
   });
   if (!res.ok) {
     opts.setRunning(false);
+    // 上限拦截：这句话**没有**落库（拦截早于落库），正文只剩这里的一份，
+    // 所以把它交给 `capBlock` 让用户点完按钮后能拿回原文；其余失败照旧走错误条
+    // （那类失败的用户发言其实已经落库，正文不会丢）。
+    if (res.capReached === true) {
+      opts.setCapBlock({
+        message: res.error ?? '已达本会话的轮次上限',
+        cap: typeof res.cap === 'number' ? res.cap : 0,
+        text,
+      });
+      return;
+    }
     opts.setError(res.error ?? '发送失败');
     return;
   }
   if (res.userMessage) {
     opts.setMessages((prev) => [...prev, res.userMessage as ChatMessage]);
   }
+}
+
+/**
+ * 手动解除轮次上限（「再续 10 轮」）。
+ *
+ * 只解锁，不重发：被拦下的正文已经退回输入框（`capBlock.text`），
+ * 用户点完按钮往往想改一句再发。解除成功后清掉横幅与错误条，
+ * 输入框里那句话可直接按发送。
+ */
+async function dispatchReleaseRoundCap(opts: ChatActionsOpts): Promise<void> {
+  const live = currentSession({ activeIdRef: opts.activeIdRef });
+  const bridge = getBridge();
+  if (!live || !bridge) {
+    opts.setError('当前版本未启用解除上限接口，请重启应用。');
+    return;
+  }
+  const res = await bridge.extendRoundCap({ sessionId: live.sessionId });
+  if (!res.ok) {
+    opts.setError(res.error ?? '解除上限失败');
+    return;
+  }
+  opts.setError(null);
+  opts.setCapBlock(null);
+}
+
+/**
+ * 停止当前轮：中止不得留任何闪烁（13 号稿 2.2）。
+ *
+ * 还停在 working / stalled 的立刻回 idle；done / failed 保留 —— 它们是刚刚
+ * 真实发生的事实，抹掉会让用户以为这一轮根本没发生过。
+ */
+async function dispatchStop(opts: ChatActionsOpts): Promise<void> {
+  await getBridge()?.stop();
+  opts.setRunning(false);
+  opts.setThinking(null);
+  opts.setStreaming({});
+  opts.setAgentStatus(leaveWorking);
 }
 
 /**
@@ -268,15 +325,7 @@ export function useChatActions(opts: ChatActionsOpts) {
     [activeIdRef, opts],
   );
 
-  const stop = useCallback(async () => {
-    await getBridge()?.stop();
-    opts.setRunning(false);
-    opts.setThinking(null);
-    opts.setStreaming({});
-    // 中止不得留任何闪烁（13 号稿 2.2）：还停在 working / stalled 的
-    // 立刻回 idle。done / failed 保留 —— 它们是刚刚真实发生的事实。
-    opts.setAgentStatus(leaveWorking);
-  }, [opts]);
+  const stop = useCallback(async () => dispatchStop(opts), [opts]);
 
   /**
    * 收束：不动 running / streaming 状态 —— 当前轮还在跑，结论随后才来。
@@ -323,5 +372,18 @@ export function useChatActions(opts: ChatActionsOpts) {
     [opts],
   );
 
-  return { send, stop, conclude, saveAgent, removeAgent, undoRound, retractMessage, confirmHandoff };
+  /** 手动解除轮次上限（「再续 10 轮」按钮） */
+  const releaseRoundCap = useCallback(async () => dispatchReleaseRoundCap(opts), [opts]);
+
+  return {
+    send,
+    stop,
+    conclude,
+    saveAgent,
+    removeAgent,
+    undoRound,
+    retractMessage,
+    confirmHandoff,
+    releaseRoundCap,
+  };
 }

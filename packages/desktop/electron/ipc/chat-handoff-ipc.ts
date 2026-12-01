@@ -19,6 +19,7 @@ import {
   clearChatHandoffLinks,
   getChatSession,
   getChatSessionRound,
+  getChatSessionRoundCapExtra,
   listChatHandoffLinks,
   listChatMessages,
   setChatSessionRound,
@@ -34,7 +35,7 @@ import {
 } from '../../src/agent-chat/chat-handoff';
 import { normalizeChatPermission, type ChatAgent, type ChatMessage } from '../../src/agent-chat/chat-core';
 import {
-  CHAT_MAX_ROUNDS,
+  effectiveRoundCap,
   normalizeSessionMode,
   roundBudgetRejection,
   roundPhase,
@@ -149,6 +150,8 @@ interface ConfirmRoundContext {
   sessionId: string;
   mode: ReturnType<typeof normalizeSessionMode>;
   round: number;
+  /** 本会话的有效轮次上限（硬顶 + 手动解除额度），徽标分母要用它 */
+  cap: number;
   agents: readonly ChatAgent[];
   emit: (win: BrowserWindow, e: ChatEvent) => void;
 }
@@ -176,8 +179,8 @@ function reportConfirmRound(ctx: ConfirmRoundContext, summary: RoundSummary): vo
   ctx.emit(ctx.win, {
     type: 'round-phase',
     round: ctx.round,
-    cap: CHAT_MAX_ROUNDS,
-    phase: roundPhase(ctx.mode, ctx.round),
+    cap: ctx.cap,
+    phase: roundPhase(ctx.mode, ctx.round, ctx.cap),
     mode: ctx.mode,
     note: stop.stop ? stop.reason : '这一步没有给出验收结论，可点确认继续下一步',
   });
@@ -202,7 +205,9 @@ async function handleConfirmHandoff(
 
   const startingRound = getChatSessionRound(db, payload.sessionId) + 1;
   const mode = normalizeSessionMode(payload.mode);
-  const capError = roundBudgetRejection(startingRound - 1, mode);
+  // 有效上限要跟着会话走：用户手动解除过上限时，交接确认不能还按 10 轮拦
+  const roundCap = effectiveRoundCap(getChatSessionRoundCapExtra(db, payload.sessionId));
+  const capError = roundBudgetRejection(startingRound - 1, mode, roundCap);
   if (capError) return { ok: false, error: capError };
 
   const controller = deps.running.start(win.id, payload.sessionId);
@@ -231,6 +236,7 @@ async function handleConfirmHandoff(
       permission,
       mode,
       round: startingRound,
+      roundCap,
       handoff: { fromName: from.name, reason: handoff.reason, next: handoff.next },
       announcement: deps.announcementOf(db, session.group_id),
       mcp,
@@ -238,7 +244,16 @@ async function handleConfirmHandoff(
     });
     if (!controller.signal.aborted) {
       reportConfirmRound(
-        { db, win, sessionId: payload.sessionId, mode, round: startingRound, agents, emit: deps.emit },
+        {
+          db,
+          win,
+          sessionId: payload.sessionId,
+          mode,
+          round: startingRound,
+          cap: roundCap,
+          agents,
+          emit: deps.emit,
+        },
         summary,
       );
     }

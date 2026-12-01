@@ -32,19 +32,13 @@ import { ipcMain, BrowserWindow, app } from 'electron';
 import { join } from 'node:path';
 import {
   appendChatMessage,
-  createChatSession,
   deleteChatAgent,
-  deleteChatMessage,
-  deleteChatSession,
   getChatGroup,
-  getChatMessage,
   getChatSession,
   getChatSessionRound,
+  getChatSessionRoundCapExtra,
   listChatAgents,
   listChatMessages,
-  listChatSessions,
-  renameChatSession,
-  touchChatGroup,
   upsertChatAgent,
 } from '@zh/db';
 import {
@@ -65,6 +59,7 @@ import type {
 } from '../../src/agent-chat/chat-contract';
 import {
   countUserRounds,
+  effectiveRoundCap,
   normalizeSessionMode,
   roundBudgetRejection,
 } from '../../src/agent-chat/chat-session-mode';
@@ -89,6 +84,8 @@ import { normalizeMcpTier, type McpTier } from '../mcp-tier';
 import { ensureAgents, toChatAgent, toChatMessage } from './chat-agents';
 import { registerChatGroupIpc } from './chat-groups';
 import { registerChatLedgerIpc } from './chat-ledger';
+import { registerCreateSession, registerSessionRead } from './chat-session-ipc';
+import { registerRoundCapIpc } from './chat-round-cap';
 import { ensureStaffGroup, isStaffGroupId } from './staff-group';
 import { staffModeRejection, staffRoundOpts } from './staff-session-opts';
 import { recordUserMessage } from './chat-user-message';
@@ -105,112 +102,6 @@ const running = new RunningRegistry();
 function emit(win: BrowserWindow, event: ChatEvent): void {
   if (win.isDestroyed()) return;
   win.webContents.send(EVENT_CHANNEL, event);
-}
-
-/** 生成会话 id（前缀便于在库里一眼区分对象类型） */
-function newSessionId(): string {
-  return `chat_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-}
-
-/**
- * 新建话题。
- *
- * `groupId` 有值时先复制该组成员作为会话快照；无值时退回内置三家。
- * 两种情况都会顺手 touch 组，让「最近用过的群」浮到二级侧边栏上方。
- */
-function registerCreateSession(): void {
-  ipcMain.handle(
-    'chat:createSession',
-    async (
-      _e,
-      payload: { projectPath?: string | null; groupId?: string | null; title?: string } | undefined,
-    ) => {
-      const db = await requireDbReady();
-      if (!db) return { ok: false, error: '数据库不可用' };
-
-      const groupId = payload?.groupId ?? null;
-      const id = newSessionId();
-      const row = createChatSession(db, {
-        id,
-        projectId: payload?.projectPath ?? null,
-        groupId,
-        title: payload?.title?.trim() || '新话题',
-      });
-      const agents = await ensureAgents(db, id, groupId);
-      if (groupId) touchChatGroup(db, groupId);
-      return { ok: true, session: row, agents };
-    },
-  );
-}
-
-/** 会话的读取与删除（不含发送） */
-function registerSessionRead(): void {
-  ipcMain.handle('chat:listSessions', async (_e, projectPath?: string | null) => {
-    await whenDbReady();
-    const db = getDb();
-    if (!db) return { ok: false, sessions: [], error: '数据库不可用' };
-    return { ok: true, sessions: listChatSessions(db, projectPath ?? undefined) };
-  });
-
-  ipcMain.handle('chat:getSession', async (_e, sessionId: string) => {
-    await whenDbReady();
-    const db = getDb();
-    if (!db) return { ok: false, error: '数据库不可用' };
-    const session = getChatSession(db, sessionId);
-    const agents = await ensureAgents(db, sessionId, session?.group_id ?? null);
-    const messages = listChatMessages(db, sessionId).map(toChatMessage);
-    return { ok: true, session, agents, messages };
-  });
-
-  ipcMain.handle('chat:deleteSession', async (_e, sessionId: string) => {
-    await whenDbReady();
-    const db = getDb();
-    if (!db) return { ok: false, error: '数据库不可用' };
-    deleteChatSession(db, sessionId);
-    return { ok: true };
-  });
-
-  ipcMain.handle(
-    'chat:renameSession',
-    async (_e, payload: { sessionId: string; title: string }) => {
-      await whenDbReady();
-      const db = getDb();
-      if (!db) return { ok: false, error: '数据库不可用' };
-      const title = payload.title.trim();
-      if (title === '') return { ok: false, error: '标题不能为空' };
-      renameChatSession(db, payload.sessionId, title);
-      return { ok: true };
-    },
-  );
-
-  /**
-   * 撤回自己的一条发言（用户气泡下方的「返回/撤回」按钮）。
-   *
-   * 只允许撤回**用户本人**的发言，并强制校验「这条确实属于该会话」：
-   * IPC 边界是 any，`messageId` 可以被伪造；不校验就能删掉别的会话里的消息
-   * （界面只显示当前会话，用户根本察觉不到删的是别处的记录）。
-   *
-   * Agent 的发言不在此列：它们不是用户说过的话，撤回它们等于篡改讨论记录。
-   */
-  ipcMain.handle(
-    'chat:retractMessage',
-    async (_e, payload: { sessionId: string; messageId: string }) => {
-      await whenDbReady();
-      const db = getDb();
-      if (!db) return { ok: false, error: '数据库不可用' };
-      const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : '';
-      const messageId = Number(payload?.messageId);
-      if (sessionId === '' || !Number.isInteger(messageId)) {
-        return { ok: false, error: '缺少会话或消息标识' };
-      }
-      const row = getChatMessage(db, messageId);
-      if (!row) return { ok: false, error: '消息不存在或已被撤回' };
-      if (row.session_id !== sessionId) return { ok: false, error: '消息不属于该会话' };
-      if (row.author_kind !== 'user') return { ok: false, error: '只能撤回自己的发言' };
-      deleteChatMessage(db, messageId);
-      return { ok: true };
-    },
-  );
 }
 
 /** 参与者与通道探测 */
@@ -328,6 +219,13 @@ interface SendContext {
    */
   startingRound: number;
   /**
+   * 本会话的有效轮次上限（硬顶 + 手动解除的额度）。
+   *
+   * 与 `startingRound` 同源：上限判据在 handler 里算一次、提示词判「收束轮」用它，
+   * 两处各算会出现「拦截按 10 轮、提示词按 20 轮」的漂移。
+   */
+  roundCap: number;
+  /**
    * 本轮已落盘的码盾 MCP 配置。
    *
    * 由 handler 层准备（这里才有 `app.getPath('temp')`），业务主体只负责往下传 ——
@@ -363,7 +261,7 @@ function groupAnnouncementOf(
 async function handleSend(
   ctx: SendContext,
 ): Promise<{ ok: true; userMessage: ChatMessage } | { ok: false; error: string }> {
-  const { db, win, payload, attachments, permission, controller, mcp, startingRound } = ctx;
+  const { db, win, payload, attachments, permission, controller, mcp, startingRound, roundCap } = ctx;
   const { text } = ctx;
   const session = getChatSession(db, payload.sessionId);
   // 参谋会话不属于任何项目，参数与群聊不同（17 号稿 §C.6）。判定只做一次，
@@ -395,6 +293,9 @@ async function handleSend(
 
   void runAutoDiscussion({
     startingRound,
+    // 有效上限跟着开轮参数走：自动续跑、收敛判定与提示词三处都用它，
+    // 否则用户点了「再续 10 轮」，这轮讨论照样在第 10 轮就被自己收尾
+    roundCap,
     shouldConclude: () => running.isConcludeRequested(win.id),
     win,
     db,
@@ -453,8 +354,22 @@ type PreparedSend =
       permission: ChatPermission;
       attachments: ChatAttachmentRef[];
       startingRound: number;
+      roundCap: number;
     }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      /**
+       * 这次失败是「轮次上限」而不是别的。
+       *
+       * 界面据此把错误条换成「再续 N 轮」的按钮：只给一句红字的话，
+       * 用户除了新开话题（等于让各家 CLI 全部失忆）没有别的出路。
+       * 用布尔标记而不是让渲染层去匹配文案：文案随时会改写，匹配不上就静默失去入口。
+       */
+      capReached?: true;
+      /** 已达的上限（按钮上要写明「再续到第几轮」） */
+      cap?: number;
+    };
 
 async function prepareSend(
   db: NonNullable<Awaited<ReturnType<typeof requireDbReady>>>,
@@ -496,14 +411,28 @@ async function prepareSend(
       getChatSessionRound(db, sessionId),
       countUserRounds(listChatMessages(db, sessionId).map(toChatMessage)),
     ) + 1;
+  // 有效上限 = 硬顶 + 本会话手动解除的额度。用户点过「再续 10 轮」之后，
+  // 这里必须放行 —— 否则解除功能只改了界面，拦截仍按旧上限把人挡在门外
+  const roundCap = effectiveRoundCap(getChatSessionRoundCapExtra(db, sessionId));
   // 执行档不套用 10 轮封顶（它有独立的步数保险），故把模式一并传进去
   const capError = roundBudgetRejection(
     startingRound - 1,
     payload.mode === undefined ? undefined : normalizeSessionMode(payload.mode),
+    roundCap,
   );
-  if (capError) return { ok: false, error: capError };
+  // capReached 让界面知道「这条错误有出路」：把它换成可点的解除按钮，
+  // 而不是只给一句红字把人推去新开话题
+  if (capError) return { ok: false, error: capError, capReached: true, cap: roundCap };
 
-  return { ok: true, text, sessionId, permission, attachments: imported.attachments, startingRound };
+  return {
+    ok: true,
+    text,
+    sessionId,
+    permission,
+    attachments: imported.attachments,
+    startingRound,
+    roundCap,
+  };
 }
 
 /**
@@ -534,8 +463,13 @@ function registerSendIpc(): void {
     if (!db || !win) return { ok: false, error: '数据库或窗口不可用' };
 
     const prepared = await prepareSend(db, payload);
-    if (!prepared.ok) return { ok: false, error: prepared.error };
-    const { text, permission, attachments, startingRound } = prepared;
+    // capReached / cap 要原样回给渲染层：那是「这条错误可以用按钮解决」的唯一凭据
+    if (!prepared.ok) {
+      return prepared.capReached === true
+        ? { ok: false, error: prepared.error, capReached: true, cap: prepared.cap }
+        : { ok: false, error: prepared.error };
+    }
+    const { text, permission, attachments, startingRound, roundCap } = prepared;
 
     // 校验全部通过后才占槽位：拒绝若发生在登记之后，槽位会漏掉。
     // 顺手登记会话 id：中止时要按它作废交接链（需求稿六）
@@ -554,6 +488,7 @@ function registerSendIpc(): void {
         permission,
         controller,
         startingRound,
+        roundCap,
         mcp,
       });
     } catch (err) {
@@ -571,6 +506,7 @@ function registerSendIpc(): void {
   });
   // 收束：不打断当前轮，跑完补一轮只出三项结论（与「停止」是两条路）
   registerConcludeHandler('chat:conclude', running, '当前没有进行中的讨论');
+  registerRoundCapIpc();
 }
 
 export function registerChatIpc(): void {

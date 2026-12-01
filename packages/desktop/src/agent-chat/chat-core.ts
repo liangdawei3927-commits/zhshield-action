@@ -297,6 +297,13 @@ export interface TurnShape {
   /** 本轮序号：模式提示词据此判断「正常 / 超建议轮次 / 收束轮」 */
   round?: number;
   /**
+   * 本会话的**有效**轮次上限（硬顶 + 手动解除的额度），缺省按硬顶。
+   *
+   * 必须一路传到提示词里：解除上限后如果提示词还写着「第 12/10 轮，已到上限」，
+   * 模型会按收束轮的规矩只出三项结论 —— 用户明明续了费，讨论却照样被自我收尾。
+   */
+  roundCap?: number;
+  /**
    * 自动续轮：本轮不是用户触发，没有新的用户发言。
    *
    * 必须用一个明确的说明代替「你（人类）刚说」——否则模型会把空白输入
@@ -450,7 +457,7 @@ function incomingLine(
   }
   if (autoMode !== undefined) {
     // 末尾两个换行是原样保留的：后面紧跟授权段，少了它两段会黏在一行
-    return `${peerHint}${autoRoundNote(autoMode, opts.round ?? 1, opts.taskNextStep)}\n\n`;
+    return `${peerHint}${autoRoundNote(autoMode, opts.round ?? 1, opts.taskNextStep, opts.roundCap)}\n\n`;
   }
   return `${peerHint}你（人类）刚说：「${userInput}」\n\n请回应。`;
 }
@@ -467,7 +474,7 @@ function openingAsk(opts: BuildPromptOpts, peerHint: string, autoMode: ChatSessi
     return `${peerHint}你刚接手 ${opts.handoff.fromName} 交来的活。先按上面的交接说明接手，不要从头开始。`;
   }
   if (autoMode !== undefined) {
-    return `${peerHint}${autoRoundNote(autoMode, opts.round ?? 1, opts.taskNextStep)}`;
+    return `${peerHint}${autoRoundNote(autoMode, opts.round ?? 1, opts.taskNextStep, opts.roundCap)}`;
   }
   const ask = canWriteFiles(opts.permission)
     ? opts.permission === 'auto'
@@ -483,8 +490,8 @@ function modePromptHead(opts: BuildPromptOpts): string {
   if (opts.mode === undefined) return '';
   const block =
     opts.closing === true
-      ? chatModeClosingBlock(opts.mode, opts.round ?? 1, opts.agent.role)
-      : chatModePromptBlock(opts.mode, opts.round ?? 1, opts.agent.role);
+      ? chatModeClosingBlock(opts.mode, opts.round ?? 1, opts.agent.role, opts.roundCap)
+      : chatModePromptBlock(opts.mode, opts.round ?? 1, opts.agent.role, opts.roundCap);
   return block === '' ? '' : `${block}\n\n`;
 }
 

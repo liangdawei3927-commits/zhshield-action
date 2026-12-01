@@ -44,6 +44,30 @@ export const DEFAULT_CHAT_SESSION_MODE: ChatSessionMode = 'exchange';
 export const CHAT_MAX_ROUNDS = 10;
 
 /**
+ * 手动解除上限时，一次续上的轮次数（迁移 026）。
+ *
+ * 为什么是「按步续」而不是「一解除即无限」：硬顶挡的是「停不下来地烧钱」，
+ * 一个永久开关会把这道护栏整块拆掉。按步续费让用户每次都能明确地为
+ * 「再聊十轮」买单，也保留了「续两次就够了吧」的自我提醒。
+ *
+ * 取与 `CHAT_MAX_ROUNDS` 同一个数：用户心里那把尺就是「再聊十轮」，
+ * 换成 5 或 20 都会让「第几轮 / 还能聊几轮」变成一道要现算的题。
+ */
+export const CHAT_ROUND_EXTEND_STEP = CHAT_MAX_ROUNDS;
+
+/**
+ * 有效轮次上限：硬顶 + 本会话手动解除得到的额外额度。
+ *
+ * 入参取 `unknown` 而不是 `number`：它来自数据库列（脏库 / 回滚后的旧文件
+ * 都可能给出 `null` / `undefined` / 负数）。脏值一律归零 —— 算错了方向是
+ * 「上限比预期的还小」，那会让一个正常的话题在第 10 轮之后寸步难行。
+ */
+export function effectiveRoundCap(extra: unknown): number {
+  const n = typeof extra === 'number' && Number.isFinite(extra) ? Math.floor(extra) : 0;
+  return CHAT_MAX_ROUNDS + (n > 0 ? n : 0);
+}
+
+/**
  * 执行档的步数上限。
  *
  * 执行档不套用讨论的 10 轮封顶：10 轮封顶是为「别吵不完」设的，而任务是
@@ -155,7 +179,11 @@ export function advanceSessionMode(mode: ChatSessionMode): ChatSessionMode | nul
 /** 轮次所处的阶段：正常 / 超出建议轮次 / 收束轮 */
 export type RoundPhase = 'normal' | 'overdue' | 'closing';
 
-export function roundPhase(mode: ChatSessionMode, round: number): RoundPhase {
+export function roundPhase(
+  mode: ChatSessionMode,
+  round: number,
+  cap: number = CHAT_MAX_ROUNDS,
+): RoundPhase {
   // 执行档没有「收束轮」：中途收束只会打断还没做完的改动。它只有
   // 「正常 / 超过建议步数」两种状态，结束由执行者自报 DONE 或用户停止决定。
   if (mode === 'execute') {
@@ -166,7 +194,7 @@ export function roundPhase(mode: ChatSessionMode, round: number): RoundPhase {
   if (mode === 'pipeline') {
     return round > CHAT_MODE_DEFAULT_ROUNDS.pipeline ? 'overdue' : 'normal';
   }
-  if (isRoundCapReached(round)) return 'closing';
+  if (isRoundCapReached(round, cap)) return 'closing';
   if (round > CHAT_MODE_DEFAULT_ROUNDS[mode]) return 'overdue';
   return 'normal';
 }
@@ -178,15 +206,16 @@ export function countUserRounds(messages: readonly { kind: 'user' | 'agent' }[])
   return n;
 }
 
-/** 是否已达轮次上限 */
-export function isRoundCapReached(rounds: number): boolean {
-  return rounds >= CHAT_MAX_ROUNDS;
+/** 是否已达轮次上限（`cap` 缺省为硬顶；手动解除过的会话传进来的是加上额度的有效上限） */
+export function isRoundCapReached(rounds: number, cap: number = CHAT_MAX_ROUNDS): boolean {
+  return rounds >= cap;
 }
 
 /** 本轮还能不能再发：上限是确定性判据，不靠模型自觉 */
 export function roundBudgetRejection(
   rounds: number,
   mode?: ChatSessionMode,
+  cap: number = CHAT_MAX_ROUNDS,
 ): string | null {
   if (mode === 'pipeline') {
     // 流水线用的就是执行档那套步数预算：它同样是「干完才算完」的任务，
@@ -200,8 +229,11 @@ export function roundBudgetRejection(
       ? `这个任务已经跑了 ${CHAT_EXECUTE_MAX_STEPS} 步仍未完成，先停下：把任务拆小一些再发。`
       : null;
   }
-  return isRoundCapReached(rounds)
-    ? `已达 ${CHAT_MAX_ROUNDS} 轮上限，本会话不再接收新发言。请新开话题另起一段讨论。`
+  // 文案里必须给出「除了新开话题还有别的出路」：只说「请新开话题」时，
+  // 用户唯一能做的就是把背景重讲一遍（各家的 CLI 会话全部失忆），
+  // 那正是「再续十轮」这个功能要替他省掉的事。
+  return isRoundCapReached(rounds, cap)
+    ? `已达 ${cap} 轮上限，本会话不再接收新发言。可点「再续 ${CHAT_ROUND_EXTEND_STEP} 轮」手动解除上限，或新开话题另起一段讨论。`
     : null;
 }
 
@@ -219,8 +251,9 @@ export function chatModePromptBlock(
   mode: ChatSessionMode,
   round: number,
   agentRole?: string,
+  cap: number = CHAT_MAX_ROUNDS,
 ): string {
-  return modeRule(mode, agentRole) + roundTail(mode, round);
+  return modeRule(mode, agentRole) + roundTail(mode, round, cap);
 }
 
 /** 执行档的收尾标记：由执行者自报，主进程据此决定还要不要再来一轮 */
@@ -340,16 +373,19 @@ export function chatModeClosingBlock(
   mode: ChatSessionMode,
   round: number,
   agentRole?: string,
+  cap: number = CHAT_MAX_ROUNDS,
 ): string {
   const where =
-    mode === 'execute' || mode === 'pipeline' ? `第 ${round} 步` : `第 ${round}/${CHAT_MAX_ROUNDS} 轮`;
+    mode === 'execute' || mode === 'pipeline'
+      ? `第 ${round} 步`
+      : `第 ${round}/${cap} 轮`;
   return `${modeRule(mode, agentRole)}本轮是${where}，用户要求收束。${closingTail(mode)}`;
 }
 
 /** 轮次阶段对应的收束要求 */
-function roundTail(mode: ChatSessionMode, round: number): string {
+function roundTail(mode: ChatSessionMode, round: number, cap: number = CHAT_MAX_ROUNDS): string {
   const hint = CHAT_MODE_DEFAULT_ROUNDS[mode];
-  const phase = roundPhase(mode, round);
+  const phase = roundPhase(mode, round, cap);
   // 执行档说「步」不说「轮」：它没有封顶与收束轮，写「第 3/10 轮」会让
   // 执行者以为还有「到点收束」这回事，从而在第 10 步草草收工
   if (mode === 'execute') {
@@ -371,13 +407,13 @@ function roundTail(mode: ChatSessionMode, round: number): string {
     return `这是第 ${round} 步（流水线建议 ${hint} 步内完成执行与验收）。`;
   }
   if (phase === 'closing') {
-    return `这是第 ${round}/${CHAT_MAX_ROUNDS} 轮，已到上限：${closingTail(mode)}`;
+    return `这是第 ${round}/${cap} 轮，已到上限：${closingTail(mode)}`;
   }
   if (phase === 'overdue') {
     return (
-      `这是第 ${round}/${CHAT_MAX_ROUNDS} 轮，已超过本档建议的 ${hint} 轮：` +
+      `这是第 ${round}/${cap} 轮，已超过本档建议的 ${hint} 轮：` +
       '只补新论据，没有新论据就明说「本轮无新增」，不要重复已说过的话。'
     );
   }
-  return `这是第 ${round}/${CHAT_MAX_ROUNDS} 轮（本档建议 ${hint} 轮内收束）。`;
+  return `这是第 ${round}/${cap} 轮（本档建议 ${hint} 轮内收束）。`;
 }

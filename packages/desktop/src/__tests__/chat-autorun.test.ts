@@ -63,3 +63,25 @@ describe('自动续跑：执行档不受讨论轮次限制', () => {
     expect(nextAutoRound({ mode: 'execute', rounds: CHAT_EXECUTE_MAX_STEPS, aborted: false, allFailed: false })).toBe('stop');
   });
 });
+
+describe('自动续跑：手动解除上限后按新的上限收手', () => {
+  const extended = CHAT_MAX_ROUNDS + 10;
+
+  it('解除之后第 11 轮继续跑：否则「再续十轮」只对用户自己那一句生效', () => {
+    expect(nextAutoRound({ ...base, rounds: CHAT_MAX_ROUNDS, cap: extended })).toBe('continue');
+    expect(nextAutoRound({ ...base, rounds: extended - 1, cap: extended })).toBe('continue');
+  });
+
+  it('到新的上限才停', () => {
+    expect(nextAutoRound({ ...base, rounds: extended, cap: extended })).toBe('stop');
+  });
+
+  it('缺省 cap 时行为与改动前一致（旧调用方逐字不变）', () => {
+    expect(nextAutoRound({ ...base, rounds: CHAT_MAX_ROUNDS })).toBe('stop');
+  });
+
+  it('续轮提示词的分母也用有效上限：写「第 11/10 轮」等于告诉他续的没用', () => {
+    expect(autoRoundNote('debate', 11, undefined, extended)).toContain(`第 11/${extended} 轮`);
+    expect(autoRoundNote('debate', 11)).toContain(`第 11/${CHAT_MAX_ROUNDS} 轮`);
+  });
+});

@@ -23,6 +23,7 @@ import {
 } from './chat-core';
 import type {
   ChannelProbeInfo,
+  RoundCapBlock,
   RoundInfo,
   SessionSummary,
   TodoItemView,
@@ -53,6 +54,14 @@ export interface ChatStore {
   setRunning: React.Dispatch<React.SetStateAction<boolean>>;
   error: string | null;
   setError: React.Dispatch<React.SetStateAction<string | null>>;
+  /**
+   * 「已达轮次上限」的可解除状态；null = 没有这件事。
+   *
+   * 与 `error` 分开的理由见 `RoundCapBlock` 的注释：错误条没有出路，
+   * 这条必须带一个「再续 N 轮」的按钮，否则用户只能去新开话题。
+   */
+  capBlock: RoundCapBlock | null;
+  setCapBlock: React.Dispatch<React.SetStateAction<RoundCapBlock | null>>;
   /**
    * 过程提示（能力正常降级）。
    *
@@ -157,6 +166,7 @@ function useStateBundle() {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [capBlock, setCapBlock] = useState<RoundCapBlock | null>(null);
   const [writeLedger, setWriteLedger] = useState<WriteLedgerState | null>(null);
   const [roundInfo, setRoundInfo] = useState<RoundInfo | null>(null);
   const [handoff, setHandoff] = useState<HandoffProposal | null>(null);
@@ -195,6 +205,8 @@ function useStateBundle() {
     setError,
     notice,
     setNotice,
+    capBlock,
+    setCapBlock,
     writeLedger,
     setWriteLedger,
     roundInfo,
@@ -251,6 +263,9 @@ export function useChatStore(): ChatStore {
     s.setRoundInfo(null);
     // 交接提案属于上一个话题：留着会让用户确认一个已经不存在的交接
     s.setHandoff(null);
+    // 「已达上限」属于上一个话题的额度：留着会让新话题一打开就挂着一颗
+    // 「再续 10 轮」的按钮，而它对应的会话已经不在了
+    s.setCapBlock(null);
     // 状态属于上一个话题的成员：留着会让新话题一打开就显示别人「已完成」
     s.setAgentStatus({});
     // 工作台同理：上一个话题的时间线留在新话题里，用户会以为它还在干活
@@ -276,6 +291,9 @@ export function useChatStore(): ChatStore {
       s.setTotalCost(0);
       s.setRoundInfo(null);
       s.setHandoff(null);
+      // 换话题时这条必须清：「已达上限」对应的是**上一个话题**的额度，
+      // 留着会让新话题一打开就挂着一颗指向别人的「再续 10 轮」
+      s.setCapBlock(null);
       // 按这一话题的成员重建：全员 idle，等事件推着走
       s.setAgentStatus(initialAgentStatus(nextAgents));
       s.setToolProgress({});

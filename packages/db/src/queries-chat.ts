@@ -94,6 +94,43 @@ export function setChatSessionRound(
   db.prepare('UPDATE chat_session SET round_seq = ? WHERE id = ?').run(round, sessionId);
 }
 
+/**
+ * 读本会话手动解除轮次上限得到的额外额度（迁移 026）。
+ *
+ * 读不到一律按 0，与 `getChatSessionRound` 同一口径：读失败不该被当成
+ * 「已经续过多少轮」的事实，否则一次查询异常就能把上限悄悄改小。
+ */
+export function getChatSessionRoundCapExtra(db: Database.Database, sessionId: string): number {
+  const row = db.prepare('SELECT round_cap_extra FROM chat_session WHERE id = ?').get(sessionId) as
+    | { round_cap_extra: number }
+    | undefined;
+  const n = row?.round_cap_extra ?? 0;
+  // 库里理论上只有非负整数；脏值（负数 / NaN）按 0 处理，否则有效上限会反向变严
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/**
+ * 累加手动解除的额度，并返回累加后的总额。
+ *
+ * 与 `addChatSessionCost` 同样用 SQL 自增而不是「读出来加再写回」：
+ * 用户连点两次解除（或两个窗口同时点）时，读改写会丢更新 —— 表现为
+ * 「点了两次只多给了 10 轮」，而用户以为已经续过两段。
+ *
+ * 返回值直接从库里读回：调用方要拿它算有效上限下发给界面，自己再加一遍
+ * 容易和库里的真实值漂移（尤其是并发点击后）。
+ */
+export function addChatSessionRoundCapExtra(
+  db: Database.Database,
+  sessionId: string,
+  delta: number,
+): number {
+  const step = Number.isFinite(delta) && delta > 0 ? Math.floor(delta) : 0;
+  db.prepare(
+    'UPDATE chat_session SET round_cap_extra = round_cap_extra + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+  ).run(step, sessionId);
+  return getChatSessionRoundCapExtra(db, sessionId);
+}
+
 export function renameChatSession(db: Database.Database, sessionId: string, title: string): void {
   db.prepare('UPDATE chat_session SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(
     title,

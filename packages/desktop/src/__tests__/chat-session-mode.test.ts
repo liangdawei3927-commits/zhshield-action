@@ -10,6 +10,7 @@ import {
   CHAT_EXECUTE_MAX_STEPS,
   CHAT_MODE_DEFAULT_ROUNDS,
   CHAT_MAX_ROUNDS,
+  CHAT_ROUND_EXTEND_STEP,
   CHAT_SESSION_MODES,
   advanceSessionMode,
   chatModeClosingBlock,
@@ -18,6 +19,7 @@ import {
   chatModePromptBlock,
   chatModeSerial,
   countUserRounds,
+  effectiveRoundCap,
   isRoundCapReached,
   modeOnSessionSwitch,
   normalizeSessionMode,
@@ -188,5 +190,52 @@ describe('流水线：结束于验收通过或步数用尽', () => {
     expect(closing).toContain('验了什么');
     expect(closing).toContain('未通过项与下一步');
     expect(closing).not.toContain('已收敛的结论');
+  });
+});
+
+describe('手动解除轮次上限（迁移 026）', () => {
+  it('有效上限 = 硬顶 + 额外额度，脏值一律归零而不是把上限改小', () => {
+    expect(effectiveRoundCap(0)).toBe(CHAT_MAX_ROUNDS);
+    expect(effectiveRoundCap(undefined)).toBe(CHAT_MAX_ROUNDS);
+    expect(effectiveRoundCap(null)).toBe(CHAT_MAX_ROUNDS);
+    expect(effectiveRoundCap(CHAT_ROUND_EXTEND_STEP)).toBe(
+      CHAT_MAX_ROUNDS + CHAT_ROUND_EXTEND_STEP,
+    );
+    // 负数 / NaN / 小数来自脏库与旧文件；算错方向是「正常话题在第 10 轮之后寸步难行」
+    expect(effectiveRoundCap(-5)).toBe(CHAT_MAX_ROUNDS);
+    expect(effectiveRoundCap(Number.NaN)).toBe(CHAT_MAX_ROUNDS);
+    expect(effectiveRoundCap(3.7)).toBe(CHAT_MAX_ROUNDS + 3);
+  });
+
+  it('解除之后第 11 轮放行；到新上限仍然拦，并且文案给出「再续」这条出路', () => {
+    const cap = effectiveRoundCap(CHAT_ROUND_EXTEND_STEP);
+    expect(roundBudgetRejection(CHAT_MAX_ROUNDS, 'debate', cap)).toBeNull();
+    expect(roundBudgetRejection(cap, 'debate', cap)).toContain(`已达 ${cap} 轮上限`);
+    // 只说「请新开话题」等于逼用户把背景重讲一遍，解除入口必须出现在文案里
+    expect(roundBudgetRejection(cap, 'debate', cap)).toContain(
+      `再续 ${CHAT_ROUND_EXTEND_STEP} 轮`,
+    );
+  });
+
+  it('阶段跟着新上限走：解除之后第 11 轮不再是收束轮', () => {
+    const cap = effectiveRoundCap(CHAT_ROUND_EXTEND_STEP);
+    expect(isRoundCapReached(CHAT_MAX_ROUNDS, cap)).toBe(false);
+    expect(roundPhase('debate', CHAT_MAX_ROUNDS, cap)).toBe('overdue');
+    // 新上限那一轮才是收束轮
+    expect(roundPhase('debate', cap, cap)).toBe('closing');
+  });
+
+  it('提示词的分母用有效上限：写「第 12/10 轮」会让模型按收束轮自我收尾', () => {
+    const cap = effectiveRoundCap(CHAT_ROUND_EXTEND_STEP);
+    const block = chatModePromptBlock('debate', 12, undefined, cap);
+    expect(block).toContain(`第 12/${cap} 轮`);
+    expect(block).not.toContain(`第 12/${CHAT_MAX_ROUNDS} 轮`);
+    // 到新上限时仍然要说清「这是收束轮」
+    expect(chatModePromptBlock('debate', cap, undefined, cap)).toContain('已到上限');
+  });
+
+  it('不收额外上限时逐字保持旧文案（旧调用方行为不变）', () => {
+    expect(chatModePromptBlock('debate', 3)).toContain(`第 3/${CHAT_MAX_ROUNDS} 轮`);
+    expect(chatModeClosingBlock('debate', 3)).toContain(`第 3/${CHAT_MAX_ROUNDS} 轮`);
   });
 });

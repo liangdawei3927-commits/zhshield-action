@@ -30,6 +30,14 @@ export interface AutoRoundState {
   mode: ChatSessionMode | undefined;
   /** 已完成的轮次数（含刚跑完的这一轮） */
   rounds: number;
+  /**
+   * 本会话的有效轮次上限（硬顶 + 手动解除的额度）；缺省按硬顶。
+   *
+   * 必须是入参而不是在函数里读常量：用户点了「再续 10 轮」之后，
+   * 自动续跑若仍按 10 收手，解除就只对「用户自己发的那一句」生效 ——
+   * 表现是「点了解除，讨论还是停在原地」。
+   */
+  cap?: number;
   /** 用户点了停止 */
   aborted: boolean;
   /** 上一轮全员失败：继续只会重复失败，且照样烧钱 */
@@ -37,6 +45,7 @@ export interface AutoRoundState {
 }
 
 export function nextAutoRound(state: AutoRoundState): AutoRoundAction {
+  const cap = state.cap ?? CHAT_MAX_ROUNDS;
   if (state.mode === undefined) return 'stop';
   if (state.aborted || state.allFailed) return 'stop';
   // 执行档与流水线都不套用讨论的 10 轮封顶：任务干完（并被验过）才算完，
@@ -44,7 +53,7 @@ export function nextAutoRound(state: AutoRoundState): AutoRoundAction {
   if (state.mode === 'execute' || state.mode === 'pipeline') {
     return state.rounds >= CHAT_EXECUTE_MAX_STEPS ? 'stop' : 'continue';
   }
-  if (state.rounds >= CHAT_MAX_ROUNDS) return 'stop';
+  if (state.rounds >= cap) return 'stop';
   if (state.mode === 'exchange') return 'stop';
   return 'continue';
 }
@@ -59,6 +68,7 @@ export function autoRoundNote(
   mode: ChatSessionMode,
   round: number,
   taskNextStep?: string,
+  cap: number = CHAT_MAX_ROUNDS,
 ): string {
   // 执行档不走「论据」那套：它没有论证可收敛，只有任务做没做完
   if (mode === 'execute') return taskContinueNote(round, taskNextStep);
@@ -70,7 +80,7 @@ export function autoRoundNote(
     );
   }
   const common =
-    `本轮没有新的用户发言，由会话模式自动续到第 ${round}/${CHAT_MAX_ROUNDS} 轮。` +
+    `本轮没有新的用户发言，由会话模式自动续到第 ${round}/${cap} 轮。` +
     '只补新内容；没有新内容就明说「本轮无新增」，不要重复已说过的话。';
   if (mode === 'debate') {
     return `${common}继续针对各方立场挑漏洞，漏洞要给出反例、数据或可复现场景。`;

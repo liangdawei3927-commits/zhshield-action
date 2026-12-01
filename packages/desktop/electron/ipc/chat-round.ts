@@ -563,6 +563,9 @@ function makePromptBuilder(
       permission: speakerPermission(agent.role, opts.permission),
       mode: opts.mode,
       round: opts.round,
+      // 有效上限要跟着轮次一起进提示词：解除上限后若仍是「第 12/10 轮已到上限」，
+      // 模型会按收束轮只出三项，用户续的费白花
+      roundCap: opts.roundCap,
       autoTurn: opts.autoTurn,
       closing: opts.closing,
       taskNextStep: opts.taskNextStep,

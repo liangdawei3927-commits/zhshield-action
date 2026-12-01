@@ -14,12 +14,14 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
   addChatSessionCost,
+  addChatSessionRoundCapExtra,
   appendChatMessage,
   createChatSession,
   deleteChatSession,
   getChatMessage,
   getChatSession,
   getChatSessionRound,
+  getChatSessionRoundCapExtra,
   listChatAgents,
   listChatMessages,
   listChatSessions,
@@ -59,6 +61,8 @@ beforeEach(async () => {
   // 025 给 chat_group 加了 kind：`listChatSessions` 的 LEFT JOIN 要读它。
   // 少了它报的是 `no such column: g.kind`（位置在 SELECT，看不出是缺迁移）。
   db.exec(readFileSync(join(__dirname, '../../migrations/025_chat_group_kind.sql'), 'utf-8'));
+  // 026 给 chat_session 加了 round_cap_extra，手动解除上限要靠它
+  db.exec(readFileSync(join(__dirname, '../../migrations/026_chat_round_cap_extra.sql'), 'utf-8'));
 });
 
 afterEach(() => {
@@ -502,5 +506,42 @@ describe('迁移 020：轮次计数', () => {
     setChatSessionRound(db, 'round-2', 4);
     setChatSessionRound(db, 'round-2', 4);
     expect(getChatSessionRound(db, 'round-2')).toBe(4);
+  });
+});
+
+describe('迁移 026：手动解除轮次上限', () => {
+  it('新会话的额外额度从 0 开始', () => {
+    createChatSession(db, { id: 'cap-1', title: '额度' });
+    expect(getChatSessionRoundCapExtra(db, 'cap-1')).toBe(0);
+  });
+
+  it('累加后返回库里的总值（调用方据此算有效上限）', () => {
+    createChatSession(db, { id: 'cap-2', title: '额度' });
+    expect(addChatSessionRoundCapExtra(db, 'cap-2', 10)).toBe(10);
+    // 返回值必须来自库，而不是「参数加一遍」：并发点击后自己加会与库里漂移
+    expect(addChatSessionRoundCapExtra(db, 'cap-2', 10)).toBe(20);
+    expect(getChatSessionRoundCapExtra(db, 'cap-2')).toBe(20);
+  });
+
+  it('会话不存在时读 0 而不抛错；对不存在的会话自增也不报错', () => {
+    expect(getChatSessionRoundCapExtra(db, 'missing')).toBe(0);
+    expect(addChatSessionRoundCapExtra(db, 'missing', 10)).toBe(0);
+  });
+
+  it('脏增量（负数 / NaN / 小数）不会把额度改小或改崩', () => {
+    createChatSession(db, { id: 'cap-3', title: '脏值' });
+    addChatSessionRoundCapExtra(db, 'cap-3', 10);
+    expect(addChatSessionRoundCapExtra(db, 'cap-3', -5)).toBe(10);
+    expect(addChatSessionRoundCapExtra(db, 'cap-3', Number.NaN)).toBe(10);
+    expect(addChatSessionRoundCapExtra(db, 'cap-3', 3.9)).toBe(13);
+  });
+
+  it('解除额度与轮次计数互不影响：两个独立列', () => {
+    createChatSession(db, { id: 'cap-4', title: '互不影响' });
+    setChatSessionRound(db, 'cap-4', 10);
+    addChatSessionRoundCapExtra(db, 'cap-4', 10);
+    // 解除上限不该把「已经跑了几轮」重置 —— 那等于白送十轮额度
+    expect(getChatSessionRound(db, 'cap-4')).toBe(10);
+    expect(getChatSessionRoundCapExtra(db, 'cap-4')).toBe(10);
   });
 });

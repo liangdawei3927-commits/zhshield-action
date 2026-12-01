@@ -84,7 +84,7 @@ export type AutoDiscussionOpts = Omit<RoundOpts, 'round' | 'autoTurn' | 'closing
   handoffChain?: readonly HandoffLink[];
 };
 
-/** 广播轮次指示（第 N/10 轮 + 阶段 + 本轮说明）；没有模式（旧调用方）时不发 */
+/** 广播轮次指示（第 N/有效上限 轮 + 阶段 + 本轮说明）；没有模式（旧调用方）时不发 */
 function announceRound(
   opts: AutoDiscussionOpts,
   round: number,
@@ -93,11 +93,14 @@ function announceRound(
 ): void {
   const { win, emit, mode } = opts;
   if (mode === undefined) return;
+  // 上限取有效值（硬顶 + 手动解除的额度）：徽标上的分母若还写 10，
+  // 用户点了「再续 10 轮」之后会看到「第 11/10 轮」，等于告诉他自己续的没用
+  const cap = opts.roundCap ?? CHAT_MAX_ROUNDS;
   emit(win, {
     type: 'round-phase',
     round,
-    cap: CHAT_MAX_ROUNDS,
-    phase: closing ? 'closing' : roundPhase(mode, round),
+    cap,
+    phase: closing ? 'closing' : roundPhase(mode, round, cap),
     mode,
     note,
   });
@@ -219,7 +222,10 @@ async function checkConvergence(
   round: number,
   summary: RoundSummary,
 ): Promise<{ noNew: boolean; note?: string; costUsd: number }> {
-  if (!needsConvergenceJudge(opts.mode) || round >= CHAT_MAX_ROUNDS) {
+  if (
+    !needsConvergenceJudge(opts.mode) ||
+    round >= (opts.roundCap ?? CHAT_MAX_ROUNDS)
+  ) {
     return { noNew: false, costUsd: 0 };
   }
   // needsConvergenceJudge 只接受 string，这里再显式收窄一次，避免 as 断言
@@ -489,6 +495,7 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
     const action = nextAutoRound({
       mode: opts.mode,
       rounds: state.round,
+      cap: opts.roundCap,
       aborted: signal.aborted,
       allFailed: state.summary.allFailed,
     });

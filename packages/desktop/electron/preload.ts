@@ -317,6 +317,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     upsertAgent: (payload: UpsertAgentPayload) => ipcRenderer.invoke('chat:upsertAgent', payload),
     removeAgent: (payload: RemoveAgentPayload) => ipcRenderer.invoke('chat:removeAgent', payload),
     send: (payload: SendPayload) => ipcRenderer.invoke('chat:send', payload),
+    // 手动解除讨论的轮次上限：给本会话再记一段额度，返回新的有效上限（迁移 026）
+    extendRoundCap: (payload: { sessionId: string }) =>
+      ipcRenderer.invoke('chat:extendRoundCap', payload),
     confirmHandoff: (payload: ConfirmHandoffPayload) =>
       ipcRenderer.invoke('chat:confirmHandoff', payload),
     stop: () => ipcRenderer.invoke('chat:stop'),

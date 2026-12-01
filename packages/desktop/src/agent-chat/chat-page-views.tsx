@@ -404,7 +404,13 @@ export function TopicPane(p: TopicPaneProps) {
         onToggleManage={() => setShowAgents(!showAgents)}
         onAddMissing={(m) => void chat.saveAgent(memberToAgent(m))}
       />
-      <TopicBanners ledger={ledger} error={error} chat={chat} t={t} />
+      <TopicBanners
+        ledger={ledger}
+        error={error}
+        chat={chat}
+        t={t}
+        onRestoreDraft={p.setDraft}
+      />
       <MessageArea
         chat={chat}
         showAgents={showAgents}

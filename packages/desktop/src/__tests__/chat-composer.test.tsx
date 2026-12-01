@@ -117,8 +117,18 @@ describe('输入区：单一卡片容器', () => {
     // 说明行整段不渲染：既不显示那句文案，也不留空的 <p> 占一行高度
     expect(h).not.toContain('不自动改任何文件');
     expect(h).not.toContain('m-0 mt-2 flex items-center');
-    expect(h).toContain('focus-within:ring-2');
     expect(h).toContain('focus-within:border-brand-400');
+  });
+
+  it('卡片不挂 focus-within 焦点环：呼吸边框外侧不得再套第二圈灰边', () => {
+    // 暗色主题里 brand-100 是 (24,55,50) 的灰绿，压在呼吸圈外面就是一圈脏边，
+    // 还把里面的呼吸圈衬得发闷。卡片自己已经是一整圈边框，聚焦只提亮这一圈。
+    for (const over of [{}, { permission: 'all' as const }]) {
+      const h = html(over);
+      expect(h).not.toContain('focus-within:ring');
+      // 聚焦态仍在：靠边框色 brand-200 → brand-400 / danger-300 → danger-400 表达
+      expect(h).toMatch(/focus-within:border-(brand|danger)-400/);
+    }
   });
 
   it('textarea 是卡片内的裸输入：无边框、透明底、两行', () => {

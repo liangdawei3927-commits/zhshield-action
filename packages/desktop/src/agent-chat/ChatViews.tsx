@@ -26,13 +26,18 @@ import { Bounce } from '../components/ui/Bounce';
  *
  * 之前 textarea 是一个带边框的白色方块，右侧并排一个 220×56 的全站 CTA 按钮，
  * 上面再叠一行筛选器、下面再挂一行免责声明 —— 四个元素三种圆角、互不同框。
- * 现在收进一张圆角卡片：上半是裸输入，下半是工具行，焦点态整卡泛品牌浅光。
+ * 现在收进一张圆角卡片：上半是裸输入，下半是工具行。
+ *
+ * 全站通用的 `focus-within:ring-2` 浅色焦点环在这里**不能要**：卡片自己就是一整圈
+ * 呼吸边框，外面再套一层 ring 会在呼吸圈外侧压出 2px 浅色带。暗色主题里 brand-100
+ * 是 (24,55,50) 的灰绿，看着像一圈脏边，还把里面的呼吸圈衬得发闷。
+ * 聚焦只靠边框提亮表达：常态 brand-200 → 聚焦 brand-400，一圈就是一圈。
  */
 const COMPOSER_CARD =
-  'rounded-xl border border-brand-200 bg-zh-card shadow-sm transition-colors duration-150 focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-100';
+  'rounded-xl border border-brand-200 bg-zh-card shadow-sm transition-colors duration-150 focus-within:border-brand-400';
 /** 可写档（手动 / 自动）：整卡换危险色，让高权限在余光里也能看见 */
 const COMPOSER_CARD_WRITE =
-  'rounded-xl border border-danger-300 bg-zh-card shadow-sm transition-colors duration-150 focus-within:border-danger-400 focus-within:ring-2 focus-within:ring-danger-100';
+  'rounded-xl border border-danger-300 bg-zh-card shadow-sm transition-colors duration-150 focus-within:border-danger-400';
 /**
  * 发送：32×32 方块，只有图标没有字。
  *

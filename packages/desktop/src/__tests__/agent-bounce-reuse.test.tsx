@@ -74,8 +74,10 @@ describe('Agent 页复用主页 Bounce 弹跳', () => {
     expect(card).toBeGreaterThanOrEqual(0);
     expect(card).toBeLessThan(input);
     expect(input).toBeLessThan(send);
-    // 焦点态整卡泛光仍在：Bounce 的 transition 不能把 focus-within 效果吃掉
-    expect(h).toContain('focus-within:ring-2');
+    // 焦点态提亮仍在：Bounce 的 transition 不能把 focus-within 效果吃掉。
+    // 但只提亮边框本身，不再叠一圈 focus ring —— 那圈浅色 halo 会糊在呼吸边框外面。
+    expect(h).toContain('focus-within:border-brand-400');
+    expect(h).not.toContain('focus-within:ring');
   });
 
   it('写档危险色卡片同样复用弹跳，不因换皮丢掉动画', () => {

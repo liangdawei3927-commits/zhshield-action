@@ -188,10 +188,29 @@ export function agentStatusPulses(state: AgentRunStatus): boolean {
   return state === 'working';
 }
 
-/** 状态 → 徽标包裹层的颜色类（idle 降饱和，done 全彩，其余着色） */
+/**
+ * 状态 → 徽标包裹层的颜色类。
+ *
+ * ## idle 为什么不再降饱和（2026-12-01 用户报障）
+ *
+ * 原话：「各家的 Agent 不应该是灰色的……不然用户以为是不能用了呢？」。
+ * 那时 idle 给的是 `opacity-40 grayscale`，整排 LOGO 被滤成灰块，名称也压成次级灰。
+ * 问题是**休眠本来就是常态**：一个界面在没有任何事发生时把七个品牌全部画成
+ * 故障色，用户第一反应必然是「这家坏了 / 没装好」，而不是「它闲着」。
+ *
+ * 变暗只应该表达**需要关注**的状态（stalled 卡住、failed 失败），不能反过来
+ * 把常态画成异常。所以：常态一律品牌原色常亮，需要关注才加描边。
+ *
+ * ## 那还怎么区分 done 与 idle
+ *
+ * 这两个都是「没在工作」，用户不需要靠明暗去分辨。原先用饱和度区分，代价是
+ * 常态被误读成不可用 —— 用一圈极细的成功色描边表达「这一轮它答完了」，
+ * 是单向的正向信号，即使看漏也不会产生「不能用」的错觉。
+ */
 export function agentStatusTone(state: AgentRunStatus): string {
-  if (state === 'idle') return 'opacity-40 grayscale';
+  if (state === 'done') return 'ring-1 ring-emerald-400';
   if (state === 'stalled') return 'ring-1 ring-amber-400';
   if (state === 'failed') return 'ring-1 ring-red-500';
+  // idle / working：不加任何滤镜与描边。working 只由闪烁表达（见 agentStatusPulses）
   return '';
 }

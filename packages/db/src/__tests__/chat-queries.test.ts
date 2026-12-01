@@ -56,6 +56,9 @@ beforeEach(async () => {
   db.exec(readFileSync(MIGRATION_020, 'utf-8'));
   // 022 给两张成员表加了 role：upsertChatAgent 会写这一列
   db.exec(readFileSync(MIGRATION_022, 'utf-8'));
+  // 025 给 chat_group 加了 kind：`listChatSessions` 的 LEFT JOIN 要读它。
+  // 少了它报的是 `no such column: g.kind`（位置在 SELECT，看不出是缺迁移）。
+  db.exec(readFileSync(join(__dirname, '../../migrations/025_chat_group_kind.sql'), 'utf-8'));
 });
 
 afterEach(() => {

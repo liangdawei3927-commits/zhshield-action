@@ -35,6 +35,8 @@ beforeEach(() => {
   apply('017_chat_group_announcement.sql');
   apply('019_chat_message_attachments.sql');
   apply('022_chat_agent_role.sql');
+  // 025 给 chat_group 加了 kind：`listChatGroups` 会按它过滤
+  apply('025_chat_group_kind.sql');
 });
 
 afterEach(() => {

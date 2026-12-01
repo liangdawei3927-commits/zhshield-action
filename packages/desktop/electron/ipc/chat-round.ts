@@ -139,6 +139,20 @@ export interface SpeakOpts {
   agent: ChatAgent;
   prompt: string;
   projectPath: string | null;
+  /**
+   * 覆盖工作目录；缺省沿用 `projectPath`。
+   *
+   * 参谋用它指向独立档案目录（`userData/chief-of-staff`），从而**读不到项目源码**。
+   * 判定写在 `invokeChannel` 里而不是各调用点——漏一处就是权限泄漏，
+   * 而且症状是「参谋突然知道项目细节」，不会报任何错（17 号稿 §C.10 第 1 条）。
+   */
+  workDir?: string;
+  /**
+   * 每轮注入的记忆片段（参谋专用）；缺省或空串时提示词**逐字不变**。
+   *
+   * 不写进群公告：公告是团队配置，用户可编辑；档案片段每轮不同且要留痕。
+   */
+  memoryBlock?: string;
   signal: AbortSignal;
   /** 档位缺省/脏值一律按 plan 处理，绝不在这一层猜 */
   permission?: ChatPermission;
@@ -181,7 +195,9 @@ async function invokeChannel(opts: SpeakOpts, channel: NonNullable<ReturnType<ty
       prompt,
       model: agent.model ?? undefined,
       sessionId: sid,
-      cwd: opts.projectPath ?? undefined,
+      // 参谋传 workDir（独立档案目录），缺省才回落到项目路径。
+      // 判定收在这一处：漏透传的后果是参谋能读到全部项目源码，且不报任何错。
+      cwd: opts.workDir ?? opts.projectPath ?? undefined,
       signal: opts.signal,
       permission: normalizeChatPermission(opts.permission),
       mcp: opts.mcp
@@ -249,6 +265,10 @@ export interface RoundOpts extends TurnShape {
   db: NonNullable<Parameters<typeof appendChatMessage>[0]>;
   sessionId: string;
   projectPath: string | null;
+  /** 覆盖工作目录（参谋专用）；缺省沿用 `projectPath`。见 `SpeakOpts.workDir` */
+  workDir?: string;
+  /** 每轮注入的记忆片段（参谋专用）；空串时提示词逐字不变 */
+  memoryBlock?: string;
   speakers: readonly ChatAgent[];
   /**
    * 群里全部参与者（不只是本轮发言的这几个）。
@@ -308,6 +328,8 @@ async function runConcurrent(
         agent,
         prompt: buildPrompt(agent, []),
         projectPath: opts.projectPath,
+        workDir: opts.workDir,
+        memoryBlock: opts.memoryBlock,
         signal: opts.signal,
         // 按发言人下发：审查者 / 顾问即使本轮选了写档也只读
         permission: speakerPermission(agent.role, opts.permission),
@@ -354,6 +376,8 @@ async function runSerial(
         done.map((d) => d.message),
       ),
       projectPath: opts.projectPath,
+      workDir: opts.workDir,
+      memoryBlock: opts.memoryBlock,
       signal: opts.signal,
       permission: speakerPermission(agent.role, opts.permission),
       mcp: opts.mcp,

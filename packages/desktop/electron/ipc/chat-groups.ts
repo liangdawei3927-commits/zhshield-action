@@ -156,7 +156,13 @@ function registerGroupReadCreate(): void {
     async (
       _e,
       payload:
-        | { projectPath?: string | null; name?: string; announcement?: string; providers?: string[] }
+        | {
+            projectPath?: string | null;
+            name?: string;
+            announcement?: string;
+            providers?: string[];
+            kind?: 'project' | 'staff';
+          }
         | undefined,
     ) => {
       const db = await requireDbReady();
@@ -176,14 +182,20 @@ function registerGroupReadCreate(): void {
         providers.map(providerDisplayName),
         GROUP_NAME_MAX,
       );
+      const kind = payload?.kind === 'staff' ? 'staff' : 'project';
       const group = createChatGroup(db, {
         id: newGroupId(),
-        projectId: projectPath,
+        projectId: kind === 'staff' ? null : projectPath,
         name,
         announcement: payload?.announcement ?? '',
+        kind,
       });
-      // 成员直接落库：空组在界面上没有任何可发言的人，用户会以为功能坏了
-      syncProviders(db, group.id, providers);
+      // 成员直接落库：空组在界面上没有任何可发言的人，用户会以为功能坏了。
+      //
+      // 参谋群例外：`syncProviders` 会用 `BUILTIN_AGENTS` 的模板覆盖 name / duty /
+      // systemPrompt / role，参谋的人格会被换成通用群聊模板（17 号稿 §C.10 第 2 条）。
+      // 它的成员由 `ensureStaffGroup` 自己写。
+      if (kind !== 'staff') syncProviders(db, group.id, providers);
       return { ok: true, group: summarize(db, group) };
     },
   );

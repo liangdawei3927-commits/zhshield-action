@@ -8,7 +8,15 @@
 
 // ─── 多 Agent 群聊（迁移 015）────────────────────────────────
 
-/** chat_group 表行：一个群聊组（成员稳定、话题可多开）（迁移 016 / 017） */
+/**
+ * 群类型（迁移 025）。
+ *
+ * `project` = 属于某个项目（存量全部）；
+ * `staff` = 参谋群：不属于任何项目、单成员、永久存活。
+ */
+export type ChatGroupKind = 'project' | 'staff';
+
+/** chat_group 表行：一个群聊组（成员稳定、话题可多开）（迁移 016 / 017 / 025） */
 export interface ChatGroupRow {
   id: string;
   /** 所属项目；NULL 表示不属于任何项目的临时群 */
@@ -23,6 +31,16 @@ export interface ChatGroupRow {
    * 这一列只在用户真正进群读消息时前进，是未读红点唯一的判定依据。
    */
   last_read_at: string;
+  /**
+   * 群类型（迁移 025）。
+   *
+   * `project` = 存量全部，属于某个项目；
+   * `staff` = 参谋群，不属于任何项目、单成员、永久存活。
+   *
+   * **只有这两种，不预留第三种**：多一种取值就多一条「不带参数时该排除哪些」
+   * 的判断，而每一次这类判断都是一次漏的机会。
+   */
+  kind: ChatGroupKind;
   created_at: string;
   updated_at: string;
 }
@@ -155,6 +173,8 @@ export interface CreateChatGroupParams {
   name: string;
   /** 群公告；省略 = 空公告 */
   announcement?: string;
+  /** 群类型（迁移 025）；省略 = 'project'，保持存量行为 */
+  kind?: ChatGroupKind;
 }
 
 /** 写入 / 更新组成员入参（与会话内参与者同形状，但无会话钥匙） */

@@ -82,6 +82,8 @@ function apply016(seed?: () => void): void {
   // 022 给两张成员表加了 role：`upsertChatAgent` 现在会写这一列，
   // 少了它报的是 `no column named role`（位置在 INSERT，看不出是缺迁移）
   db.exec(readFileSync(join(__dirname, '../../migrations/022_chat_agent_role.sql'), 'utf-8'));
+  // 025 给 chat_group 加了 kind：`listChatGroups` / `listChatSessions` 都会读它
+  db.exec(readFileSync(join(__dirname, '../../migrations/025_chat_group_kind.sql'), 'utf-8'));
 }
 
 /** 按 015 schema 插一条会话（row 里的 group_id 会被忽略） */

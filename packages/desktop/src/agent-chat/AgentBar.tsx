@@ -72,6 +72,8 @@ function AgentChips({
         const warning = channelAvailabilityNote(availability);
         // 状态提示与安装警告都要显示时，状态在前：它是这一刻正在发生的事
         const statusText = state === 'stalled' || state === 'failed' ? agentStatusLabel(state) : '';
+        // 灰色只留给「需要用户做点什么」的两态。休眠 / 工作中 / 已完成都用主墨色：
+        // 常态被压成次级灰，与「未安装 / 不可用」在视觉上无法区分（2026-12-01 用户报障）。
         const toneColor =
           warning !== ''
             ? 'rgb(var(--zh-warning-700))'
@@ -79,7 +81,7 @@ function AgentChips({
               ? 'rgb(var(--zh-danger-700, 220 38 38))'
               : state === 'stalled'
                 ? 'rgb(var(--zh-warning-700))'
-                : 'rgb(var(--zh-ink-2))';
+                : 'rgb(var(--zh-ink))';
         return (
           <span
             key={a.key}

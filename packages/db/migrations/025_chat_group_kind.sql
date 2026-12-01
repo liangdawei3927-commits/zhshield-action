@@ -1,0 +1,22 @@
+-- 参谋群：不属于任何项目、单成员、永久存活（2026-12-01）。
+--
+-- ## 为什么加列，而不是拿 project_id 塞哨兵值
+--
+-- `listChatGroups(db)` / `listChatSessions(db)` 不带参数时**返回全表**
+-- （`queries-chat-groups.ts:50`、`queries-chat.ts:35`）。用 `project_id = '__staff__'`
+-- 这类哨兵，任何一处「不带参数的全量读取」都会把参谋群当成项目群扫进去：
+-- 导出、备份、清理、统计全部可能误伤，而且错得很安静。
+--
+-- 加一列则过滤是显式的，漏了一处也能靠 `grep kind` 查出来。
+--
+-- ## 为什么只有两种取值
+--
+-- `project`（存量全部）/ `staff`（参谋）。不预留第三种：多一种取值就多一条
+-- 「不带参数时该排除哪些」的判断，而每一次这类判断都是一次漏的机会。
+--
+-- ## 为什么 NOT NULL DEFAULT
+--
+-- 存量所有群本来都是项目群，默认值即真实语义，不需要数据回填，也不会留下
+-- 「NULL 算什么」这种只能靠注释记着的含糊状态。
+ALTER TABLE chat_group ADD COLUMN kind TEXT NOT NULL DEFAULT 'project';
+CREATE INDEX IF NOT EXISTS idx_chat_group_kind ON chat_group(kind);

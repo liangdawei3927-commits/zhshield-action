@@ -35,8 +35,14 @@ export function createChatGroup(
   params: CreateChatGroupParams,
 ): ChatGroupRow {
   db.prepare(
-    'INSERT INTO chat_group (id, project_id, name, announcement) VALUES (?, ?, ?, ?)',
-  ).run(params.id, params.projectId ?? null, params.name, params.announcement ?? '');
+    'INSERT INTO chat_group (id, project_id, name, announcement, kind) VALUES (?, ?, ?, ?, ?)',
+  ).run(
+    params.id,
+    params.projectId ?? null,
+    params.name,
+    params.announcement ?? '',
+    params.kind ?? 'project',
+  );
   const row = getChatGroup(db, params.id);
   if (!row) throw new Error(`chat_group 写入后读不到：${params.id}`);
   return row;
@@ -46,13 +52,34 @@ export function getChatGroup(db: Database.Database, id: string): ChatGroupRow | 
   return db.prepare('SELECT * FROM chat_group WHERE id = ?').get(id) as ChatGroupRow | undefined;
 }
 
-/** 列出群聊组（可按项目过滤），最近更新的在前 */
+/**
+ * 列出群聊组（可按项目过滤），最近更新的在前。
+ *
+ * **参谋群永不出现**（迁移 025）：它不属于任何项目，也不该出现在项目侧边栏。
+ * 两个分支都要显式排除——不带参数那条是全表读取，最容易漏。
+ */
 export function listChatGroups(db: Database.Database, projectId?: string): ChatGroupRow[] {
   return (projectId
     ? db
-        .prepare('SELECT * FROM chat_group WHERE project_id = ? ORDER BY updated_at DESC')
+        .prepare(
+          "SELECT * FROM chat_group WHERE project_id = ? AND kind <> 'staff' ORDER BY updated_at DESC",
+        )
         .all(projectId)
-    : db.prepare('SELECT * FROM chat_group ORDER BY updated_at DESC').all()) as ChatGroupRow[];
+    : db
+        .prepare("SELECT * FROM chat_group WHERE kind <> 'staff' ORDER BY updated_at DESC")
+        .all()) as ChatGroupRow[];
+}
+
+/**
+ * 取参谋群（迁移 025）。没有则返回 undefined，由调用方决定是否创建。
+ *
+ * 单独一个读取路径，而不是给 `listChatGroups` 加参数：参谋群是**唯一**的、
+ * 不属于任何项目的特殊群，混进列表查询会让「哪些是项目群」这个判断散开。
+ */
+export function getStaffGroup(db: Database.Database): ChatGroupRow | undefined {
+  return db.prepare("SELECT * FROM chat_group WHERE kind = 'staff' LIMIT 1").get() as
+    | ChatGroupRow
+    | undefined;
 }
 
 /**

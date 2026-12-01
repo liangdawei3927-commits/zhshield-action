@@ -38,7 +38,16 @@ export function listChatSessions(db: Database.Database, projectId?: string): Cha
       ? db
           .prepare('SELECT * FROM chat_session WHERE project_id = ? ORDER BY updated_at DESC')
           .all(projectId)
-      : db.prepare('SELECT * FROM chat_session ORDER BY updated_at DESC').all()
+      : // LEFT JOIN 而非 JOIN：`group_id` 可空（016 之前的存量），INNER JOIN 会把
+        // 这些旧会话静默丢掉——列表少几行，没人会报错，也没人会发现。
+        db
+          .prepare(
+            `SELECT s.* FROM chat_session s
+               LEFT JOIN chat_group g ON g.id = s.group_id
+              WHERE g.kind IS NULL OR g.kind <> 'staff'
+              ORDER BY s.updated_at DESC`,
+          )
+          .all()
   ) as ChatSessionRow[];
 }
 

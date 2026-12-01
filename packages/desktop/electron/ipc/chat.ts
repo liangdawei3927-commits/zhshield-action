@@ -29,6 +29,8 @@
  * 参与者种子逻辑在 `chat-agents.ts`，本文件只管会话与发送的 IPC 注册与入参校验。
  */
 import { ipcMain, BrowserWindow, app } from 'electron';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   appendChatMessage,
   createChatSession,
@@ -88,6 +90,7 @@ import { normalizeMcpTier, type McpTier } from '../mcp-tier';
 import { ensureAgents, toChatAgent, toChatMessage } from './chat-agents';
 import { registerChatGroupIpc } from './chat-groups';
 import { registerChatLedgerIpc } from './chat-ledger';
+import { ensureStaffGroup, isStaffGroupId } from './staff-group';
 import type { ChatEvent } from './chat-events-type';
 import { RunningRegistry, registerConcludeHandler, registerStopHandler } from './running-registry';
 import { getDb, requireDbReady, whenDbReady } from '../ipc-context';
@@ -350,12 +353,48 @@ function groupAnnouncementOf(
   return getChatGroup(db, groupId)?.announcement ?? '';
 }
 
+/**
+ * 参谋档案目录（17 号稿 §C.4）。
+ *
+ * 与项目库、数据库**完全分开**：它不进 git、不进 `zh-codeshield.db`，
+ * 清项目库、删项目、重置数据库都不影响它（16 号稿 §2.1 S1）。
+ *
+ * 单测直接调 `handleSend` 时没有 Electron 的 app 上下文，故惰性取——
+ * 顶层调用 `app.getPath` 会让整个模块在测试里加载失败。
+ */
+function chiefOfStaffDir(): string {
+  return join(app.getPath('userData'), 'chief-of-staff');
+}
+
+/**
+ * 取出本轮要注入的档案片段（17 号稿 §C.5 / §七）。
+ *
+ * 只送**索引层**（`index.md`）而不是全量：档案会一直变厚，全量注入会让每一轮
+ * 都贵且模糊；索引是手工维护、≤200 行、每条一句话的检索入口。
+ * 具体条目由参谋在会话内按需自己读（它有这个目录的读权限）。
+ *
+ * 读不到时返回空串——空串会让提示词逐字不变，等于「本轮没有档案」，
+ * 这比抛错打断整轮好：档案目录被用户挪走时，参谋还能当普通顾问用。
+ */
+function staffMemoryBlock(db: SendContext['db']): string {
+  try {
+    const index = readFileSync(join(chiefOfStaffDir(), 'index.md'), 'utf8').trim();
+    if (index === '') return '';
+    return index;
+  } catch {
+    return '';
+  }
+}
+
 async function handleSend(
   ctx: SendContext,
 ): Promise<{ ok: true; userMessage: ChatMessage } | { ok: false; error: string }> {
   const { db, win, payload, attachments, permission, controller, mcp, startingRound } = ctx;
   const { text } = ctx;
   const session = getChatSession(db, payload.sessionId);
+  // 参谋会话不属于任何项目，参数与群聊不同（17 号稿 §C.6）。判定只做一次，
+  // 后续各分支共用——分散判定迟早有一处漏掉，症状是参谋能读到项目源码。
+  const staffSession = isStaffGroupId(db, session?.group_id);
   // 用户亲自发新消息 = 新任务：上一场的交接链到此为止
   resetHandoffChain(db, payload.sessionId);
   const agents = await ensureAgents(db, payload.sessionId, session?.group_id ?? null);
@@ -389,6 +428,20 @@ async function handleSend(
   const speakers = pickSpeakersForMode(mode, agents, mention);
   if (speakers.length === 0) return { ok: false, error: '没有可发言的参与者' };
 
+  // 参谋只谈判断，不代用户动手（17 号稿 §C.6）。
+  //
+  // 这两档**必须显式拒绝**，不能指望它们自然失败：
+  // - `execute`：参谋是无执行者的单成员群，`pickSpeakersForMode` 照样返回自己，
+  //   真正拦它的是「写档必须绑定 projectPath」那条——但参谋的 projectPath 恒为
+  //   null，一旦哪天那条约束放宽，参谋就会静默获得改文件能力。
+  // - `pipeline`：单成员跑流水线只会在「执行者/审查者」之间死循环。
+  if (staffSession && (mode === 'execute' || mode === 'pipeline')) {
+    return {
+      ok: false,
+      error: '参谋只做判断，不支持执行档与流水线档。要改代码请到项目群聊里。',
+    };
+  }
+
   void runAutoDiscussion({
     startingRound,
     shouldConclude: () => running.isConcludeRequested(win.id),
@@ -408,6 +461,17 @@ async function handleSend(
     // 群公告：开轮时现读，之后每一轮（含自动续跑与收束轮）都由 RoundOpts 带下去。
     // 不在建会话时快照 —— 群主改了公告，现存话题也必须立刻按新约定办事。
     announcement: groupAnnouncementOf(db, session?.group_id),
+    // 参谋会话的三条特殊参数（17 号稿 §C.6）：
+    //   workDir   —— 指向独立档案目录，使它**读不到项目源码**（§C.4）
+    //   memoryBlock —— 每轮注入档案片段（§C.5）
+    //   projectPath 仍为 null —— 它不属于任何项目
+    // 群聊侧一律 undefined，提示词与旧行为逐字相同。
+    ...(staffSession
+      ? {
+          workDir: chiefOfStaffDir(),
+          memoryBlock: staffMemoryBlock(db),
+        }
+      : {}),
     signal: controller.signal,
     mode,
     permission,
@@ -569,6 +633,12 @@ function registerSendIpc(): void {
 
 export function registerChatIpc(): void {
   registerChatGroupIpc();
+  // 参谋群冷启动：幂等，已存在则原样返回（17 号稿 §C.2）。
+  // 放在注册阶段而不是 `handleSend` 里，是为了让用户在**第一次打开聊天页**
+  // 就能看到参谋入口，而不是等到发出第一条消息之后。
+  void requireDbReady().then((db) => {
+    if (db) ensureStaffGroup(db);
+  });
   registerChatLedgerIpc();
   registerChatAttachmentIpc();
   registerChatProbeIpc();

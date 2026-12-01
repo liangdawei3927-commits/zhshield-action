@@ -24,6 +24,7 @@ import {
   listChatGroupMembers,
   listChatGroups,
   listGroupSessions,
+  getStaffGroup,
   markChatGroupRead,
   renameChatGroup,
   updateChatGroupMeta,
@@ -149,6 +150,16 @@ function registerGroupReadCreate(): void {
     // 按最近活动排序：二级侧边栏里用户最先想点的是刚聊过的那个
     groups.sort((a, b) => (a.lastActiveAt < b.lastActiveAt ? 1 : -1));
     return { ok: true, groups };
+  });
+
+  // 参谋群单独取：它被 `listChatGroups` 永久排除（迁移 025），
+  // 走列表拿不到。这条通道是它唯一的读取入口，界面据此渲染固定项。
+  ipcMain.handle('chatGroups:staff', async () => {
+    const db = await requireDbReady();
+    if (!db) return { ok: false, error: '数据库不可用' };
+    const group = getStaffGroup(db);
+    if (!group) return { ok: false, error: '参谋群尚未初始化' };
+    return { ok: true, group: summarize(db, group) };
   });
 
   ipcMain.handle(

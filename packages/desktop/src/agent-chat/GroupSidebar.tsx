@@ -320,6 +320,7 @@ function GroupRow({
 
 export function GroupSidebar({
   groups,
+  staff,
   activeGroupId,
   loading,
   onSelectGroup,
@@ -327,6 +328,11 @@ export function GroupSidebar({
   onRemoveGroup,
 }: {
   groups: readonly ChatGroupSummary[];
+  /**
+   * 参谋群（迁移 025）。与项目群**分开渲染**：它不属于任何项目，
+   * 也不参与「按项目过滤」，混进列表会让用户以为它属于当前项目。
+   */
+  staff: ChatGroupSummary | null;
   activeGroupId: string | null;
   loading: boolean;
   onSelectGroup: (id: string) => void;
@@ -356,23 +362,24 @@ export function GroupSidebar({
 
       {/* divide-y：微信群列表那种细横线。没有分隔线时，两条白底群行会糊成一片 ——
           头像之间的空隙不足以说明「这是两行」，尤其群名长度差不多的时候 */}
+      {/* 参谋固定在群列表之上、单独一段：它不属于任何项目，也永远只有这一个。
+          与项目群之间用一条底线隔开，用户不会以为它属于当前项目。 */}
+      {staff && (
+        <div className="border-b border-zh-line">
+          <GroupRow
+            group={staff}
+            active={staff.id === activeGroupId}
+            onSelect={() => onSelectGroup(staff.id)}
+            onRemove={() => onRemoveGroup(staff)}
+          />
+        </div>
+      )}
+
       <div className="flex-1 overflow-auto py-1 divide-y divide-zh-line">
         {loading && groups.length === 0 && (
           <p className="px-3 py-2 text-[12px] text-zh-ink-2 m-0">加载中…</p>
         )}
-        {/* 空态直接给动作，不写两句引导语：新群会用内置模板自动拉好成员
-            （`chat-groups.ts` 里 name 缺省为「新群聊」并落默认成员），
-            用户点一下就有可发言的群，比「先建群、再去左边拉人」少两步 */}
-        {!loading && groups.length === 0 && (
-          <div className="px-3 py-3">
-            <button
-              onClick={onCreateGroup}
-              className="w-full text-[13px] px-3 py-2 rounded-md border border-zh-line bg-zh-card text-zh-ink cursor-pointer transition-colors hover:border-brand-600 hover:text-brand-700"
-            >
-              创建 Agent 群聊
-            </button>
-          </div>
-        )}
+        {!loading && groups.length === 0 && <EmptyGroups onCreate={onCreateGroup} />}
         {groups.map((g) => (
           <GroupRow
             key={g.id}
@@ -384,5 +391,24 @@ export function GroupSidebar({
         ))}
       </div>
     </aside>
+  );
+}
+
+/**
+ * 空态：直接给动作，不写两句引导语。
+ *
+ * 新群会用内置模板自动拉好成员（`chat-groups.ts` 里 name 缺省为「新群聊」
+ * 并落默认成员），用户点一下就有可发言的群，比「先建群、再去左边拉人」少两步。
+ */
+function EmptyGroups({ onCreate }: { onCreate: () => void }): ReactNode {
+  return (
+    <div className="px-3 py-3">
+      <button
+        onClick={onCreate}
+        className="w-full text-[13px] px-3 py-2 rounded-md border border-zh-line bg-zh-card text-zh-ink cursor-pointer transition-colors hover:border-brand-600 hover:text-brand-700"
+      >
+        创建 Agent 群聊
+      </button>
+    </div>
   );
 }

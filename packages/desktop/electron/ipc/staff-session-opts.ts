@@ -14,7 +14,7 @@
  * - 档位拒绝：`execute` / `pipeline` 一旦放行，参谋就能改文件
  */
 import { app } from 'electron';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { getStaffGroup } from '@zh/db';
 
@@ -26,11 +26,33 @@ type Db = NonNullable<Parameters<typeof getStaffGroup>[0]>;
  * 与项目库、数据库**完全分开**：不进 git、不进 `zh-codeshield.db`，
  * 清项目库、删项目、重置数据库都不影响它（16 号稿 §2.1 S1）。
  *
+ * ## 为什么不能直接用 `app.getPath('userData')`
+ *
+ * 它**在开发模式和打包版之间不是同一个目录**：
+ *
+ * | 运行方式 | userData |
+ * |---|---|
+ * | `pnpm dev` | `…/Application Support/@zh/desktop`（取自 package.json `name`） |
+ * | 打包后 | `…/Application Support/智汇码盾`（取自 `productName`） |
+ *
+ * 档案是在开发期建的，就在前者里。打包版直接取 userData 会**指向一个空目录**，
+ * 参谋于是永远答「档案里没有依据」——不报错、不崩溃，只是突然变笨，
+ * 而没有任何迹象指向路径。
+ *
+ * 故：优先用已有档案的旧位置；都没有时才落到当前 userData。
+ * 这条兼容一旦发布版也建立了档案，就应该改成「迁移一次」而不是每次猜。
+ *
  * 惰性取 `app.getPath`：单测直接 import 本模块时没有 Electron 上下文，
  * 顶层调用会让整个模块在测试里加载失败。
  */
 export function chiefOfStaffDir(): string {
-  return join(app.getPath('userData'), 'chief-of-staff');
+  const current = join(app.getPath('userData'), 'chief-of-staff');
+  const legacy = join(app.getPath('appData'), '@zh', 'desktop', 'chief-of-staff');
+  // 旧位置有档案就以它为准：档案是用户长期积累的东西，
+  // 宁可继续用旧路径，也不能让打包版从空白开始。
+  return existsSync(join(legacy, 'index.md')) && !existsSync(join(current, 'index.md'))
+    ? legacy
+    : current;
 }
 
 /**

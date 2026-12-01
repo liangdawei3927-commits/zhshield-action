@@ -354,6 +354,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ─── 群聊组（一级侧边栏厂商 → 二级侧边栏群）───────────────
   chatGroups: {
     list: (projectPath?: string | null) => ipcRenderer.invoke('chatGroups:list', projectPath),
+    // 参谋群被 list 永久排除（迁移 025），这条是它唯一的读取入口
+    staff: () => ipcRenderer.invoke('chatGroups:staff'),
     create: (payload?: {
       projectPath?: string | null;
       name?: string;

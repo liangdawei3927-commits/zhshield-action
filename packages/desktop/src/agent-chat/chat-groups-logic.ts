@@ -46,6 +46,13 @@ export interface ChatGroupsState {
   saveMember: (groupId: string, member: GroupMember) => Promise<boolean>;
   removeMember: (groupId: string, agentKey: string) => Promise<boolean>;
   setError: (msg: string | null) => void;
+  /**
+   * 参谋群（迁移 025）。
+   *
+   * 它**不在 `groups` 里**——`listChatGroups` 永久排除它，因为它不属于任何项目。
+   * 侧边栏把它渲染成列表上方一个固定项，与项目群分开。
+   */
+  staff: ChatGroupSummary | null;
 }
 
 /**
@@ -214,6 +221,7 @@ export function useChatGroups(projectPath: string): ChatGroupsState {
   const [error, setError] = useState<string | null>(null);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const [members, setMembers] = useState<GroupMember[]>([]);
+  const [staff, setStaff] = useState<ChatGroupSummary | null>(null);
 
   const reload = useCallback(async () => {
     const bridge = getGroupsBridge();
@@ -225,6 +233,10 @@ export function useChatGroups(projectPath: string): ChatGroupsState {
     const res = await bridge.list(projectPath || null);
     if (res.ok) setGroups(res.groups);
     else setError(res.error ?? '读取群聊列表失败');
+    // 参谋单独取：主进程在启动时保证它存在（`ensureStaffGroup`），
+    // 取不到说明还没初始化完，这一轮就不显示，下一轮 reload 再试。
+    const staffRes = await bridge.staff();
+    setStaff(staffRes.ok ? (staffRes.group ?? null) : null);
     setLoading(false);
   }, [projectPath]);
 
@@ -271,5 +283,6 @@ export function useChatGroups(projectPath: string): ChatGroupsState {
     members,
     ...memberApi,
     setError,
+    staff,
   };
 }

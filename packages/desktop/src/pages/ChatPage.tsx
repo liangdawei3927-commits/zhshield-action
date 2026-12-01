@@ -76,6 +76,7 @@ function LeftPanes({ vm }: { vm: ChatPageVm }) {
 
       <GroupSidebar
         groups={vm.groups.groups}
+        staff={vm.groups.staff}
         activeGroupId={vm.groups.activeGroupId}
         loading={vm.groups.loading}
         onSelectGroup={(id) => vm.groups.selectGroup(id)}

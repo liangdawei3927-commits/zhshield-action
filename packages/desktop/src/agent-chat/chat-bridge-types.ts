@@ -123,6 +123,13 @@ export interface ChatGroupsBridge {
     groups: ChatGroupSummary[];
     error?: string;
   }>;
+  /**
+   * 参谋群（迁移 025）。
+   *
+   * 它被 `list` 永久排除——不属于任何项目，不该出现在项目群列表里。
+   * 这条是它唯一的读取入口，界面据此渲染侧边栏顶部那个固定项。
+   */
+  staff: () => Promise<{ ok: boolean; group?: ChatGroupSummary; error?: string }>;
   create: (p?: {
     projectPath?: string | null;
     name?: string;

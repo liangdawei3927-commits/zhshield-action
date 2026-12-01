@@ -29,7 +29,6 @@
  * 参与者种子逻辑在 `chat-agents.ts`，本文件只管会话与发送的 IPC 注册与入参校验。
  */
 import { ipcMain, BrowserWindow, app } from 'electron';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   appendChatMessage,
@@ -91,6 +90,8 @@ import { ensureAgents, toChatAgent, toChatMessage } from './chat-agents';
 import { registerChatGroupIpc } from './chat-groups';
 import { registerChatLedgerIpc } from './chat-ledger';
 import { ensureStaffGroup, isStaffGroupId } from './staff-group';
+import { staffModeRejection, staffRoundOpts } from './staff-session-opts';
+import { recordUserMessage } from './chat-user-message';
 import type { ChatEvent } from './chat-events-type';
 import { RunningRegistry, registerConcludeHandler, registerStopHandler } from './running-registry';
 import { getDb, requireDbReady, whenDbReady } from '../ipc-context';
@@ -354,38 +355,11 @@ function groupAnnouncementOf(
 }
 
 /**
- * 参谋档案目录（17 号稿 §C.4）。
+ * 用户发言先落库，并顺手维护会话标题与群活跃时间。
  *
- * 与项目库、数据库**完全分开**：它不进 git、不进 `zh-codeshield.db`，
- * 清项目库、删项目、重置数据库都不影响它（16 号稿 §2.1 S1）。
- *
- * 单测直接调 `handleSend` 时没有 Electron 的 app 上下文，故惰性取——
- * 顶层调用 `app.getPath` 会让整个模块在测试里加载失败。
+ * 独立成函数是为了让 `handleSend` 只保留「判定与调度」：落库这三步在
+ * 任何分支之前都必须完成，混进主流程会让「哪些是失败前必须做的」看不清。
  */
-function chiefOfStaffDir(): string {
-  return join(app.getPath('userData'), 'chief-of-staff');
-}
-
-/**
- * 取出本轮要注入的档案片段（17 号稿 §C.5 / §七）。
- *
- * 只送**索引层**（`index.md`）而不是全量：档案会一直变厚，全量注入会让每一轮
- * 都贵且模糊；索引是手工维护、≤200 行、每条一句话的检索入口。
- * 具体条目由参谋在会话内按需自己读（它有这个目录的读权限）。
- *
- * 读不到时返回空串——空串会让提示词逐字不变，等于「本轮没有档案」，
- * 这比抛错打断整轮好：档案目录被用户挪走时，参谋还能当普通顾问用。
- */
-function staffMemoryBlock(db: SendContext['db']): string {
-  try {
-    const index = readFileSync(join(chiefOfStaffDir(), 'index.md'), 'utf8').trim();
-    if (index === '') return '';
-    return index;
-  } catch {
-    return '';
-  }
-}
-
 async function handleSend(
   ctx: SendContext,
 ): Promise<{ ok: true; userMessage: ChatMessage } | { ok: false; error: string }> {
@@ -400,26 +374,14 @@ async function handleSend(
   const agents = await ensureAgents(db, payload.sessionId, session?.group_id ?? null);
   if (agents.length === 0) return { ok: false, error: '群里没有参与者' };
 
-  // 只发了附件、一个字没打时补一句正文：空消息气泡在历史里长得像加载失败
-  const content = text === '' ? attachmentOnlyText(attachments) : text;
-
   // 用户发言先落库：即使后面全部失败，说过的话也不该丢
-  const userRow = appendChatMessage(db, {
+  const { userMessage, history } = recordUserMessage({
+    db,
     sessionId: payload.sessionId,
-    authorKind: 'user',
-    content,
+    text,
     attachments,
+    session,
   });
-  const userMessage = toChatMessage(userRow);
-
-  // 首条发言顺手定标题：列表里要能认出是哪次讨论
-  const all = listChatMessages(db, payload.sessionId);
-  if (all.filter((m) => m.author_kind === 'user').length === 1) {
-    renameChatSession(db, payload.sessionId, deriveTitle(content));
-  }
-  if (session?.group_id) touchChatGroup(db, session.group_id);
-
-  const history = all.map(toChatMessage);
   // 脏值在 IPC 边界归一化；缺省保持 undefined，让旧调用方的提示词逐字不变
   const mode = payload.mode === undefined ? undefined : normalizeSessionMode(payload.mode);
   // @ 提及既可能来自输入框的显式选择，也可能来自正文里的 @名字
@@ -428,19 +390,8 @@ async function handleSend(
   const speakers = pickSpeakersForMode(mode, agents, mention);
   if (speakers.length === 0) return { ok: false, error: '没有可发言的参与者' };
 
-  // 参谋只谈判断，不代用户动手（17 号稿 §C.6）。
-  //
-  // 这两档**必须显式拒绝**，不能指望它们自然失败：
-  // - `execute`：参谋是无执行者的单成员群，`pickSpeakersForMode` 照样返回自己，
-  //   真正拦它的是「写档必须绑定 projectPath」那条——但参谋的 projectPath 恒为
-  //   null，一旦哪天那条约束放宽，参谋就会静默获得改文件能力。
-  // - `pipeline`：单成员跑流水线只会在「执行者/审查者」之间死循环。
-  if (staffSession && (mode === 'execute' || mode === 'pipeline')) {
-    return {
-      ok: false,
-      error: '参谋只做判断，不支持执行档与流水线档。要改代码请到项目群聊里。',
-    };
-  }
+  const modeRejection = staffModeRejection(staffSession, mode);
+  if (modeRejection) return { ok: false, error: modeRejection };
 
   void runAutoDiscussion({
     startingRound,
@@ -461,17 +412,8 @@ async function handleSend(
     // 群公告：开轮时现读，之后每一轮（含自动续跑与收束轮）都由 RoundOpts 带下去。
     // 不在建会话时快照 —— 群主改了公告，现存话题也必须立刻按新约定办事。
     announcement: groupAnnouncementOf(db, session?.group_id),
-    // 参谋会话的三条特殊参数（17 号稿 §C.6）：
-    //   workDir   —— 指向独立档案目录，使它**读不到项目源码**（§C.4）
-    //   memoryBlock —— 每轮注入档案片段（§C.5）
-    //   projectPath 仍为 null —— 它不属于任何项目
-    // 群聊侧一律 undefined，提示词与旧行为逐字相同。
-    ...(staffSession
-      ? {
-          workDir: chiefOfStaffDir(),
-          memoryBlock: staffMemoryBlock(db),
-        }
-      : {}),
+    // 参谋参数（17 号稿 §C.4–§C.6）；群聊侧返回空对象，提示词逐字不变
+    ...staffRoundOpts(db, staffSession),
     signal: controller.signal,
     mode,
     permission,

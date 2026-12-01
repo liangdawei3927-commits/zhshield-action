@@ -1,10 +1,7 @@
 {
   "version": 2,
-  "generatedAt": "2026-11-13T15:34:07.262Z",
+  "generatedAt": "2026-12-01T07:28:59.664Z",
   "entries": {
-    "packages/dependency/src/adapters/lockfile-verifier.ts": {
-      "duplicated-code": 1
-    },
     "packages/dependency/src/graph-builder-npm.ts": {
       "duplicated-code": 1
     },
@@ -38,6 +35,15 @@
     "packages/desktop/src/App.tsx": {
       "duplicated-code": 1
     },
+    "packages/desktop/src/agent-chat/GroupSidebar.tsx": {
+      "duplicated-code": 1
+    },
+    "packages/desktop/src/agent-chat/MessageStream.tsx": {
+      "duplicated-code": 1
+    },
+    "packages/desktop/src/agent-chat/chat-pipeline.ts": {
+      "duplicated-code": 1
+    },
     "packages/desktop/src/app-logic-types.ts": {
       "duplicated-code": 1
     },
@@ -45,9 +51,6 @@
       "duplicated-code": 1
     },
     "packages/desktop/src/components/layout/Sidebar.tsx": {
-      "duplicated-code": 1
-    },
-    "packages/desktop/src/components/layout/TopNav.tsx": {
       "duplicated-code": 1
     },
     "packages/desktop/src/components/layout/sidebar-projects.tsx": {
@@ -63,9 +66,6 @@
       "duplicated-code": 1
     },
     "packages/desktop/src/components/ui/Icons.tsx": {
-      "duplicated-code": 1
-    },
-    "packages/desktop/src/contexts/NotificationContext.tsx": {
       "duplicated-code": 1
     },
     "packages/desktop/src/hooks/useDomainSnapshot.ts": {
@@ -104,16 +104,7 @@
     "packages/desktop/src/pages/secrets-parts.tsx": {
       "duplicated-code": 1
     },
-    "packages/desktop/vitest.config.ts": {
-      "duplicated-code": 1
-    },
-    "packages/fingerprint/src/detector.ts": {
-      "duplicated-code": 1
-    },
     "packages/fingerprint/src/detectors/config-detector.ts": {
-      "duplicated-code": 1
-    },
-    "packages/fingerprint/src/detectors/types.ts": {
       "duplicated-code": 1
     },
     "packages/fingerprint/src/drift-detector.ts": {
@@ -131,13 +122,13 @@
     "packages/fingerprint/src/walk-cache.ts": {
       "duplicated-code": 1
     },
-    "packages/garbage/src/cleaner.ts": {
-      "duplicated-code": 1
-    },
     "packages/garbage/src/junk-rules.ts": {
       "duplicated-code": 1
     },
     "packages/guard/src/adapters/adapter-result.ts": {
+      "duplicated-code": 1
+    },
+    "packages/guard/src/adapters/sonarway-eslint-adapter.ts": {
       "duplicated-code": 1
     },
     "packages/guard/src/adapters/test-command-detector.ts": {
@@ -155,9 +146,6 @@
     "packages/inspect/src/adapters/dependency-cruiser-adapter.ts": {
       "duplicated-code": 1
     },
-    "packages/inspect/src/adapters/eslint-adapter.ts": {
-      "duplicated-code": 1
-    },
     "packages/inspect/src/adapters/gitleaks-adapter.ts": {
       "duplicated-code": 1
     },
@@ -170,12 +158,6 @@
     "packages/inspect/src/adapters/semgrep-adapter.ts": {
       "duplicated-code": 1
     },
-    "packages/inspect/src/adapters/ts-prune-adapter-core.ts": {
-      "duplicated-code": 1
-    },
-    "packages/inspect/src/scan-report-builder.ts": {
-      "duplicated-code": 1
-    },
     "packages/kernel/src/backup/local-backup-copier.ts": {
       "duplicated-code": 1
     },
@@ -186,9 +168,6 @@
       "duplicated-code": 1
     },
     "packages/kernel/src/runner/post-scan-gate.ts": {
-      "duplicated-code": 1
-    },
-    "packages/kernel/src/runner/scan-utils.ts": {
       "duplicated-code": 1
     },
     "packages/kernel/src/sop/_meta/sop-loader-parser.ts": {
@@ -221,10 +200,7 @@
     "packages/performance/src/types.ts": {
       "duplicated-code": 1
     },
-    "packages/pipeline/src/domains/deps-cve.ts": {
-      "duplicated-code": 1
-    },
-    "packages/pipeline/src/gate-coverage-diff.ts": {
+    "packages/pipeline/src/domains/security-sop.ts": {
       "duplicated-code": 1
     },
     "packages/refactor/src/adapters/adapter-types.ts": {
@@ -242,16 +218,10 @@
     "packages/scoring/src/project-scoring-config.ts": {
       "duplicated-code": 1
     },
-    "packages/scoring/src/scoring-engine.ts": {
-      "duplicated-code": 1
-    },
     "packages/scoring/src/types.ts": {
       "duplicated-code": 1
     },
-    "packages/security/src/adapters/trivy-adapter.ts": {
-      "duplicated-code": 1
-    },
-    "packages/security/src/npm-threat-scanner.ts": {
+    "packages/security/src/adapters/grype-adapter.ts": {
       "duplicated-code": 1
     },
     "packages/security/src/scan-walk.ts": {
@@ -260,19 +230,10 @@
     "packages/security/src/secrets/lifecycle-utils.ts": {
       "duplicated-code": 1
     },
-    "packages/server/src/admin/admin-token.ts": {
-      "duplicated-code": 1
-    },
-    "packages/server/src/admin/admin-tools.controller.ts": {
-      "duplicated-code": 1
-    },
     "packages/server/src/inspect/inspect.service.ts": {
       "duplicated-code": 1
     },
-    "packages/shared/src/domain-contract/conclusions.ts": {
-      "duplicated-code": 1
-    },
-    "packages/dependency/src/graph-builder-python.ts": {
+    "packages/dependency/src/adapters/lockfile-verifier-parsers.ts": {
       "duplicated-code": 2
     },
     "packages/desktop/electron/ipc/engines.ts": {
@@ -293,6 +254,9 @@
     "packages/desktop/electron/zh-diagnostics-normalize.ts": {
       "duplicated-code": 2
     },
+    "packages/desktop/src/agent-chat/GroupEditorDialog.tsx": {
+      "duplicated-code": 2
+    },
     "packages/desktop/src/components/onboarding/ProjectOnboardingPage-ui-core.tsx": {
       "duplicated-code": 2
     },
@@ -305,10 +269,10 @@
     "packages/desktop/src/pages/tech-debt-parts-action-views.tsx": {
       "duplicated-code": 2
     },
-    "packages/evolve/src/engine.ts": {
+    "packages/desktop/src/utils/copyToAi.ts": {
       "duplicated-code": 2
     },
-    "packages/guard/src/adapters/sonarway-eslint-adapter.ts": {
+    "packages/evolve/src/engine.ts": {
       "duplicated-code": 2
     },
     "packages/guard/src/engine.ts": {
@@ -326,22 +290,7 @@
     "packages/kernel/src/backup/incremental-backup.ts": {
       "duplicated-code": 2
     },
-    "packages/kernel/src/file.ts": {
-      "duplicated-code": 2
-    },
     "packages/kernel/src/sop/sync/resolve-api.ts": {
-      "duplicated-code": 2
-    },
-    "packages/pipeline/src/domains/security-sop.ts": {
-      "duplicated-code": 2
-    },
-    "packages/scoring/src/module-score.ts": {
-      "duplicated-code": 2
-    },
-    "packages/security/src/adapters/grype-adapter.ts": {
-      "duplicated-code": 2
-    },
-    "packages/security/src/injection-guard.ts": {
       "duplicated-code": 2
     },
     "packages/server/src/admin/admin-rules.controller.ts": {
@@ -350,19 +299,10 @@
     "packages/server/src/sop/sop-content-admin.repository.ts": {
       "duplicated-code": 2
     },
-    "packages/dependency/src/adapters/lockfile-verifier-parsers.ts": {
-      "duplicated-code": 3
-    },
-    "packages/dependency/src/adapters/project-root.ts": {
-      "duplicated-code": 3
-    },
     "packages/desktop/electron/ipc/feedback.ts": {
       "duplicated-code": 3
     },
     "packages/desktop/src/components/business/DomainEmptyView.tsx": {
-      "duplicated-code": 3
-    },
-    "packages/desktop/src/components/business/ScanEmptyState.tsx": {
       "duplicated-code": 3
     },
     "packages/desktop/src/pages/ProfilePage.tsx": {
@@ -374,10 +314,7 @@
     "packages/desktop/src/pages/TechDebtPage.tsx": {
       "duplicated-code": 3
     },
-    "packages/desktop/src/utils/copyToAi.ts": {
-      "duplicated-code": 3
-    },
-    "packages/pipeline/src/domains/executors.ts": {
+    "packages/inspect/src/ai-code/files.ts": {
       "duplicated-code": 3
     },
     "packages/desktop/electron/ipc/engines-scanners.ts": {
@@ -395,23 +332,17 @@
     "packages/guard/src/adapters/security-scan-adapter.ts": {
       "duplicated-code": 4
     },
-    "packages/guard/src/adapters/eslint-check-adapter.ts": {
+    "packages/desktop/src/pages/PerformancePage.tsx": {
       "duplicated-code": 5
     },
     "packages/desktop/src/pages/InspectPage.tsx": {
-      "duplicated-code": 6
-    },
-    "packages/desktop/src/pages/PerformancePage.tsx": {
-      "duplicated-code": 6
-    },
-    "packages/inspect/src/ai-code/files.ts": {
       "duplicated-code": 6
     },
     "packages/desktop/src/pages/GarbagePage.tsx": {
       "duplicated-code": 10
     },
     "packages/desktop/src/pages/GuardPage.tsx": {
-      "duplicated-code": 12
+      "duplicated-code": 10
     },
     "packages/desktop/src/pages/DependencyPage.tsx": {
       "duplicated-code": 17

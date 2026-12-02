@@ -218,10 +218,13 @@ function UserMessageActions({
   message,
   onEdit,
   onRetract,
+  disabledReason,
 }: {
   message: ChatMessage;
   onEdit?: (m: ChatMessage) => void;
   onRetract?: (m: ChatMessage) => void;
+  /** 有值时整个按钮排变灰，悬停说明原因（如「等这一轮说完」） */
+  disabledReason?: string;
 }) {
   const [copied, setCopied] = useState(false);
   /**
@@ -253,49 +256,85 @@ function UserMessageActions({
         label={copied ? '已复制' : '复制这条发言'}
         onClick={copy}
         active={copied}
+        disabledReason={disabledReason}
       >
         <ComposerGlyph kind={copied ? 'check' : 'copy'} />
+        {copied ? '已复制' : '复制'}
       </MessageActionButton>
       {onEdit && (
-        <MessageActionButton label="重新编辑并发送" onClick={() => onEdit(message)}>
+        <MessageActionButton
+          label="重新编辑并发送"
+          onClick={() => onEdit(message)}
+          disabledReason={disabledReason}
+        >
           <ComposerGlyph kind="pencil" />
+          编辑
         </MessageActionButton>
       )}
       {onRetract && (
-        // 文案说清它会带走什么：用户点下去之前就该知道本轮 AI 的回复也会消失
+        // 标签直接说「删除」而不是「撤回」：用户找的就是删除。
+        // 括号里交代它会带走什么 —— 点下去之前就该知道本轮 AI 的回复也没了
         <MessageActionButton
-          label="撤回这一轮（连同 AI 的回复）"
+          label="删除这一轮聊天记录（连同本轮 AI 的回复）"
           onClick={() => onRetract(message)}
+          danger
+          disabledReason={disabledReason}
         >
           <ComposerGlyph kind="undo" />
+          删除
         </MessageActionButton>
       )}
     </div>
   );
 }
 
-/** 单颗动作按钮：默认几乎不可见（次级色），悬停才浮出墨色，不抢正文的视觉权重 */
+/**
+ * 单颗动作按钮。
+ *
+ * ## 为什么带文字（2026-12-02）
+ *
+ * 原先只有图标、没有边框、默认是次级色，悬停才浮出墨色 —— 视觉上确实不抢
+ * 正文，但用户找不到：「在那删除呀？没找到啊？」。一个动作找不着，就等于
+ * 这个功能不存在。
+ *
+ * 现在每颗都带一句话标签，并按「删掉内容」这一档给撤回单独上了提示色
+ * （`danger`）：它和复制不是同一量级的事，不该长得一样。
+ */
 function MessageActionButton({
   label,
   onClick,
   active,
+  danger,
+  disabledReason,
   children,
 }: {
   label: string;
   onClick: () => void;
   /** 复制成功瞬间转成品牌色 + 对勾，给一次「已经进剪贴板」的确定反馈 */
   active?: boolean;
+  /** 会删掉内容的动作（删除）：文字与悬停底色都走警示色，避免误触也避免找不到 */
+  danger?: boolean;
+  /** 不可用原因：有值时变灰、不可点，并把这句话挂成悬停说明 */
+  disabledReason?: string;
   children: ReactNode;
 }) {
+  const disabled = Boolean(disabledReason);
+  const tone = disabled
+    ? 'text-zh-muted/60 cursor-not-allowed'
+    : active
+      ? 'text-brand-700'
+      : danger
+        ? 'text-zh-ink-2 hover:text-red-600 hover:bg-red-50'
+        : 'text-zh-muted hover:text-zh-ink hover:bg-zh-panel';
   return (
     <button
       type="button"
-      onClick={onClick}
-      title={label}
+      onClick={disabled ? undefined : onClick}
+      disabled={disabled}
+      // 灰掉时 title 换成原因：用户最想知道的是「为什么点不了」
+      title={disabledReason ?? label}
       aria-label={label}
-      className={`inline-flex h-6 w-6 items-center justify-center rounded-md border-none cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 bg-transparent ${
-        active ? 'text-brand-700' : 'text-zh-muted hover:text-zh-ink hover:bg-zh-panel'
-      }`}
+      className={`inline-flex h-6 items-center gap-1 px-1.5 rounded-md border-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 bg-transparent text-[11px] ${tone}`}
     >
       {children}
     </button>
@@ -309,6 +348,7 @@ function Bubble({
   agent,
   onEditMessage,
   onRetractMessage,
+  actionsDisabledReason,
 }: {
   message: ChatMessage;
   color: string;
@@ -317,8 +357,10 @@ function Bubble({
   agent?: ChatAgent;
   /** 「重新编辑发送」：把这条发言收回并带回输入框（页面层接线） */
   onEditMessage?: (m: ChatMessage) => void;
-  /** 「撤回」：删掉这条发言（页面层接线） */
+  /** 「删除」：删掉这条发言及本轮回复（页面层接线） */
   onRetractMessage?: (m: ChatMessage) => void;
+  /** 有值时这几颗按钮变灰，并把这句话作为悬停说明 */
+  actionsDisabledReason?: string;
 }) {
   const isUser = message.kind === 'user';
   // `id` 是右侧发言导航的落点；`scroll-mt-4` 让跳过去的气泡不贴着栏头
@@ -352,6 +394,7 @@ function Bubble({
             message={message}
             onEdit={onEditMessage}
             onRetract={onRetractMessage}
+            disabledReason={actionsDisabledReason}
           />
         )}
       </div>
@@ -366,6 +409,7 @@ export function MessageStream({
   agents,
   onEditMessage,
   onRetractMessage,
+  actionsDisabledReason,
 }: {
   messages: readonly ChatMessage[];
   streaming: StreamingMap;
@@ -373,8 +417,10 @@ export function MessageStream({
   agents: readonly ChatAgent[];
   /** 「重新编辑发送」：把这条发言收回并带回输入框（页面层接线） */
   onEditMessage?: (m: ChatMessage) => void;
-  /** 「撤回」：删掉这条发言（页面层接线） */
+  /** 「删除」：删掉这条发言及本轮回复（页面层接线） */
   onRetractMessage?: (m: ChatMessage) => void;
+  /** 有值时这几颗按钮变灰，并把这句话作为悬停说明 */
+  actionsDisabledReason?: string;
 }) {
   const agentOf = (key: string | null): ChatAgent | undefined =>
     key ? agents.find((x) => x.key === key) : undefined;
@@ -389,6 +435,7 @@ export function MessageStream({
           agent={agentOf(m.agentKey)}
           onEditMessage={onEditMessage}
           onRetractMessage={onRetractMessage}
+          actionsDisabledReason={actionsDisabledReason}
         />
       ))}
 

@@ -205,8 +205,15 @@ interface MessageAreaProps {
   t: T;
   /** 用户气泡下方的「重新编辑发送」（页面层接线；缺省则不渲染该按钮） */
   onEditMessage?: (m: ChatMessage) => void;
-  /** 用户气泡下方的「撤回」（页面层接线；缺省则不渲染该按钮） */
+  /** 用户气泡下方的「删除」（页面层接线；缺省则不渲染该按钮） */
   onRetractMessage?: (m: ChatMessage) => void;
+  /**
+   * 这几颗按钮当前不可用的原因（如「等这一轮说完」）。
+   *
+   * 有值时按钮留在原位、变灰、悬停给出这句原因 —— 比整排消失好：
+   * 消失会让用户以为功能没了，而这句原因直接回答「为什么现在点不了」。
+   */
+  actionsDisabledReason?: string;
 }
 
 export function MessageArea({
@@ -225,6 +232,7 @@ export function MessageArea({
   t,
   onEditMessage,
   onRetractMessage,
+  actionsDisabledReason,
 }: MessageAreaProps) {
   const empty = chat.messages.length === 0 && !chat.running;
   const centered = empty && !showAgents;
@@ -267,6 +275,7 @@ export function MessageArea({
         solo={solo}
         onEditMessage={onEditMessage}
         onRetractMessage={onRetractMessage}
+        actionsDisabledReason={actionsDisabledReason}
         scrollRef={scrollRef}
       />
 
@@ -368,13 +377,21 @@ function TopicComposer({ p }: { p: TopicPaneProps }) {
   );
 }
 
-export function TopicPane(p: TopicPaneProps) {
-  const { chat, groups, showAgents, setShowAgents, t } = p;
-  const error = chat.error ?? groups.error;
-  // 先取出账本再判空：闭包在点击时才执行，直接断言 `chat.writeLedger!`
-  // 会在渲染后账本被清空时抛 TypeError
-  const ledger = chat.writeLedger;
-
+/**
+ * 消息气泡上那两件事：编辑重发、删除整轮，以及「现在能不能做」。
+ *
+ * 抽出来的理由和 `MessageActionButton` 带文字是同一条：它们是独立的一件事，
+ * 混在 `TopicPane` 里既让那个组件越过 long-method 阈值，也读不出「删除怎么判」。
+ */
+function useMessageActions(
+  chat: ReturnType<typeof useChat>,
+  setDraft: (text: string) => void,
+): {
+  handleEditMessage: (m: ChatMessage) => Promise<void>;
+  handleRetractMessage: (m: ChatMessage) => void;
+  /** 有值 = 这些动作当前不可用，值是给用户看的原因 */
+  actionsDisabledReason?: string;
+} {
   /**
    * 「重新编辑发送」：先把这条发言撤回，成功再把正文带回输入框。
    *
@@ -387,15 +404,30 @@ export function TopicPane(p: TopicPaneProps) {
    */
   const handleEditMessage = async (m: ChatMessage): Promise<void> => {
     const ok = await chat.retractMessage(m.id);
-    if (ok) p.setDraft(m.content);
+    if (ok) setDraft(m.content);
   };
 
   const handleRetractMessage = (m: ChatMessage): void => {
     void chat.retractMessage(m.id);
   };
 
-  // 讨论进行中不让改历史发言：撤回会打乱正在生成的那一轮所依据的上下文
-  const canManageMessages = !chat.running;
+  // 讨论进行中不让改历史发言：撤回会打乱正在生成的那一轮所依据的上下文。
+  // 传的是「原因」而不是把回调置空 —— 置空会让整排按钮消失，用户以为功能没了；
+  // 按钮变灰 + 悬停说明，正好回答「为什么现在点不了」。
+  const actionsDisabledReason = chat.running ? '等这一轮说完再改历史发言' : undefined;
+
+  return { handleEditMessage, handleRetractMessage, actionsDisabledReason };
+}
+
+export function TopicPane(p: TopicPaneProps) {
+  const { chat, groups, showAgents, setShowAgents, t } = p;
+  const error = chat.error ?? groups.error;
+  // 先取出账本再判空：闭包在点击时才执行，直接断言 `chat.writeLedger!`
+  // 会在渲染后账本被清空时抛 TypeError
+  const ledger = chat.writeLedger;
+
+  const { handleEditMessage, handleRetractMessage, actionsDisabledReason } =
+    useMessageActions(chat, p.setDraft);
 
   // 公告卡片开合：状态必须挂在这里 —— 开关在栏头（AgentBar）、卡片在消息区顶部，
   // 两者隔着两层组件，只能由共同祖先持有。开合 + 点外部收回的具体逻辑收在 hook 里。
@@ -439,8 +471,11 @@ export function TopicPane(p: TopicPaneProps) {
         unusedProviders={p.unusedProviders}
         scrollRef={p.scrollRef}
         t={t}
-        onEditMessage={canManageMessages ? (m) => void handleEditMessage(m) : undefined}
-        onRetractMessage={canManageMessages ? handleRetractMessage : undefined}
+        // 讨论进行中仍然把回调传下去，让按钮留在原位变灰：整排消失会让用户
+        // 以为「这个功能没有」，而悬停的说明能直接告诉他为什么现在不能点
+        onEditMessage={handleEditMessage}
+        onRetractMessage={handleRetractMessage}
+        actionsDisabledReason={actionsDisabledReason}
       />
       <TopicComposer p={p} />
     </>

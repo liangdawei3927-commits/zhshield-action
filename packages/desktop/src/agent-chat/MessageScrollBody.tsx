@@ -59,6 +59,7 @@ export function MessageScrollBody({
   solo = false,
   onEditMessage,
   onRetractMessage,
+  actionsDisabledReason,
   scrollRef,
 }: {
   chat: ReturnType<typeof useChat>;
@@ -70,6 +71,8 @@ export function MessageScrollBody({
   solo?: boolean;
   onEditMessage?: (m: ChatMessage) => void;
   onRetractMessage?: (m: ChatMessage) => void;
+  /** 这些按钮当前不可用的原因；有值时变灰并把它挂成悬停说明 */
+  actionsDisabledReason?: string;
   scrollRef: RefObject<HTMLDivElement>;
 }) {
   return (
@@ -92,6 +95,7 @@ export function MessageScrollBody({
           agents={chat.agents}
           onEditMessage={onEditMessage}
           onRetractMessage={onRetractMessage}
+          actionsDisabledReason={actionsDisabledReason}
         />
         {/* 执行 / 流水线的工作台跟在最后一条消息下面，而不是钉在顶部：
             它描述的是「这一轮在干什么」，读起来本就该接在发言之后；

@@ -144,3 +144,57 @@ describe('Agent 发言的行头：署名后面是模型', () => {
     expect(html).not.toContain('data-model-badge');
   });
 });
+
+/**
+ * 删除入口必须找得到（2026-12-02）。
+ *
+ * ## 现场
+ *
+ * 功能做完之后用户问：「在那删除呀？没找到啊？」
+ *
+ * 原因是那颗按钮从**长得**到**接线**三处都藏了起来：只有图标没有文字、
+ * 无边框、默认次级色（悬停才浮出墨色）；而讨论进行中时整排按钮直接不渲染。
+ * 一个动作找不着，就等于这个功能不存在 —— 所以这里把「能找到」钉死。
+ */
+describe('用户发言的删除入口', () => {
+  function renderActions(msgs: readonly ChatMessage[], disabledReason?: string): string {
+    return renderToStaticMarkup(
+      <MessageStream
+        messages={msgs}
+        streaming={{}}
+        thinking={null}
+        agents={AGENTS}
+        onRetractMessage={() => {}}
+        actionsDisabledReason={disabledReason}
+      />,
+    );
+  }
+
+  it('按钮上写着「删除」两个字，而不是只有图标', () => {
+    const html = renderActions([USER_MSG]);
+    // 只断言「有 aria-label」不够：那正是之前的样子，视觉上依然找不到
+    expect(html).toMatch(/>删除</);
+    // 悬停说明要交代会带走本轮 AI 的回复
+    expect(html).toContain('连同本轮 AI 的回复');
+  });
+
+  it('按钮默认就可见（不是靠 hover 才浮现的次级色）', () => {
+    const html = renderActions([USER_MSG]);
+    // 文字按钮有内边距；旧的图标按钮是 h-6 w-6 且没有横向 padding
+    expect(html).toMatch(/text-\[11px\]/);
+  });
+
+  it('讨论进行中变灰而不是整排消失，并把原因挂在 title 上', () => {
+    const html = renderActions([USER_MSG], '等这一轮说完再改历史发言');
+    expect(html).toContain('删除'); // 还在
+    expect(html).toContain('disabled');
+    expect(html).toContain('等这一轮说完再改历史发言');
+  });
+
+  it('没有接线时不渲染删除（页面层没传回调就别凭空出现一颗按钮）', () => {
+    const html = renderToStaticMarkup(
+      <MessageStream messages={[USER_MSG]} streaming={{}} thinking={null} agents={AGENTS} />,
+    );
+    expect(html).not.toMatch(/>删除</);
+  });
+});

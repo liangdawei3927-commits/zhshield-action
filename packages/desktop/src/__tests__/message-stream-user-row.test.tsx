@@ -170,23 +170,38 @@ describe('用户发言的删除入口', () => {
     );
   }
 
-  it('按钮上写着「删除」两个字，而不是只有图标', () => {
+  it('是垃圾桶图标，不是返回箭头', () => {
     const html = renderActions([USER_MSG]);
-    // 只断言「有 aria-label」不够：那正是之前的样子，视觉上依然找不到
-    expect(html).toMatch(/>删除</);
-    // 悬停说明要交代会带走本轮 AI 的回复
+    // undo 那颗是「撤销/撤回」，读起来不是删除；用户要的是删掉记录。
+    // 悬停说明仍要交代会带走本轮 AI 的回复。
+    expect(html).toContain('删除这一轮聊天记录');
     expect(html).toContain('连同本轮 AI 的回复');
+    // 垃圾桶独有的横盖 + 两条竖纹；返回箭头没有横线
+    expect(html).toContain('M2.6 4.3h10.8');
   });
 
-  it('按钮默认就可见（不是靠 hover 才浮现的次级色）', () => {
+  it('只有图标，没有文字（2026-12-02 用户要求去掉文字）', () => {
     const html = renderActions([USER_MSG]);
-    // 文字按钮有内边距；旧的图标按钮是 h-6 w-6 且没有横向 padding
-    expect(html).toMatch(/text-\[11px\]/);
+    // 正文之外不该再冒出「删除」「复制」「编辑」这些可见文字
+    expect(html).not.toMatch(/>删除</);
+    expect(html).not.toMatch(/>复制</);
+    expect(html).not.toMatch(/>编辑</);
+    // 但 aria-label 与 title 仍在（读屏与悬停说明靠它）
+    expect(html).toContain('aria-label="删除这一轮聊天记录（连同本轮 AI 的回复）"');
+  });
+
+  it('图标默认就看得见：有边框和底色，不是透明无框', () => {
+    const html = renderActions([USER_MSG]);
+    // 这是「找不到」的根因所在：旧版是 bg-transparent、无 border，
+    // 只有悬停才浮现。只断言「渲染了 button」抓不住这个回归。
+    expect(html).toContain('border-zh-line');
+    expect(html).toContain('bg-zh-panel');
   });
 
   it('讨论进行中变灰而不是整排消失，并把原因挂在 title 上', () => {
     const html = renderActions([USER_MSG], '等这一轮说完再改历史发言');
-    expect(html).toContain('删除'); // 还在
+    // 图标还在（aria-label 能定位到它），只是不可点
+    expect(html).toContain('aria-label="删除这一轮聊天记录（连同本轮 AI 的回复）"');
     expect(html).toContain('disabled');
     expect(html).toContain('等这一轮说完再改历史发言');
   });
@@ -195,6 +210,6 @@ describe('用户发言的删除入口', () => {
     const html = renderToStaticMarkup(
       <MessageStream messages={[USER_MSG]} streaming={{}} thinking={null} agents={AGENTS} />,
     );
-    expect(html).not.toMatch(/>删除</);
+    expect(html).not.toContain('aria-label="删除这一轮聊天记录（连同本轮 AI 的回复）"');
   });
 });

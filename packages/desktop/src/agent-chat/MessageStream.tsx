@@ -259,7 +259,6 @@ function UserMessageActions({
         disabledReason={disabledReason}
       >
         <ComposerGlyph kind={copied ? 'check' : 'copy'} />
-        {copied ? '已复制' : '复制'}
       </MessageActionButton>
       {onEdit && (
         <MessageActionButton
@@ -268,7 +267,6 @@ function UserMessageActions({
           disabledReason={disabledReason}
         >
           <ComposerGlyph kind="pencil" />
-          编辑
         </MessageActionButton>
       )}
       {onRetract && (
@@ -280,8 +278,7 @@ function UserMessageActions({
           danger
           disabledReason={disabledReason}
         >
-          <ComposerGlyph kind="undo" />
-          删除
+          <ComposerGlyph kind="trash" />
         </MessageActionButton>
       )}
     </div>
@@ -289,16 +286,23 @@ function UserMessageActions({
 }
 
 /**
- * 单颗动作按钮。
+ * 单颗动作按钮（纯图标）。
  *
- * ## 为什么带文字（2026-12-02）
+ * ## 交付过程里踩过的三条
  *
- * 原先只有图标、没有边框、默认是次级色，悬停才浮出墨色 —— 视觉上确实不抢
- * 正文，但用户找不到：「在那删除呀？没找到啊？」。一个动作找不着，就等于
- * 这个功能不存在。
+ * 2026-12-02 第一版只有图标、无边框、默认次级色，悬停才浮出墨色 —— 用户
+ * 找不到：「在那删除呀？没找到啊？」。一个动作找不着，等于这个功能不存在。
  *
- * 现在每颗都带一句话标签，并按「删掉内容」这一档给撤回单独上了提示色
- * （`danger`）：它和复制不是同一量级的事，不该长得一样。
+ * 第二版补了文字标签，用户随即要求「去掉文字，只要图标」。文字可以去掉，
+ * 但**可见性不能跟着去掉** —— 所以按钮保留了边框与底色：
+ *
+ * - 默认：浅底 + 淡边框 + 次级墨色，静止状态下就是一颗看得见的按钮；
+ * - 悬停：底色加深、图标转墨色，给出可点的反馈；
+ * - 删除那颗走警示色，和复制不是同一量级，悬停变红也降低误触。
+ *
+ * 也就是说：靠**形状与边框**区别于正文，而不是靠文字。13px 图标装在
+ * 24px 的浅色方块里，既能被认出来，也不会像一段文字那样抢正文的视觉权重；
+ * 24px 同时也是这个尺寸下还算好点的最小点击区。
  */
 function MessageActionButton({
   label,
@@ -312,7 +316,7 @@ function MessageActionButton({
   onClick: () => void;
   /** 复制成功瞬间转成品牌色 + 对勾，给一次「已经进剪贴板」的确定反馈 */
   active?: boolean;
-  /** 会删掉内容的动作（删除）：文字与悬停底色都走警示色，避免误触也避免找不到 */
+  /** 会删掉内容的动作（删除）：图标与悬停底色都走警示色，避免误触 */
   danger?: boolean;
   /** 不可用原因：有值时变灰、不可点，并把这句话挂成悬停说明 */
   disabledReason?: string;
@@ -320,12 +324,12 @@ function MessageActionButton({
 }) {
   const disabled = Boolean(disabledReason);
   const tone = disabled
-    ? 'text-zh-muted/60 cursor-not-allowed'
+    ? 'text-zh-muted/50 border-zh-line/60 bg-transparent cursor-not-allowed'
     : active
-      ? 'text-brand-700'
+      ? 'text-brand-700 border-brand-300 bg-brand-50'
       : danger
-        ? 'text-zh-ink-2 hover:text-red-600 hover:bg-red-50'
-        : 'text-zh-muted hover:text-zh-ink hover:bg-zh-panel';
+        ? 'text-zh-ink-2 border-zh-line bg-zh-panel hover:text-red-600 hover:border-red-300 hover:bg-red-50'
+        : 'text-zh-ink-2 border-zh-line bg-zh-panel hover:text-zh-ink hover:border-zh-ink-2';
   return (
     <button
       type="button"
@@ -334,7 +338,7 @@ function MessageActionButton({
       // 灰掉时 title 换成原因：用户最想知道的是「为什么点不了」
       title={disabledReason ?? label}
       aria-label={label}
-      className={`inline-flex h-6 items-center gap-1 px-1.5 rounded-md border-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 bg-transparent text-[11px] ${tone}`}
+      className={`inline-flex h-6 w-6 items-center justify-center rounded border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${tone}`}
     >
       {children}
     </button>

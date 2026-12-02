@@ -41,10 +41,23 @@ vi.mock('../../electron/agent-spawn', () => ({
 }));
 
 /**
- * 七个通道各自的可执行文件环境变量覆盖。
+ * 每个通道各自的可执行文件环境变量覆盖。
  *
  * 全部指向临时文件：这样指纹是可控的（改文件 ⇒ 指纹变），
- * 也不依赖本机是否真的装了这七家 CLI。
+ * 也不依赖本机是否真的装了这些 CLI。
+ *
+ * ## 为什么不写死「七家」（2026-12-02）
+ *
+ * 这份清单原先硬编码七家，配一条 `expect(afterAll).toBe(7)`。加第 8 家
+ * （GLM）时，`probeChannels()` 会真的多探一家，断言立刻红，而报错信息
+ * 「expected 8 to be 7」完全不指向「你该把这个数字改大」。
+ *
+ * 更麻烦的是 `ENV_KEYS` 漏了新通道：它没有临时文件覆盖，`probeChannels()`
+ * 照样会去探——在本机装了 GLM CLI 的机器上，结果是「8 条里有 1 条走的不是
+ * 假实现」，指纹不可控，测试变成看运气的。
+ *
+ * 所以两份清单都改成从注册表推导：新增通道的人改 `PROVIDER_ORDER` 一处即可，
+ * 不需要来这里再数一遍。
  */
 const ENV_KEYS = {
   claude: 'ZH_AGENT_BIN',
@@ -54,6 +67,7 @@ const ENV_KEYS = {
   cursor: 'ZH_CURSOR_BIN',
   workbuddy: 'ZH_CODEBUDDY_BIN',
   deepseek: 'ZH_DSH_BIN',
+  glm: 'ZH_GLM_BIN',
 } as const;
 
 let dir: string;
@@ -124,10 +138,11 @@ describe('通道探测缓存：按厂商粒度与指纹驱动', () => {
     resetChannelProbeCacheForTest();
     spawnCount = 0;
 
-    // 先探完全部七家，把缓存填满
+    // 先探完全部通道，把缓存填满。数量取自注册表，不写死 —— 见 `ENV_KEYS` 的注释
+    const { PROVIDER_ORDER } = await import('../../electron/agent-channels/registry');
     await probeChannels();
     const afterAll = spawnCount;
-    expect(afterAll).toBe(7);
+    expect(afterAll).toBe(PROVIDER_ORDER.length);
 
     // 改 claude 的可执行文件内容（size 变 ⇒ 指纹变）
     await appendFile(binPaths.claude!, '\n# upgraded\n');

@@ -25,6 +25,20 @@ function read(rel: string): string {
   return readFileSync(resolve(SRC, rel), 'utf-8');
 }
 
+/**
+ * 去掉注释后的源码。
+ *
+ * 「挂载时不许建群」这类断言要靠「源码里不出现某个字符串」来钉，而注释里
+ * 恰恰会写「原先会建一个默认群聊」来解释为什么改掉它 —— 不剥注释就会
+ * 把解释当成违规（本次实测踩到）。只剥行注释与整段块注释，不动字符串字面量：
+ * 这里要查的就是代码里有没有那句字面量。
+ */
+function readCode(rel: string): string {
+  return read(rel)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+}
+
 describe('核实落地：一次性标记必须是 ref', () => {
   const launch = read('agent-verify/use-verify-launch.ts');
 
@@ -43,9 +57,11 @@ describe('核实落地：一次性标记必须是 ref', () => {
     expect(launch).toContain('if (!request || sentRef.current || !group) return');
   });
 
-  it('「这次是来核实的」用 ref 传给首次建群逻辑（state 在同一帧内还看不到）', () => {
-    expect(launch).toContain('pendingRef');
-    expect(launch).toMatch(/readonly pending: React\.MutableRefObject<boolean>/);
+  it('不再对外暴露抑制「默认群聊」的 pending ref（自动建群已整条去掉）', () => {
+    // 2026-12-02 之前这里有一个 pending ref，唯一用途是挡住「带核实任务进来时
+    // 自动建默认群」。自动建群去掉之后它没有消费方了，留着只会误导下一个改动者。
+    expect(launch).not.toContain('pendingRef');
+    expect(launch).not.toMatch(/readonly pending:/);
   });
 
   it('只往刚建的那个群发：用户切走后不许乱塞清单', () => {
@@ -53,12 +69,24 @@ describe('核实落地：一次性标记必须是 ref', () => {
   });
 });
 
-describe('核实落地：首次建群要给核实任务让路', () => {
-  const hooks = read('agent-chat/chat-page-hooks.ts');
+describe('核实落地：页面挂载不许替用户建群', () => {
+  const hooks = readCode('agent-chat/chat-page-hooks.ts');
 
-  it('带着核实任务进来时不建「默认群聊」（否则一次点击冒出两个群）', () => {
-    expect(hooks).toContain('verifyPending');
-    expect(hooks).toContain('bootedRef.current || verifyPending.current');
+  it('挂载时一个群都没有 → 什么都不建，把决定权留给用户', () => {
+    // 用户 2026-12-02 报障：删光群之后点 Shield 再切回 Agent，会自动冒出
+    // 一个「默认群聊」。这不是「带核实任务进来」那一个特例的问题，
+    // 而是**任何**一次挂载都会建 —— 切页面就是重新挂载。
+    expect(hooks).not.toContain('默认群聊');
+    expect(hooks).not.toContain('bootedRef');
+    expect(hooks).not.toContain('verifyPending');
+    // 空列表必须早退，而不是继续往后走到「建一个」
+    expect(hooks).toMatch(/groups\.groups\.length === 0\) return;/);
+  });
+
+  it('只剩「自动选中最近活跃的群」，且它不产生任何数据', () => {
+    expect(hooks).toContain('pickBootGroup');
+    expect(hooks).toContain('groups.selectGroup(bootId)');
+    expect(hooks).not.toContain('groups.createGroup(');
   });
 });
 

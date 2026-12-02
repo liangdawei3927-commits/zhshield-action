@@ -71,14 +71,14 @@ export function EmptyTopicView({
             ? `正在打开「${group.name}」…`
             : hasGroups
               ? '在左侧选择一个群聊'
-              : '创建一个 Agent 群聊'}
+              : '创建Agent专家群组'}
       </p>
       <p className="text-[13px] text-zh-ink m-0 max-w-[380px] leading-relaxed">
         {verifyScope
           ? '正在挑选可用的模型并建立会话，马上把问题发出去。'
           : hasGroups
             ? '有未读消息的群会亮红点，点进去即视为已读。'
-            : '马上进入多 Agent 协同交流。'}
+            : '马上进入多Agent 协同工作。'}
       </p>
       {group && (
         <button
@@ -136,6 +136,7 @@ export interface DocsEntry {
 /** 主区头部：群名 + 成员条 + 缺失成员提示 + 去文档的入口 */
 function TopicHeader({
   chat,
+  solo,
   groupName,
   announcement,
   announcementOpen,
@@ -156,6 +157,8 @@ function TopicHeader({
   docsEntry: DocsEntry;
   onToggleManage: () => void;
   onAddMissing: (m: GroupMember) => void;
+  /** 参谋单聊：没有成员可管、没有公告、也没有「缺了谁要补」 */
+  solo?: boolean;
 }) {
   return (
     <>
@@ -172,8 +175,11 @@ function TopicHeader({
         openDocs={docsEntry.count}
         onOpenDocs={docsEntry.open}
         onToggleManage={onToggleManage}
+        solo={solo}
       />
-      <MissingMembersBar missing={missing} onAdd={onAddMissing} />
+      {/* 参谋单聊里「本会话没有 X」是个坏提示：它暗示可以补人进来，
+          而这正是要拦住的那件事（档案只给参谋读，见 `useGroupMemberActions`） */}
+      {!solo && <MissingMembersBar missing={missing} onAdd={onAddMissing} />}
     </>
   );
 }
@@ -182,6 +188,8 @@ interface MessageAreaProps {
   chat: ReturnType<typeof useChat>;
   showAgents: boolean;
   setShowAgents: (v: boolean) => void;
+  /** 参谋单聊：成员管理面板与群公告卡片都不存在 */
+  solo?: boolean;
   /** 群名 / 群公告：面板顶部「群资料」的回显 */
   groupName: string;
   announcement: string;
@@ -205,6 +213,7 @@ export function MessageArea({
   chat,
   showAgents,
   setShowAgents,
+  solo = false,
   groupName,
   announcement,
   announcementOpen,
@@ -220,6 +229,9 @@ export function MessageArea({
   const empty = chat.messages.length === 0 && !chat.running;
   const centered = empty && !showAgents;
   const withNav = hasNavigator(chat.messages);
+  // 参谋单聊没有「成员」这个概念：面板即便是被残留状态打开着也不渲染，
+  // 否则用户会在这块只有一个 AI 的窗口里看到「邀请 Agent」的勾选框
+  const managing = showAgents && !solo;
   return (
     /* 滚动条占最右缘，导航浮在它的**左边**（用户 2026-11-25 要求两者换位）。
        做法：外层不再做 flex 两列，滚动区铺满整栏（滚动条自然贴到最右），
@@ -229,7 +241,7 @@ export function MessageArea({
       {/* 面板钉在滚动区**之外**（原因写在 `agent-editor-slot.tsx`）：
           放进滚动流里时，有聊天记录的群里滚到底后点「管理Agent」会看到
           「点了没反应」—— 面板挂载在视口上方几千像素处。 */}
-      {showAgents && (
+      {managing && (
         <AgentEditorSlot
           chat={chat}
           group={onUpdateGroup ? { name: groupName, announcement, save: onUpdateGroup } : undefined}
@@ -241,8 +253,10 @@ export function MessageArea({
       )}
 
       {/* 群公告卡片：浮在聊天页顶部、盖在消息之上，不占布局高度。
-          打开管理面板时收起，免得两张面板叠在一起。 */}
-      <GroupAnnouncementCard text={announcement} open={announcementOpen && !showAgents} />
+          打开管理面板时收起，免得两张面板叠在一起。参谋单聊没有公告。 */}
+      {!solo && (
+        <GroupAnnouncementCard text={announcement} open={announcementOpen && !managing} />
+      )}
 
       <MessageScrollBody
         chat={chat}
@@ -250,6 +264,7 @@ export function MessageArea({
         centered={centered}
         withNav={withNav}
         t={t}
+        solo={solo}
         onEditMessage={onEditMessage}
         onRetractMessage={onRetractMessage}
         scrollRef={scrollRef}
@@ -270,6 +285,8 @@ export function MessageArea({
 export interface TopicPaneProps {
   chat: ReturnType<typeof useChat>;
   groups: ReturnType<typeof useChatGroups>;
+  /** 参谋单聊：群专属的一切（成员管理、公告、缺人提示）都不存在 */
+  solo?: boolean;
   /** 当前群名 —— 一个群就是一个会话，它就是这段会话的标题 */
   groupName: string;
   /** 群公告；空串 = 没写（整块不渲染） */
@@ -388,6 +405,7 @@ export function TopicPane(p: TopicPaneProps) {
     <>
       <TopicHeader
         chat={chat}
+        solo={p.solo}
         groupName={p.groupName}
         announcement={p.announcement}
         announcementOpen={showAnnouncement}
@@ -408,6 +426,7 @@ export function TopicPane(p: TopicPaneProps) {
         chat={chat}
         showAgents={showAgents}
         setShowAgents={setShowAgents}
+        solo={p.solo}
         groupName={p.groupName}
         announcement={p.announcement}
         announcementOpen={showAnnouncement}

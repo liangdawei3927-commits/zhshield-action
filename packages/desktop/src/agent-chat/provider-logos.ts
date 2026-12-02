@@ -116,6 +116,23 @@ export const PROVIDER_LOGO_SPECS: Readonly<Record<string, ProviderLogoSpec>> = {
     background: '#4d6bfe',
     foreground: '#ffffff',
   },
+  glm: {
+    // 官方标志（z.ai / chatglm.cn 的 favicon logo.svg，viewBox 0 0 30 30）：
+    // 深灰圆角方底 + 白色「Z」。原 SVG 是 Illustrator 导出的多边形拼图（带
+    // 0.63px 白描边与 style 类）；这里抽出真正的白色三块笔画（左上横条 /
+    // 中间对角斜条 / 右下横条），与其余六家同口径：单条 fill、随主题改色。
+    // 深灰方底由侧栏格子的 brand 底色（background）承担，等于「深底白 Z」。
+    viewBox: '0 0 30 30',
+    paths: [
+      // 三块白色笔画合成一条 d：左上横条 + 右下横条 + 对角斜条
+      'M15.47 7.1l-1.3 1.85c-.2.29-.54.47-.9.47h-7.1V7.09z ' +
+        'M14.53 22.91l1.31-1.86c.2-.29.54-.47.9-.47h7.09v2.33z ' +
+        'M24.3 7.1L13.14 22.91H5.7L16.86 7.1z',
+    ],
+    // 官方主色深灰 #2D2D2D 作为品牌底；白 Z 走 foreground
+    background: '#2d2d2d',
+    foreground: '#ffffff',
+  },
   workbuddy: {
     viewBox: '0 0 48 48',
     // 多色符号：图形、渐变、眼睛都在 rawSvg 里，paths 仅满足单色接口形状

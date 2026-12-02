@@ -407,7 +407,7 @@ describe('Gemini 通道：stream-json 解析（实测事件结构）', () => {
 // ─── 注册表 ───────────────────────────────────────────────
 
 describe('通道注册表', () => {
-  it('七家都已注册（顺序即一级侧边栏顺序）', () => {
+  it('八家都已注册（顺序即一级侧边栏顺序）', () => {
     expect(PROVIDER_ORDER).toEqual([
       'claude',
       'codex',
@@ -416,6 +416,7 @@ describe('通道注册表', () => {
       'cursor',
       'workbuddy',
       'deepseek',
+      'glm',
     ]);
     for (const p of PROVIDER_ORDER) expect(getChannel(p)).not.toBeNull();
   });

@@ -42,10 +42,35 @@ import { GROUP_NAME_MAX } from '../../src/agent-chat/group-name';
 import type { ChatGroupSummary, GroupMember } from '../../src/agent-chat/chat-contract';
 import { normalizeChatAgentRole } from '../../src/agent-chat/chat-role';
 import { toGroupMember } from './chat-agents';
+import { STAFF_AGENT_KEY, ensureStaffGroup, isStaffGroupId } from './staff-group';
 import { getDb, requireDbReady, whenDbReady } from '../ipc-context';
 
 function newGroupId(): string {
   return `grp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * 参谋群拒绝任何成员变更时给出的那句话。
+ *
+ * ## 为什么在 IPC 层再拦一次（界面已经不给入口了）
+ *
+ * 界面那一层只能保证「用户按正常路径点不到」，保证不了「调用不存在」：
+ * 残留的 `showAgents` 状态、将来新加的入口、渲染层某个没判 `solo` 的分支，
+ * 都能走到这里。2026-12-02 现场就进过两次（先是 GLM，后是 Claude）。
+ *
+ * 档案本身现在已经在轮次层按发言人过滤（`staff-speaker-scope.ts`），所以
+ * 放行一次不再等于把档案发给第三方模型；但后果仍然是坏的：参谋会话里多出
+ * 一个既没有档案、又不知道自己该以什么身份说话的人在发言，用户面对的是
+ * 一个冒名的「参谋」。宁可让这个动作静默失败，也不要产生这种状态。
+ */
+const STAFF_MEMBERS_LOCKED = '参谋是一对一对话，不能添加或移除成员';
+
+/** 参谋群本身也不可删：它没有恢复入口，删掉等于这个功能消失 */
+const STAFF_GROUP_LOCKED = '参谋是常驻角色，不能删除';
+
+/** 该组是不是参谋群（组不存在时按「不是」处理，让上游给出自己的错误） */
+function lockedStaffGroup(db: NonNullable<ReturnType<typeof getDb>>, groupId: string): boolean {
+  return isStaffGroupId(db, groupId);
 }
 
 /**
@@ -74,6 +99,10 @@ function summarize(
   return {
     id: group.id,
     name: group.name,
+    // 行里带的就是真值（迁移 025 之前的老行没有该列时按 project 算），
+    // 不在渲染层用 id 猜：`staff-group` 这个固定 id 是主进程的约定，
+    // 把它抄到渲染层会让「参谋」这个概念多一处必须同步的字面量
+    kind: group.kind === 'staff' ? 'staff' : 'project',
     announcement: group.announcement ?? '',
     project_id: group.project_id,
     sessionCount: sessions.length,
@@ -154,14 +183,38 @@ function registerGroupReadCreate(): void {
 
   // 参谋群单独取：它被 `listChatGroups` 永久排除（迁移 025），
   // 走列表拿不到。这条通道是它唯一的读取入口，界面据此渲染固定项。
+  //
+  // ## 取不到就补建（2026-12-02）
+  //
+  // 原先取不到直接返回错误，理由是「启动时 `ensureStaffGroup` 已经建过」。
+  // 但那条冷启动只跑**一次**，在 `registerChatIpc` 里。用户在本次运行期间
+  // 删掉参谋群之后，直到重启都不会有任何路径把它建回来：读取接口只读、
+  // 建群接口建的是项目群、界面上的参谋项跟着消失，用户当场就被卡死。
+  //
+  // 用户实测踩到：删掉参谋之后问「怎么能添加出来」，答案是「只能重启」。
+  // 一个角色该不该存在，不该由「有没有重启过」决定。
+  //
+  // 补建仍然是幂等的（`ensureStaffGroup` 内部就是「有就返回」），
+  // 所以这里读不到时调它一次，相当于把冷启动那条逻辑挪到需要的地方。
   ipcMain.handle('chatGroups:staff', async () => {
     const db = await requireDbReady();
     if (!db) return { ok: false, error: '数据库不可用' };
-    const group = getStaffGroup(db);
+    const group = getStaffGroup(db) ?? ensureStaffGroup(db);
     if (!group) return { ok: false, error: '参谋群尚未初始化' };
     return { ok: true, group: summarize(db, group) };
   });
 
+  registerGroupCreate();
+}
+
+/**
+ * 新建组。
+ *
+ * 单独成函数：它的入参类型与重名逻辑占掉近 50 行，和 list/staff 两条只读通道
+ * 放一起会把 `registerGroupReadCreate` 顶过 80 行（阈值）。只读与「写一个组」
+ * 本来就是两件事，拆开更贴门禁的口径。
+ */
+function registerGroupCreate(): void {
   ipcMain.handle(
     'chatGroups:create',
     async (
@@ -214,6 +267,18 @@ function registerGroupReadCreate(): void {
 
 /** 改群名 / 群公告 / 成员 / 删除 */
 function registerGroupMutations(): void {
+  registerGroupMetaMutations();
+  registerGroupDelete();
+}
+
+/**
+ * 改名 / 公告 / 成员 / 已读：不动组本体，只改属性。
+ *
+ * 从 `registerGroupMutations` 拆出来单独一个注册器：参谋群的两处守卫（成员锁定、
+ * 不可删）带着大段说明，把一张注册表撑到 85 行（阈值 80）。按「改属性」与
+ * 「删本体」两件事分开，正好各归各的，也不改变任何注册顺序与行为。
+ */
+function registerGroupMetaMutations(): void {
   /**
    * 改群名 / 群公告（弹窗一次提交）。
    *
@@ -242,6 +307,10 @@ function registerGroupMutations(): void {
       const db = await requireDbReady();
       if (!db) return { ok: false, error: '数据库不可用' };
       if (payload.providers.length === 0) return { ok: false, error: '群里至少要留一个 Agent' };
+      // 参谋群的成员锁死在 `chief` 一个：放行一次就等于把档案发给第三方模型
+      if (lockedStaffGroup(db, payload.groupId)) {
+        return { ok: false, error: STAFF_MEMBERS_LOCKED };
+      }
       syncProviders(db, payload.groupId, payload.providers);
       return { ok: true };
     },
@@ -268,17 +337,30 @@ function registerGroupMutations(): void {
     renameChatGroup(db, payload.groupId, name);
     return { ok: true };
   });
+}
 
-  /**
-   * 删组。
-   *
-   * **组内话题一并删除**（数据层实现），故界面必须先让用户确认。
-   * 不留下 group_id 指向已消失组的孤儿会话：二级侧边栏只按组列会话，
-   * 孤儿会话在界面上永远点不到，等于静默丢数据。
-   */
+/**
+ * 删组。
+ *
+ * **组内话题一并删除**（数据层实现），故界面必须先让用户确认。
+ * 不留下 group_id 指向已消失组的孤儿会话：二级侧边栏只按组列会话，
+ * 孤儿会话在界面上永远点不到，等于静默丢数据。
+ */
+function registerGroupDelete(): void {
   ipcMain.handle('chatGroups:delete', async (_e, groupId: string) => {
     const db = await requireDbReady();
     if (!db) return { ok: false, error: '数据库不可用' };
+    // 参谋不可删（2026-12-02）：
+    //
+    // 它不是一个用户建的群，是应用的一个固定角色（迁移 025 里单成员、永久存活）。
+    // 别的群删掉是「我不想要它了」，参谋删掉只会得到「这个功能没了」——
+    // 用户实测删完之后找不到任何恢复入口。
+    //
+    // 和成员锁定（`STAFF_MEMBERS_LOCKED`）同一口径：界面已经不画删除入口，
+    // 但渲染层保证不了「调用不存在」，所以 IPC 这一层也拦。
+    if (lockedStaffGroup(db, groupId)) {
+      return { ok: false, error: STAFF_GROUP_LOCKED };
+    }
     deleteChatGroup(db, groupId);
     return { ok: true };
   });
@@ -305,6 +387,10 @@ function registerMemberIpc(): void {
     if (!db) return { ok: false, error: '数据库不可用' };
     if (!payload.name.trim()) return { ok: false, error: '成员名不能为空' };
     if (!payload.provider.trim()) return { ok: false, error: '必须指定厂商通道' };
+    // 同上：这是「邀请 Agent 进群」与「一键补齐」共用的写入口
+    if (lockedStaffGroup(db, payload.groupId)) {
+      return { ok: false, error: STAFF_MEMBERS_LOCKED };
+    }
 
     const row = upsertChatGroupMember(db, {
       groupId: payload.groupId,
@@ -325,6 +411,15 @@ function registerMemberIpc(): void {
       await whenDbReady();
       const db = getDb();
       if (!db) return { ok: false, error: '数据库不可用' };
+      // 移除这一侧**故意放行**：已经混进去的成员得能清出去（2026-12-02 现场
+      // 就有 GLM 和 Claude 两个）。锁住删除等于把用户的烂摊子锁死。
+      // 只有参谋本人不许删 —— 删掉它，这个会话就没有说话的人了。
+      if (
+        lockedStaffGroup(db, payload.groupId) &&
+        payload.agentKey === STAFF_AGENT_KEY
+      ) {
+        return { ok: false, error: '参谋不能被移出' };
+      }
       deleteChatGroupMember(db, payload.groupId, payload.agentKey);
       return { ok: true };
     },

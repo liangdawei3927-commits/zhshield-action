@@ -32,12 +32,6 @@ import { getBridge, getGroupsBridge } from './chat-bridge-types';
 import { attachmentLimitError, mergeAttachments, type PendingAttachment } from './chat-attachments';
 
 /**
- * 默认的「没有核实任务」标记。抽成模块级常量而不是每次渲染 `useRef(false)`：
- * 后者会产出一个新对象，写进依赖数组就让 effect 每次渲染都重跑一遍。
- */
-const NEVER_PENDING: React.RefObject<boolean> = { current: false };
-
-/**
  * 「当前会话」对齐「当前群」。
  *
  * ## 为什么不再由点击驱动
@@ -48,12 +42,11 @@ const NEVER_PENDING: React.RefObject<boolean> = { current: false };
  * 该群还没有会话，就建一个；**群没了就把会话撤掉**。
  *
  * 写成 effect 而不是「点群名的回调」之后，几条以前要各自补的分支自动收敛：
- * 首次建群、删掉当前群后落回列表头、删光所有群后清场、以及页面上任何一处
+ * 删掉当前群后落回列表头、删光所有群后清场、以及页面上任何一处
  * 改了 activeGroupId。
  *
  * ## 两个 ref 各自防什么
  *
- * - `bootedRef`（在调用方）：建群请求只发一次（loading 会来回翻，effect 会反复跑）。
  * - `attemptedRef`：每个群只自动补建一次会话。它同时挡两件事 ——
  *   建会话期间 `loading` 会翻两次（不挡就会建出两个会话），
  *   以及「建完仍拿不到属于该群的会话」时 effect 反复重试（会没完没了地建）。
@@ -167,16 +160,8 @@ function useGroupPreviewSync(opts: {
 export function useChatPageEffects(opts: {
   groups: ReturnType<typeof useChatGroups>;
   chat: ReturnType<typeof useChat>;
-  /**
-   * 「这次挂载是带着多Agent核实任务来的」。
-   *
-   * 只用来抑制「一个群都没有时自动建默认群联」那一条：核实流程自己会建群，
-   * 两条都跑用户就会看到一个点击冒出两个群。
-   */
-  verifyPending?: React.RefObject<boolean>;
 }) {
   const { groups, chat } = opts;
-  const verifyPending = opts.verifyPending ?? NEVER_PENDING;
 
   // 滚到底的策略收在 `chat-scroll.ts`：装载历史要「立刻停住」，追加一句才平滑滚。
   // 写成同一行 smooth 会让「点进有记录的群」变成一段自动翻阅动画（2026-12 报障）。
@@ -187,30 +172,29 @@ export function useChatPageEffects(opts: {
     thinking: chat.thinking,
   });
 
-  // 进页面时先让「当前群」有意义：
-  // 一个群都没有 → 建一个（空白页面对用户没有信息量）；
-  // 已有群但还没选中 → 直接进最近活跃的那个（主进程已按最近活动排序）。
-  // 这两条合起来才让「每个群组点进去就是一个聊天会话」在冷启动时也成立 ——
-  // 否则用户看到的是一个没有会话的空壳，还得先猜「要点一下左边」。
-  //
-  // `bootedRef` 一旦置位就不再自动建群：第一次读到非空列表也算「过了首次进入」，
-  // 这样用户把群删光之后不会凭空冒出一个「默认群聊」，而是看到建群 CTA 自己决定。
-  //
-  // 例外：这次挂载是带着「多Agent核实」任务来的（`verify.pending`）时，不建默认群。
-  // 否则用户会先看到「默认群聊」被建出来，紧接着又冒出核实群 —— 一个点击多出两个群。
-  // 读的是 ref 的 `.current` 而非布尔值：消费种子的 effect 与本 effect 在同一次
-  // commit 内先后执行，渲染期算出的值此刻还是挂载前的旧值。
-  const bootedRef = useRef(false);
+  /**
+   * 进页面时只做一件事：已有群但还没选中，就选中最近活跃的那个。
+   *
+   * ## 建群必须是用户点出来的（2026-12-02）
+   *
+   * 这里原先还有一条「一个群都没有 → 建一个默认群聊」。它错在**触发条件**：
+   * 这是页面挂载时的副作用，而页面会反复挂载 —— 点 Shield、再点 Agent 回来，
+   * 只要那一刻列表是空的，就会凭空多出一个用户没建过的群。
+   *
+   * 用户删光群之后切一次页面就冒出一个「默认群聊」，那不是「方便」，
+   * 是**违背删除**：他刚表达完「我不想要这些群」，程序立刻替他建了一个。
+   *
+   * 而且空态本来就不缺入口：左侧 `GroupSidebar` 的「创建 Agent 群聊」是
+   * 一颗真按钮（`onCreateGroup`），中间区也写着「创建一个 Agent 群聊」。
+   * 自动建群省不掉任何一步，只是把用户的动作换成程序的动作。
+   *
+   * 所以现在只剩自动**选中**：那是「别让用户还得猜要点左边」，
+   * 不产生任何他不想要的数据，删了也能靠列表本身说清楚。
+   */
   const activeGroupId = groups.activeGroupId;
   useEffect(() => {
     if (groups.loading || chat.loading) return;
-    if (groups.groups.length === 0) {
-      if (bootedRef.current || verifyPending.current) return;
-      bootedRef.current = true;
-      void groups.createGroup({ name: '默认群聊' });
-      return;
-    }
-    bootedRef.current = true;
+    if (groups.groups.length === 0) return;
     if (activeGroupId === null) {
       // 跳过有未读的群（口径见 `pickBootGroup`）：冷启动的自动选中不是「读」动作，
       // 全都有未读时停在列表，让红点由用户自己消化
@@ -394,11 +378,25 @@ export function useGroupMemberActions(opts: {
   chat: ReturnType<typeof useChat>;
   groups: ReturnType<typeof useChatGroups>;
   groupMembers: readonly { key: string; provider: string }[];
+  /**
+   * 当前选中的是不是参谋单聊。
+   *
+   * 参谋不是「群里的一个成员」，它的档案只该给它自己读（16 号稿 §2.1 S3）。
+   * 2026-12-02 实测：Claude 被邀进参谋群后照常发言，全程没有任何报错。
+   *
+   * 这里拦的是**动作本身**，不是「界面不画入口」那种软限制：即便将来某个新
+   * 界面又摆出一颗「加入」按钮，也走不到写库那一步。另外两道防线分别守在
+   * IPC（`chatGroups:upsertMember` / `setProviders` 直接拒绝）和轮次层
+   * （档案只发给参谋本人，见 `staff-speaker-scope.ts`）—— 三处各管各的，
+   * 因为这条链上漏任何一环的后果都是档案进第三方模型的上下文。
+   */
+  isSolo?: boolean;
 }) {
-  const { chat, groups, groupMembers } = opts;
+  const { chat, groups, groupMembers, isSolo = false } = opts;
 
   const addProvider = useCallback(
     async (provider: string) => {
+      if (isSolo) return;
       const groupId = chat.activeGroupId;
       if (!groupId) return;
 
@@ -408,7 +406,7 @@ export function useGroupMemberActions(opts: {
       // 组配置写完，同一位成员也要进当前话题（会话内是另一张表）
       if (chat.activeId) await chat.saveAgent(memberToAgent(member));
     },
-    [chat, groups, groupMembers],
+    [chat, groups, groupMembers, isSolo],
   );
 
   /**

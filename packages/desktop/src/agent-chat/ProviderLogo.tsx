@@ -9,6 +9,8 @@
  */
 import { providerColor, providerGlyph } from './provider-catalog';
 import { PROVIDER_LOGO_SPECS, providerBrandColors } from './provider-logos';
+import { STAFF_AGENT_KEY } from './staff-mark';
+import { StaffAvatar } from './StaffMark';
 
 export function ProviderLogo({
   provider,
@@ -74,14 +76,27 @@ export function ProviderLogo({
  *
  * 2026-11-26：形状统一成圆角方形，与侧栏格子、群头像、官方多色符号一致；
  * 此前是 rounded-full 圆点，跟 WorkBuddy 自带的方形符号混在一起很跳。
+ *
+ * ## `agentKey` 为什么存在（2026-12-02）
+ *
+ * 参谋的 provider 是 DeepSeek（16 号稿 §8.2 的裁决），但它不是 DeepSeek 的
+ * 产品 —— 只按 provider 画，参谋的每一句发言旁边都会挂一枚 DeepSeek 蓝鲸，
+ * 用户看到的是「我在跟 DeepSeek 说话」。而 §8.3 允许换 provider，图形若绑在
+ * provider 上，换厂商那天参谋的长相会跟着变。
+ *
+ * 所以身份优先于厂商：`agentKey === 'chief'` 时走参谋自己的标识，
+ * 其余调用方不传该参数，行为与从前逐字一致。
  */
 export function ProviderBadge({
   provider,
   size = 14,
+  agentKey,
 }: {
   provider: string;
   size?: number;
+  agentKey?: string | null;
 }): JSX.Element {
+  if (agentKey === STAFF_AGENT_KEY) return <StaffAvatar size={size} />;
   // 多色官方符号自带圆角容器，再套一层彩色圆反而变成「方块套圆」。
   if (PROVIDER_LOGO_SPECS[provider]?.rawSvg) {
     return <ProviderLogo provider={provider} size={size} />;

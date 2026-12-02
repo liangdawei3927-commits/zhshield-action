@@ -93,7 +93,7 @@ function AgentChips({
                 在 flex 行里按基线对齐 ⇒ LOGO 比文字略高，肉眼就是「不在一个水平线」）。
                 文字给固定行高 leading-5，视觉中线才和 18px 圆徽标重合。 */}
             <span className={badgeWrapperClass(state)}>
-              <ProviderBadge provider={a.provider} size={18} />
+              <ProviderBadge provider={a.provider} size={18} agentKey={a.key} />
             </span>
             <span className="text-[12px] leading-5" style={{ color: toneColor }}>
               {a.name}
@@ -192,6 +192,24 @@ function ToolGlyph({ kind }: { kind: 'manage' }) {
 }
 
 /**
+ * 栏头右端的「群管理」按钮。
+ *
+ * 抽出来是为了让 `AgentBar` 守住 long-method 门禁（80 行）：参谋单聊新增的
+ * `solo` 分支让函数体越线，而这条门禁的口径是「一个函数只讲一件事」——
+ * 这颗按钮的显隐规则（参谋单聊不画）本来就与栏头其余部分无关。
+ */
+function ManageButton({ onClick }: { onClick: () => void }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <button type="button" onClick={onClick} title="群管理" className={MANAGE_BTN}>
+        <ToolGlyph kind="manage" />
+        群管理
+      </button>
+    </span>
+  );
+}
+
+/**
  * 群成员条：群名 + 成员状态 + 成员管理入口。
  * 运行态的「停止」不再放这里 —— 输入框右下角那颗红色方块暂停键是唯一入口，
  * 两处并存会让用户以为是两件不同的事（用户 2026-11-28 要求删掉栏头文字按钮）。
@@ -209,6 +227,7 @@ export function AgentBar({
   openDocs = 0,
   onOpenDocs,
   onToggleManage,
+  solo = false,
 }: {
   /** 当前群名 —— 一个群就是一个会话，这里就是这段会话的标题 */
   title: string;
@@ -229,20 +248,25 @@ export function AgentBar({
   openDocs?: number;
   onOpenDocs?: () => void;
   onToggleManage: () => void;
+  /** 参谋单聊：栏头收起一切群动作（公告、成员管理），见下方 `solo` 的用法 */
+  solo?: boolean;
 }) {
   return (
     <div className={`${PANEL_HEADER_WRAP} gap-2 ${PANEL_GUTTER} flex-wrap`}>
       <span className="text-[13px] font-medium text-zh-ink truncate max-w-[220px]" title={title}>
         {title}
       </span>
-      {/* 群公告收成一颗小喇叭：贴在群名后、成员条前。点开让卡片浮到消息区顶部，
-          不再占聊天高度（卡片本体在 MessageArea 里，状态挂在 TopicPane） */}
-      <GroupAnnouncementToggle
-        text={announcement}
-        open={announcementOpen}
-        onToggle={onToggleAnnouncement ?? (() => {})}
-      />
-      <span className="w-px h-3.5 shrink-0" style={{ background: 'rgb(var(--zh-line))' }} />
+      {/* 参谋单聊收起「群公告」：它没有群公告，点了只会弹出一张空卡片 */}
+      {!solo && (
+        <>
+          <GroupAnnouncementToggle
+            text={announcement}
+            open={announcementOpen}
+            onToggle={onToggleAnnouncement ?? (() => {})}
+          />
+          <span className="w-px h-3.5 shrink-0" style={{ background: 'rgb(var(--zh-line))' }} />
+        </>
+      )}
       <AgentChips agents={agents} channels={channels} status={status} />
 
       {/* 轮次指示：自动续跑时用户没有输入，必须能看出「还在自己跑、跑到第几轮」。
@@ -251,15 +275,8 @@ export function AgentBar({
         <RoundBadge info={roundInfo} />
       )}
 
-      {/* 工具按钮成组：窄窗口换行时一起走，不会散落到成员徽标之间。
-          加成员的入口已收进「群管理」面板（用户 2026-11-26 要求删掉栏头裸「+」）。
-          「停止」也一并撤掉：输入框右下角的红色方块暂停键是唯一入口。 */}
-      <span className="inline-flex items-center gap-2">
-        <button type="button" onClick={onToggleManage} title="群管理" className={MANAGE_BTN}>
-          <ToolGlyph kind="manage" />
-          群管理
-        </button>
-      </span>
+      {/* 参谋单聊整颗不画：这颗按钮唯一的用途就是邀请/移出 Agent */}
+      {!solo && <ManageButton onClick={onToggleManage} />}
 
       {/* 去文档：只在确实开着文档时出现，点过去就是那几篇（不是一片空白）。
           位置与阅读区那枚回聊天图标**逐像素相同**：同一条 `VIEW_SLOT`（贴右端）

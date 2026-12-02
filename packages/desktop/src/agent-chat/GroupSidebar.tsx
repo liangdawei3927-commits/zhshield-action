@@ -36,6 +36,7 @@ import type { ReactNode } from 'react';
 import type { ChatGroupSummary } from './chat-contract';
 import { providerColor, providerGlyph } from './provider-catalog';
 import { ProviderLogo } from './ProviderLogo';
+import { StaffAvatar } from './StaffMark';
 import { PROVIDER_LOGO_SPECS, providerBrandColors } from './provider-logos';
 import { formatGroupTime, groupPreview } from './group-list-format';
 import { FrameSvg } from '../components/ui/Icons';
@@ -131,8 +132,23 @@ function AvatarMosaic({ tiles }: { tiles: readonly string[] }) {
  *
  * 2026-11-30 用户要求改 9 宫格：7 个 Agent 的群原先只画 4 块，剩下 3 家看不见。
  * 超过 9 家仍只画前 9 家，完整名单在左侧 Agent 栏与「管理Agent」里。
+ *
+ * ## `staff` 分支（2026-12-02）
+ *
+ * 参谋群只有一个成员，它的 provider 是 DeepSeek（16 号稿 §8.2）。若照旧按
+ * provider 画，参谋群头像与「只装了 DeepSeek 的项目群」像素级一致 ——
+ * 用户在侧栏里只能靠位置和名字认人。参谋不是厂商，它有独立的身份图形
+ * （理由见 `staff-mark.ts`），所以这里按群类型分流，不看 providers。
  */
-function GroupAvatar({ providers }: { providers: readonly string[] }) {
+function GroupAvatar({
+  providers,
+  staff,
+}: {
+  providers: readonly string[];
+  staff?: boolean;
+}): JSX.Element {
+  if (staff) return <StaffAvatar size={AVATAR} />;
+
   const tiles = providers.slice(0, MAX_TILES);
 
   if (tiles.length === 0) {
@@ -256,11 +272,14 @@ function GroupRow({
   active,
   onSelect,
   onRemove,
+  staff,
 }: {
   group: ChatGroupSummary;
   active: boolean;
   onSelect: () => void;
   onRemove: () => void;
+  /** 参谋群：头像走独立标识，见 `GroupAvatar` 的同名分支 */
+  staff?: boolean;
 }) {
   // 时间优先取「最后一条发言」的时间；一句话没说过时退回群自身的最近活动时间，
   // 这样新建/改过成员的群右上角也有时间，不会空一块
@@ -275,7 +294,7 @@ function GroupRow({
       onClick={onSelect}
       data-active={active ? 'true' : 'false'}
     >
-      <GroupAvatar providers={group.providers} />
+      <GroupAvatar providers={group.providers} staff={staff} />
 
       <div className="flex-1 min-w-0">
         <div className="flex items-baseline gap-1.5">
@@ -313,7 +332,10 @@ function GroupRow({
         </p>
       </div>
 
-      <GroupRowActions active={active} onRemove={onRemove} />
+      {/* 参谋行不挂删除入口（2026-12-02）：它不是用户建的群，是应用的固定角色。
+          删掉之后它不会自己回来，用户当场就没有恢复办法 —— 实测踩过。
+          主进程的 `chatGroups:delete` 也一并拦了，这里只是不给误触机会。 */}
+      {!staff && <GroupRowActions active={active} onRemove={onRemove} />}
     </div>
   );
 }
@@ -371,6 +393,7 @@ export function GroupSidebar({
             active={staff.id === activeGroupId}
             onSelect={() => onSelectGroup(staff.id)}
             onRemove={() => onRemoveGroup(staff)}
+            staff
           />
         </div>
       )}
@@ -407,7 +430,7 @@ function EmptyGroups({ onCreate }: { onCreate: () => void }): ReactNode {
         onClick={onCreate}
         className="w-full text-[13px] px-3 py-2 rounded-md border border-zh-line bg-zh-card text-zh-ink cursor-pointer transition-colors hover:border-brand-600 hover:text-brand-700"
       >
-        创建 Agent 群聊
+        创建Agent专家群组
       </button>
     </div>
   );

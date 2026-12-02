@@ -73,20 +73,27 @@ export function agentColor(agents: readonly ChatAgent[], key: string | null): st
  * 各自实现一次必然出现「气泡上写 21:07、tooltip 里写 21:08」这种对不上的情况。
  */
 
-/** 气泡左侧锚点：用户消息不画（整行 row-reverse 时它会落在时间尾巴上） */
+/**
+ * 气泡左侧锚点：用户消息不画（整行 row-reverse 时它会落在时间尾巴上）。
+ *
+ * `agentKey` 只用于识别参谋：它的 provider 是 DeepSeek，但身份不是 DeepSeek，
+ * 徽标要画参谋自己的图形（见 `ProviderBadge` 的说明）。
+ */
 function BubbleAnchor({
   isUser,
   provider,
+  agentKey,
   color,
 }: {
   isUser: boolean;
   provider?: string;
+  agentKey?: string | null;
   color: string;
 }) {
   if (isUser) return null;
   return provider ? (
     <span className="shrink-0 mt-1.5">
-      <ProviderBadge provider={provider} size={16} />
+      <ProviderBadge provider={provider} size={16} agentKey={agentKey} />
     </span>
   ) : (
     <span className="shrink-0 w-2 h-2 rounded-full mt-2" style={{ background: color }} />
@@ -312,7 +319,12 @@ function Bubble({
       id={`msg-${message.id}`}
       className={`flex gap-2 scroll-mt-4 ${isUser ? 'flex-row-reverse' : ''}`}
     >
-      <BubbleAnchor isUser={isUser} provider={agent?.provider} color={color} />
+      <BubbleAnchor
+        isUser={isUser}
+        provider={agent?.provider}
+        agentKey={agent?.key}
+        color={color}
+      />
       <div className={`min-w-0 max-w-[85%] ${isUser ? 'text-right' : ''}`}>
         <BubbleMeta
           message={message}

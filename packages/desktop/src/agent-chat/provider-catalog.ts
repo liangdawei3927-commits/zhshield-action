@@ -98,6 +98,14 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     color: '#4d6bfe',
     glyph: 'D',
   },
+  {
+    id: 'glm',
+    label: 'GLM',
+    duty: '智谱 · GLM 直连 OpenAI 兼容端点（本地代理 / 真端点可切）',
+    // 取一个与其余七家都不同的青蓝，避免撞色（deepseek 是 #4d6bfe）
+    color: '#0891b2',
+    glyph: 'Z',
+  },
 ];
 
 /** 按 id 取目录条目；未知 id 返回 undefined（调用方据此回落到中性显示） */

@@ -21,6 +21,7 @@ import type { useT } from '../i18n';
 const COPY: Record<string, string> = {
   'chat.emptyHint': '开始第一轮讨论',
   'chat.emptyHint2': '在下方输入，或用 @ 指定由哪些 Agent 回答',
+  'chat.staffEmptyHint': '我是您的个人参谋，有什么需要可以直接和我交流呀。',
 };
 
 type ViewChat = ReturnType<typeof useChat>;
@@ -41,12 +42,13 @@ function chatWith(messages: readonly ChatMessage[] = [], running = false): ViewC
   } as unknown as ViewChat;
 }
 
-function render(chat: ViewChat, showAgents = false): string {
+function render(chat: ViewChat, showAgents = false, solo = false): string {
   return renderToStaticMarkup(
     <MessageArea
       chat={chat}
       showAgents={showAgents}
       setShowAgents={() => {}}
+      solo={solo}
       onRemoveAgent={async () => true}
       onAddProvider={async () => {}}
       unusedProviders={[]}
@@ -93,6 +95,19 @@ describe('群聊空态提示', () => {
 
   it('有消息后空态消失', () => {
     expect(render(chatWith([ONE_MESSAGE]))).not.toContain('开始第一轮讨论');
+  });
+});
+
+describe('参谋单聊空态提示', () => {
+  it('换成个人参谋的引导语，不出现群聊的「用 @ 指定 Agent」', () => {
+    const html = render(chatWith(), false, true);
+    expect(html).toContain('我是您的个人参谋，有什么需要可以直接和我交流呀。');
+    expect(html).not.toContain('开始第一轮讨论');
+    expect(html).not.toContain('在下方输入，或用 @ 指定由哪些 Agent 回答');
+  });
+
+  it('有消息后参谋空态同样消失', () => {
+    expect(render(chatWith([ONE_MESSAGE]), false, true)).not.toContain('我是您的个人参谋');
   });
 });
 

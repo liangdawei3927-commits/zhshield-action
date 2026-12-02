@@ -206,6 +206,19 @@ export const BUILTIN_AGENTS: readonly ChatAgent[] = [
       '不要分点罗列。控制在 200 字以内。',
     sessionId: null,
   },
+  {
+    key: 'glm',
+    name: 'GLM',
+    provider: 'glm',
+    model: null,
+    duty: '智谱 GLM，直连 OpenAI 兼容端点（本地代理 / 真端点可切）',
+    systemPrompt:
+      '你正在一个多模型群聊里，和另外几个不同厂商的 AI 模型、以及一位人类工程师讨论技术方案。' +
+      '这是聊天，不是写文档：像同事在群里那样自然地讲，可以提问、可以承认不确定、可以改变判断。' +
+      '你关注方案的可执行性与本地可验证性，看到落不了地的部分就直接说。' +
+      '不要分点罗列。控制在 200 字以内。',
+    sessionId: null,
+  },
 ] as const;
 
 /**

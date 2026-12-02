@@ -86,7 +86,7 @@ import { registerChatGroupIpc } from './chat-groups';
 import { registerChatLedgerIpc } from './chat-ledger';
 import { registerCreateSession, registerSessionRead } from './chat-session-ipc';
 import { registerRoundCapIpc } from './chat-round-cap';
-import { ensureStaffGroup, isStaffGroupId } from './staff-group';
+import { STAFF_AGENT_KEY, ensureStaffGroup, isStaffGroupId } from './staff-group';
 import { staffModeRejection, staffRoundOpts } from './staff-session-opts';
 import { recordUserMessage } from './chat-user-message';
 import type { ChatEvent } from './chat-events-type';
@@ -117,6 +117,26 @@ function upsertAgentFromPayload(
 ): { ok: true; agent: ReturnType<typeof toChatAgent> } | { ok: false; error: string } {
   if (!payload.name.trim()) return { ok: false, error: '参与者名不能为空' };
   if (!payload.provider.trim()) return { ok: false, error: '必须指定厂商通道' };
+
+  /**
+   * 参谋会话里不许出现第二个参与者。
+   *
+   * ## 为什么这条必须在这里也拦一次
+   *
+   * 组配置那张表（`chat_group_member`）已经锁死了，但**会话内的参与者是另一张表**
+   * （`chat_agent`），而 `chat:upsertAgent` 只认 `sessionId`，完全绕过组表。
+   * 2026-12-02 实测：参谋会话里被写进了 8 个参与者，且不经过 `chatGroups:*`。
+   *
+   * 判据用会话真正所属的组（`getChatSession`），不是调用方声称的组 ——
+   * 参数里的组 id 可以被传错，而"这个会话属于谁"是库里的既成事实。
+   */
+  const sessionGroupId = getChatSession(db, payload.sessionId)?.group_id;
+  if (
+    isStaffGroupId(db, sessionGroupId) &&
+    payload.agentKey !== STAFF_AGENT_KEY
+  ) {
+    return { ok: false, error: '参谋是一对一对话，不能添加其他参与者' };
+  }
 
   // 同一场讨论内角色不可变：已有发言后再换分工，会让前面的只读结论失去归属
   const existing = listChatAgents(db, payload.sessionId).find(
@@ -313,8 +333,10 @@ async function handleSend(
     // 群公告：开轮时现读，之后每一轮（含自动续跑与收束轮）都由 RoundOpts 带下去。
     // 不在建会话时快照 —— 群主改了公告，现存话题也必须立刻按新约定办事。
     announcement: groupAnnouncementOf(db, session?.group_id),
-    // 参谋参数（17 号稿 §C.4–§C.6）；群聊侧返回空对象，提示词逐字不变
+    // 参谋参数（17 号稿 §C.4–§C.6）；群聊侧返回空对象，提示词逐字不变。
+    // 连同「这些参数归谁」一起传下去：轮次层按发言人过滤，别家 Agent 拿不到。
     ...staffRoundOpts(db, staffSession),
+    staffAgentKey: staffSession ? STAFF_AGENT_KEY : undefined,
     signal: controller.signal,
     mode,
     permission,

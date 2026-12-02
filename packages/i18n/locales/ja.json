@@ -2360,6 +2360,7 @@
   "chat": {
     "emptyHint": "最初のラウンドを始めましょう",
     "emptyHint2": "下に入力するか、@ で回答する Agent を指定してください",
+    "staffEmptyHint": "私はあなたの個人参謀です。何かあれば直接ご相談くださいね。",
     "ledgerTitle": "このラウンドで {count} 個のファイルを変更しました：",
     "ledgerUndo": "このラウンドを元に戻す",
     "ledgerUnavailable": "このラウンドは元に戻せません：{reason}。git で確認してください。",

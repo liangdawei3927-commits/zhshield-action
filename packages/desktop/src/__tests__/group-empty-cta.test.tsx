@@ -43,18 +43,18 @@ const ONE_GROUP: ChatGroupSummary = {
 describe('群聊栏空态', () => {
   it('只留一句 CTA，旧的「还没有群聊 + 去左边拉人」两句说明都不再出现', () => {
     const html = renderSidebar([]);
-    expect(html).toContain('创建 Agent 群聊');
+    expect(html).toContain('创建Agent专家群组');
     expect(html).not.toContain('还没有群聊');
     expect(html).not.toContain('拉进来');
   });
 
   it('CTA 是按钮（能点），不是一段灰字说明', () => {
-    expect(renderSidebar([])).toMatch(/<button[^>]*>创建 Agent 群聊<\/button>/);
+    expect(renderSidebar([])).toMatch(/<button[^>]*>创建Agent专家群组<\/button>/);
   });
 
   it('已经有群时不渲染这条 CTA（否则会顶着群列表喊「创建」）', () => {
     const html = renderSidebar([ONE_GROUP]);
-    expect(html).not.toContain('创建 Agent 群聊');
+    expect(html).not.toContain('创建Agent专家群组');
     expect(html).toContain('重构讨论');
   });
 });

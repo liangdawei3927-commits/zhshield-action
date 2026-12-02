@@ -107,13 +107,16 @@ describe('workDir 覆盖 cwd（17 号稿 §C.4 / T4）', () => {
   it('workDir 有值时通道收到它，而不是 projectPath', async () => {
     hoisted.cwds.length = 0;
     const { runRound } = await import('../../electron/ipc/chat-round');
-    // 直接验证 invokeChannel 的取值：跑一轮单成员
+    // 直接验证 invokeChannel 的取值：跑一轮单成员。
+    // 2026-12-02 起这两项归属到具体发言人（`staffAgentKey`），不再整轮广播 ——
+    // 所以「workDir 生效」的前提是这位发言人**就是**参谋。
     await runRound({
       win: { id: 1, webContents: { send: () => {} } } as never,
       db: makeDb(),
       sessionId: 's1',
       projectPath: '/tmp/project',
       workDir: '/tmp/chief-of-staff',
+      staffAgentKey: agent.key,
       speakers: [agent],
       history: [],
       userInput: '你好',
@@ -167,3 +170,95 @@ function makeDb() {
     }),
   } as never;
 }
+
+/**
+ * 档案只发给参谋本人（2026-12-02 事故）。
+ *
+ * ## 为什么这条必须锁
+ *
+ * `workDir` / `memoryBlock` 原本是「本轮参数」，`runConcurrent` / `runSerial`
+ * 都直接把它们传给**每一位** speaker。群聊侧从来不会有参谋，所以这个错误
+ * 一直不显形；一旦有客座 Agent 被邀进参谋会话，它就会同时拿到参谋的档案
+ * 内容和参谋的档案目录 —— 既越权读到档案，又被从项目源码上挪开。
+ *
+ * 现场观测：Claude 进参谋群那轮，答话里引用了只存在于档案里的判断。
+ * 修复的判据是「同一位发言人只在自己是参谋时拿到这两项」，所以两条都要测：
+ * 参谋拿得到（否则功能当场消失），别人拿不到（否则就是泄露）。
+ */
+describe('参谋参数按发言人下发，不整轮广播', () => {
+  const chief: ChatAgent = {
+    key: 'chief',
+    name: '参谋',
+    provider: 'deepseek',
+    model: null,
+    duty: '常驻参谋',
+    systemPrompt: '你是参谋。',
+    role: 'advisor',
+    sessionId: null,
+  };
+  const guest: ChatAgent = { ...agent, key: 'claude', name: 'Claude', provider: 'claude' };
+
+  async function runWith(speakers: ChatAgent[], serial: boolean): Promise<void> {
+    hoisted.cwds.length = 0;
+    hoisted.prompts.length = 0;
+    const { runRound } = await import('../../electron/ipc/chat-round');
+    await runRound({
+      win: { id: 1, webContents: { send: () => {} } } as never,
+      db: makeDb(),
+      sessionId: 's1',
+      projectPath: '/tmp/project',
+      workDir: '/tmp/chief-of-staff',
+      memoryBlock: '- 机密判断：不要外传',
+      staffAgentKey: 'chief',
+      speakers,
+      history: [],
+      userInput: '你好',
+      signal: new AbortController().signal,
+      emit: () => {},
+      // 串行调度由模式决定：`debate` 才走 `runSerial`（见 chatModeSerial）
+      mode: serial ? 'debate' : 'chat',
+    } as never);
+  }
+
+  it('并发轮：客座 Agent 拿不到档案，也拿不到参谋的目录', async () => {
+    await runWith([chief, guest], false);
+
+    // speakers 顺序返回，故 cwds/prompts 按下标对应
+    expect(hoisted.cwds[0]).toBe('/tmp/chief-of-staff');
+    expect(hoisted.cwds[1]).toBe('/tmp/project');
+    expect(hoisted.prompts[0]).toContain('机密判断');
+    expect(hoisted.prompts[1]).not.toContain('机密判断');
+    expect(hoisted.prompts[1]).not.toContain('档案开始');
+  });
+
+  it('串行轮：同样只给参谋', async () => {
+    await runWith([chief, guest], true);
+
+    expect(hoisted.cwds[0]).toBe('/tmp/chief-of-staff');
+    expect(hoisted.cwds[1]).toBe('/tmp/project');
+    expect(hoisted.prompts[0]).toContain('机密判断');
+    expect(hoisted.prompts[1]).not.toContain('机密判断');
+  });
+
+  it('没有 staffAgentKey（群聊侧）：谁都不注入，行为与修复前一致', async () => {
+    hoisted.cwds.length = 0;
+    hoisted.prompts.length = 0;
+    const { runRound } = await import('../../electron/ipc/chat-round');
+    await runRound({
+      win: { id: 1, webContents: { send: () => {} } } as never,
+      db: makeDb(),
+      sessionId: 's1',
+      projectPath: '/tmp/project',
+      workDir: '/tmp/chief-of-staff',
+      memoryBlock: '- 机密判断：不要外传',
+      speakers: [agent],
+      history: [],
+      userInput: '你好',
+      signal: new AbortController().signal,
+      emit: () => {},
+      mode: 'chat',
+    } as never);
+
+    expect(hoisted.prompts[0]).not.toContain('机密判断');
+  });
+});

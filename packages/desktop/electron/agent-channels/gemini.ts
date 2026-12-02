@@ -108,6 +108,39 @@ export function buildGeminiArgs(opts: PromptStyleArgsOpts): string[] {
  */
 const TRUST_ENV = { GEMINI_CLI_TRUST_WORKSPACE: 'true' } as const;
 
+/**
+ * 本次该用哪个可执行文件。
+ *
+ * 默认走**本地代理**（`gemini-proxy` 壳 → 9182 OpenAI 兼容端点），这样免 VPN 也能用。
+ * 但官方 Gemini CLI 的那套配置与命令**原样保留**，随时可切回：
+ *
+ * | 设置 | 效果 |
+ * |---|---|
+ * | （默认） | `gemini-proxy`：走本地代理，免 VPN |
+ * | `ZH_GEMINI_USE_PROXY=0` | 原版 `gemini` CLI（需要 VPN / 官方登录） |
+ * | `ZH_GEMINI_BIN=<路径>` | 显式指定任意可执行文件（优先级最高） |
+ *
+ * `ZH_GEMINI_BIN` 放最前：它是用户的显式意图，无论想指代理壳还是原版都该生效。
+ */
+export function resolveGeminiBin(): string {
+  const override = process.env.ZH_GEMINI_BIN?.trim();
+  if (override) return override;
+  if (process.env.ZH_GEMINI_USE_PROXY === '0') return 'gemini';
+  return 'gemini-proxy';
+}
+
+/** 当前是否在走代理（供错误提示区分「代理没起」与「官方 CLI 未登录」） */
+function usingProxy(): boolean {
+  const override = process.env.ZH_GEMINI_BIN?.trim();
+  if (override) return /gemini-proxy/.test(override);
+  return process.env.ZH_GEMINI_USE_PROXY !== '0';
+}
+
+/** 代理连不上时的可操作提示（区别于官方 CLI 的认证/信任错误） */
+function looksLikeProxyDown(hay: string): boolean {
+  return /ECONNREFUSED|fetch failed|ETIMEDOUT|socket hang up|9182|HTTP 5\d\d/i.test(hay);
+}
+
 /** 单测用：把「必须显式信任工作区」这条纪律固化成可断言的值 */
 export function geminiChannelEnv(): Record<string, string> {
   return { ...TRUST_ENV };
@@ -224,36 +257,60 @@ function readTokens(final: Record<string, unknown> | undefined): number | undefi
   return typeof n === 'number' ? n : undefined;
 }
 
-export const geminiChannel: AgentChannel = defineAgentChannel<GeminiState>({
-  provider: 'gemini',
-  label: 'Gemini',
-  envVar: 'ZH_GEMINI_BIN',
-  fallbackBin: 'gemini',
-  env: TRUST_ENV,
-  // 与 Claude 同构：id 由工厂预生成，首轮超时也能落库续聊
-  presetSessionId: true,
-  buildArgs: (o) => buildGeminiArgs(o),
-  initState: (sessionId) => ({
-    accumulated: '',
-    sessionId,
-    plain: [],
-    error: null,
-  }),
-  consumeLine: consumeGeminiLine,
-  readText: (s) => s.accumulated || s.plain.join('\n'),
-  read: (s) => ({
-    text: s.accumulated || s.plain.join('\n'),
+/** gemini 形状的会话状态工厂。GLM 通道复用同一套解析（见 glm.ts），故导出。 */
+export function emptyGeminiState(sessionId: string | null): GeminiState {
+  return { accumulated: '', sessionId, plain: [], error: null };
+}
+
+/** 从 gemini 形状的状态读出可见正文（assistant 增量优先，非 JSON 兜底） */
+export function geminiReadText(s: GeminiState): string {
+  return s.accumulated || s.plain.join('\n');
+}
+
+/** 从 gemini 形状的状态读出统一结果（GLM 通道与 Gemini 共用同一口径） */
+export function geminiRead(s: GeminiState): {
+  text: string;
+  sessionId: string | null;
+  costUsd: number;
+  tokens: number | undefined;
+  error: string | null;
+} {
+  return {
+    text: geminiReadText(s),
     sessionId: s.sessionId,
     // 官方不给美元金额：如实记 0，不换算
     costUsd: 0,
     tokens: readTokens(s.final),
     error: s.error,
-  }),
+  };
+}
+
+export const geminiChannel: AgentChannel = defineAgentChannel<GeminiState>({
+  provider: 'gemini',
+  label: 'Gemini',
+  envVar: 'ZH_GEMINI_BIN',
+  fallbackBin: 'gemini',
+  // 默认走本地代理免 VPN；原版 CLI 通过 ZH_GEMINI_USE_PROXY=0 / ZH_GEMINI_BIN 保活
+  resolveBin: async () => resolveGeminiBin(),
+  // 指纹要跟着实际用的可执行文件走：否则探测缓存会去 stat 原版 gemini，判错装没装
+  binTargets: () => [resolveGeminiBin()],
+  env: TRUST_ENV,
+  // 与 Claude 同构：id 由工厂预生成，首轮超时也能落库续聊
+  presetSessionId: true,
+  buildArgs: (o) => buildGeminiArgs(o),
+  initState: emptyGeminiState,
+  consumeLine: consumeGeminiLine,
+  readText: geminiReadText,
+  read: geminiRead,
   // `result.status === 'error'` 是「模型明确报了错」，即使前面已经吐了半截正文
   // 也算失败 —— 保留正文给用户看，但必须标红，与 Claude 的 is_error 同口径。
   forceFail: (s) => s.error,
-  // 未登录 / 未信任工作区都会「非零退出 + 一段英文」，翻译成用户能照做的中文
+  // 未登录 / 未信任工作区都会「非零退出 + 一段英文」，翻译成用户能照做的中文。
+  // 走代理时另有一套成因（代理没起），否则官方那两句提示会把人带偏。
   authHint: (hay) => {
+    if (usingProxy() && looksLikeProxyDown(hay)) {
+      return 'Gemini 走的是本地代理，但连不上（9182）。请确认代理已启动；想改用官方 CLI 就设 ZH_GEMINI_USE_PROXY=0。';
+    }
     if (looksLikeAuthError(hay)) {
       return 'Gemini 未登录。请在终端运行一次 `gemini` 完成登录，或设置 GEMINI_API_KEY 环境变量。';
     }

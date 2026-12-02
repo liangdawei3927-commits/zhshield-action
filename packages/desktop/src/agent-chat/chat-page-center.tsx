@@ -66,6 +66,7 @@ export function ChatCenter({ vm }: { vm: ChatPageVm }) {
         <TopicPane
           chat={vm.chat}
           groups={vm.groups}
+          solo={vm.solo}
           groupName={vm.activeGroup?.name ?? ''}
           announcement={vm.activeGroup?.announcement ?? ''}
           missing={vm.missing}

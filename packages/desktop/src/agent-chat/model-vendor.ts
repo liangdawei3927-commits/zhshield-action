@@ -138,6 +138,8 @@ export const PROVIDER_VENDOR: Readonly<Record<string, readonly ModelVendor[]>> =
   deepseek: ['deepseek'],
   cursor: ['cursor', 'xai'],
   workbuddy: ['domestic'],
+  // GLM 属国产族（`glm` / `chatglm` / `zhipu` 都归 domestic），判定见 VENDOR_RULES
+  glm: ['domestic'],
 };
 
 /**

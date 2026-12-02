@@ -38,14 +38,6 @@ import {
 const PROBE_WAIT_MS = 2500;
 
 export interface VerifyLaunchState {
-  /**
-   * 本次挂载是否带着核实任务。
-   *
-   * 用 ref 而不是 boolean：取种子的 effect 与「首次建群」的 effect 在**同一个
-   * commit** 内先后执行，读渲染期算出的布尔值会拿到挂载前的旧值（false），
-   * 于是先建出一个「默认群聊」。消费方必须在自己的 effect 里读 `.current`。
-   */
-  readonly pending: React.MutableRefObject<boolean>;
   /** 待建 / 在建的核实请求；发出后清空（界面据此显示「正在准备群聊」） */
   readonly request: VerifyRequest | null;
 }
@@ -54,10 +46,8 @@ export interface VerifyLaunchState {
  * ① 取种子。
  *
  * 只取一次：种子是一次性通道，重复 consume 只会拿到 null 并把在建流程打断。
- * `pendingRef` 必须先于 setState 置位 —— 首次建群逻辑读的是那个 ref，而不是
- * state（state 要下一次渲染才可见，挡不住同一帧里的「建默认群」）。
  */
-function useVerifySeedTake(pendingRef: React.MutableRefObject<boolean>): VerifyRequest | null {
+function useVerifySeedTake(): VerifyRequest | null {
   const seedApi = useVerifySeed();
   const consumedRef = useRef(false);
   const [request, setRequest] = useState<VerifyRequest | null>(null);
@@ -67,9 +57,8 @@ function useVerifySeedTake(pendingRef: React.MutableRefObject<boolean>): VerifyR
     consumedRef.current = true;
     const incoming = seedApi.consume();
     if (!incoming) return;
-    pendingRef.current = true;
     setRequest(incoming);
-  }, [seedApi, pendingRef]);
+  }, [seedApi]);
 
   return request;
 }
@@ -93,9 +82,8 @@ function useVerifyGroupCreate(opts: {
   request: VerifyRequest | null;
   groups: ReturnType<typeof useChatGroups>;
   channels: ReturnType<typeof useChat>['channels'];
-  pendingRef: React.MutableRefObject<boolean>;
 }): string | null {
-  const { request, groups, channels, pendingRef } = opts;
+  const { request, groups, channels } = opts;
   const attemptedRef = useRef(false);
   const [expired, setExpired] = useState(false);
   /**
@@ -127,12 +115,7 @@ function useVerifyGroupCreate(opts: {
       .then((created) => {
         if (created) setGroup(created.id);
       })
-      .finally(() => {
-        // 建群这一步已过去，「本次挂载是来核实的」不再需要抑制默认群：
-        // 一直置位会让用户把群删光之后再也等不到自动的「默认群聊」。
-        pendingRef.current = false;
-      });
-  }, [request, loading, channels, expired, createGroup, pendingRef]);
+  }, [request, loading, channels, expired, createGroup]);
 
   return group;
 }
@@ -182,13 +165,12 @@ export function useVerifyLaunch(opts: {
   projectPath: string;
 }): VerifyLaunchState {
   const { chat, groups, projectPath } = opts;
-  const pendingRef = useRef(false);
 
-  const request = useVerifySeedTake(pendingRef);
-  const group = useVerifyGroupCreate({ request, groups, channels: chat.channels, pendingRef });
+  const request = useVerifySeedTake();
+  const group = useVerifyGroupCreate({ request, groups, channels: chat.channels });
   const sent = useVerifySend({ request, group, chat, projectPath });
 
   // 只有在「还没把问题发出去」这一段才算进行中：发出去之后界面该显示聊天记录，
   // 而不是继续挂着「正在准备群聊」
-  return { pending: pendingRef, request: sent ? null : request };
+  return { request: sent ? null : request };
 }

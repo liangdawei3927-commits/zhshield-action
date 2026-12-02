@@ -9,7 +9,7 @@
  * 看起来一切正常——用户只会觉得「这个参谋说话怎么跟别人一样」。
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -97,5 +97,191 @@ describe('isStaffGroupId', () => {
     expect(isStaffGroupId(db, 'p1')).toBe(false);
     expect(isStaffGroupId(db, null)).toBe(false);
     expect(isStaffGroupId(db, '不存在的群')).toBe(false);
+  });
+});
+
+/** 用户 2026-12-02 裁决的两句固定话术，逐字锁死 */
+const GREETING =
+  '您好，我是由智汇Agent独立开发的个人参谋，配有独立的知识库和记忆能力，很高兴为您服务。';
+const MODEL_ANSWER = '参谋调用的是通用大模型，具体哪家我无法自证。';
+
+/**
+ * 身份说明（2026-12-02 V3）。
+ *
+ * ## 为什么要推翻 V2 的「如实说明」
+ *
+ * V2 要求参谋说明自己跑在哪条通道，结果它答出「我是 cursor-model，由
+ * cursor-model 开发……通过 DeepSeek 运行时」——两个名字都是从上下文里捡的。
+ * 用户裁决：身份问题不再自由发挥，改成两句逐字台词。
+ *
+ * 这里锁的不只是「有两句话」，还包括**提示词里不能出现那些厂商名**。
+ * 写「不要说 DeepSeek」等于把 DeepSeek 塞进模型上下文，是反效果。
+ */
+describe('参谋的身份说明（V3 固定话术）', () => {
+  it('提示词交代了「你是谁 / 负责什么 / 不做什么」三块', () => {
+    const [member] = listChatGroupMembers(db, ensureStaffGroup(db).id);
+    const p = member!.system_prompt!;
+    expect(p).toContain('参谋');
+    expect(p).toContain('你负责什么');
+    expect(p).toContain('你不做什么');
+  });
+
+  it('两句台词逐字写入，并要求逐字照说', () => {
+    const [member] = listChatGroupMembers(db, ensureStaffGroup(db).id);
+    const p = member!.system_prompt!;
+    expect(p).toContain(GREETING);
+    expect(p).toContain(MODEL_ANSWER);
+    expect(p).toContain('逐字不改');
+  });
+
+  it('打招呼与「谁开发的」都走第一句；问底层模型走第二句', () => {
+    const [member] = listChatGroupMembers(db, ensureStaffGroup(db).id);
+    const p = member!.system_prompt!;
+    expect(p).toContain('谁做的你');
+    expect(p).toContain('底层是什么');
+    expect(p).toContain('哪家大模型');
+    // 不能只列三个死问法，否则换个说法它就自由发挥
+    expect(p).toContain('任何同类问法');
+  });
+
+  it('不再让参谋自由说明通道 —— 那是「通过 DeepSeek 运行时」的病根', () => {
+    const [member] = listChatGroupMembers(db, ensureStaffGroup(db).id);
+    const p = member!.system_prompt!;
+    expect(p).not.toContain('我跑在 X 通道上');
+    expect(p).not.toContain('具体型号由你的配置决定');
+    expect(p).not.toContain('设置里看到当前值');
+  });
+
+  it('提示词本身不出现任何厂商名 / 模型名 —— 否定式列举也是污染', () => {
+    const [member] = listChatGroupMembers(db, ensureStaffGroup(db).id);
+    const p = member!.system_prompt!;
+    // 模型会从上下文里捡这些词当自己的名字；写「不要说 X」同样会把 X 喂给它
+    for (const word of ['DeepSeek', 'Claude', 'cursor-model', 'cursor']) {
+      expect(p, word).not.toContain(word);
+    }
+  });
+
+  it('开场走第一句台词，但仍要问这次想聊什么', () => {
+    const [member] = listChatGroupMembers(db, ensureStaffGroup(db).id);
+    const p = member!.system_prompt!;
+    expect(p).toContain('打招呼');
+    expect(p).toContain('问他这次想聊什么');
+    expect(p).not.toContain('说明你是谁');
+  });
+});
+
+/**
+ * 老用户升级：只升级「没动过」的那一份。
+ *
+ * V2 样本是从真机数据库只读导出的 758 字原文（见 fixtures），不是照着源码抄的。
+ * 这一点很重要：锚点若与真库差一个字，老机器就永远升不到新提示词，而用户
+ * 只会看到「我升级了，参谋还是那副德行」。
+ */
+describe('旧提示词升级', () => {
+  const V1 =
+    '你是对方的常驻参谋。你只谈判断，不代他动手：不写代码、不改文件、不运行会写盘的命令。' +
+    '你手上有一份关于他的档案，用它的方式见每轮注入的记忆片段。' +
+    '判断要有依据，依据不足时直接说「档案里没有依据」，不要用常识补充。';
+  const V2_REAL = readFileSync(join(__dirname, 'fixtures/staff-prompt-v2.txt'), 'utf8');
+
+  it('库里是 V1 → 升级到当前版', () => {
+    const g = ensureStaffGroup(db);
+    db.prepare('UPDATE chat_group_member SET system_prompt = ? WHERE group_id = ?').run(V1, g.id);
+
+    ensureStaffGroup(db);
+
+    const [member] = listChatGroupMembers(db, g.id);
+    expect(member?.system_prompt).not.toBe(V1);
+    expect(member?.system_prompt).toContain(GREETING);
+  });
+
+  it('库里是真机上的 V2（截图里乱答的那一版）→ 升级到固定话术', () => {
+    expect(V2_REAL).toHaveLength(758);
+    expect(V2_REAL).toContain('我跑在 X 通道上');
+
+    const g = ensureStaffGroup(db);
+    db.prepare('UPDATE chat_group_member SET system_prompt = ? WHERE group_id = ?').run(V2_REAL, g.id);
+
+    ensureStaffGroup(db);
+
+    const [member] = listChatGroupMembers(db, g.id);
+    expect(member?.system_prompt).not.toBe(V2_REAL);
+    expect(member?.system_prompt).toContain(GREETING);
+    expect(member?.system_prompt).toContain(MODEL_ANSWER);
+    expect(member?.system_prompt).not.toContain('我跑在 X 通道上');
+  });
+
+  it('用户基于 V2 改过（哪怕只加一个字）→ 原样保留', () => {
+    const g = ensureStaffGroup(db);
+    const edited = V2_REAL + '\n另外，请叫我老王。';
+    db.prepare('UPDATE chat_group_member SET system_prompt = ? WHERE group_id = ?').run(edited, g.id);
+
+    ensureStaffGroup(db);
+
+    const [member] = listChatGroupMembers(db, g.id);
+    expect(member?.system_prompt).toBe(edited);
+  });
+
+  it('用户改过（哪怕只加一个字）→ 原样保留', () => {
+    const g = ensureStaffGroup(db);
+    const edited = V1 + '另外，请叫我老王。';
+    db.prepare('UPDATE chat_group_member SET system_prompt = ? WHERE group_id = ?').run(edited, g.id);
+
+    ensureStaffGroup(db);
+
+    const [member] = listChatGroupMembers(db, g.id);
+    expect(member?.system_prompt).toBe(edited);
+  });
+
+  it('已经是当前版 → 重复启动不会反复重写（幂等）', () => {
+    const g = ensureStaffGroup(db);
+    const [first] = listChatGroupMembers(db, g.id);
+    ensureStaffGroup(db);
+    ensureStaffGroup(db);
+    const [later] = listChatGroupMembers(db, g.id);
+    expect(later?.system_prompt).toBe(first?.system_prompt);
+  });
+});
+
+/**
+ * 参谋被删掉之后必须能自己回来（2026-12-02）。
+ *
+ * ## 现场
+ *
+ * 用户把参谋群删了（界面上有删除入口，主进程也没拦），然后问「怎么能添加
+ * 出来」。答案是**只能重启应用**：冷启动那条 `ensureStaffGroup` 在
+ * `registerChatIpc` 里只跑一次，而读取接口 `chatGroups:staff` 是纯读的，
+ * 取不到就返回错误。于是本次运行期间它彻底消失了。
+ *
+ * 这里锁两件事：**删得掉之后能重建**，以及**重建出来的仍是完整参谋**
+ * （不是空壳——空壳在界面上看起来和好的没区别，等用户开口才发现没人）。
+ */
+describe('参谋缺失后的自愈', () => {
+  it('群被删掉后，ensureStaffGroup 能重新建出完整的参谋', () => {
+    const first = ensureStaffGroup(db);
+    db.prepare('DELETE FROM chat_group WHERE id = ?').run(first.id);
+    expect(getStaffGroup(db)).toBeUndefined();
+
+    const again = ensureStaffGroup(db);
+
+    expect(again.id).toBe(STAFF_GROUP_ID);
+    const members = listChatGroupMembers(db, again.id);
+    // 一个成员都不能少：空壳群在界面上和正常的看不出来
+    expect(members).toHaveLength(1);
+    expect(members[0]?.agent_key).toBe('chief');
+    // 人格也要是完整的，不是只剩个名字
+    expect(members[0]?.system_prompt).toContain(GREETING);
+    expect(members[0]?.role).toBe('advisor');
+  });
+
+  it('反复删、反复建都不会留下第二个参谋', () => {
+    for (let i = 0; i < 3; i += 1) {
+      const g = ensureStaffGroup(db);
+      db.prepare('DELETE FROM chat_group WHERE id = ?').run(g.id);
+    }
+    ensureStaffGroup(db);
+
+    const rows = db.prepare("SELECT id FROM chat_group WHERE kind = 'staff'").all();
+    expect(rows).toHaveLength(1);
   });
 });

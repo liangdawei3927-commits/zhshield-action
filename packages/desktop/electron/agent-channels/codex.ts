@@ -27,12 +27,12 @@
 import {
   canWriteFiles,
   defineAgentChannel,
-  pushModelAndPrompt,
   tryParseJsonObject,
   type AgentChannel,
   type ChannelArgsOpts,
   type ToolCall,
 } from './types';
+import { pushModelAndPrompt } from './arg-tail';
 import { mcpArgs, mcpEnvFor } from './mcp-injection';
 
 /** 解析后的 codex 会话状态 */

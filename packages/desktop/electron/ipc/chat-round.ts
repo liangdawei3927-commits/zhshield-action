@@ -49,6 +49,7 @@ import { beginWriteRound, type RoundAttribution, type RoundCapture } from './cha
 import type { ChatEvent } from './chat-events-type';
 import { makeRoundSinks, type RoundSinks } from './chat-round-sinks';
 import { toChatMessage } from './chat-agents';
+import { staffMemoryFor } from './staff-speaker-scope';
 
 export { toChatMessage };
 
@@ -286,6 +287,14 @@ export interface RoundOpts extends TurnShape {
   projectPath: string | null;
   /** 覆盖工作目录（参谋专用）；缺省沿用 `projectPath`。见 `SpeakOpts.workDir` */
   workDir?: string;
+  /**
+   * 上面两项只属于哪一位发言人（参谋的 `agent_key`）；缺省 = 本轮无人可用。
+   *
+   * 原先是整轮参数，会下发给所有 speaker —— 参谋会话一旦混进别的 Agent，
+   * 它就同时拿到档案内容和档案目录（2026-12-02 实测）。判据见
+   * `staff-speaker-scope.ts`。
+   */
+  staffAgentKey?: string;
   /** 每轮注入的记忆片段（参谋专用）；空串时提示词逐字不变 */
   memoryBlock?: string;
   speakers: readonly ChatAgent[];
@@ -347,8 +356,7 @@ async function runConcurrent(
         agent,
         prompt: buildPrompt(agent, []),
         projectPath: opts.projectPath,
-        workDir: opts.workDir,
-        memoryBlock: opts.memoryBlock,
+        ...staffMemoryFor(opts, agent.key),
         signal: opts.signal,
         // 按发言人下发：审查者 / 顾问即使本轮选了写档也只读
         permission: speakerPermission(agent.role, opts.permission),
@@ -401,8 +409,7 @@ async function runSerial(
         done.map((d) => d.message),
       ),
       projectPath: opts.projectPath,
-      workDir: opts.workDir,
-      memoryBlock: opts.memoryBlock,
+      ...staffMemoryFor(opts, agent.key),
       signal: opts.signal,
       permission: speakerPermission(agent.role, opts.permission),
       mcp: opts.mcp,
@@ -573,6 +580,9 @@ function makePromptBuilder(
       // 早期版本完全没往下传，于是界面上横幅明明白白、六个 Agent 却一致
       // 回答「群公告我这边没看到」（2026-11-29 用户实测）。
       announcement: opts.announcement,
+      // 档案片段：只给参谋本人（归属判据见 `staff-speaker-scope.ts`）。
+      // 2026-12-02 之前这里整个漏传 —— 算好了、记了日志，却没进提示词
+      memoryBlock: staffMemoryFor(opts, agent.key).memoryBlock,
     });
     if (!opts.mcp) return base;
     const configPath = mcpConfigPathFor(opts.mcp.prepared, agent.provider);

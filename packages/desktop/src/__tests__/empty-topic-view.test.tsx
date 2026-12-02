@@ -15,12 +15,12 @@ import { EmptyTopicView } from '../agent-chat/chat-page-views';
 describe('中间区空态：一个动作 + 一句结果', () => {
   const html = renderToStaticMarkup(<EmptyTopicView group={null} onRetry={() => {}} />);
 
-  it('动作句是「创建一个 Agent 群聊」', () => {
-    expect(html).toContain('创建一个 Agent 群聊');
+  it('动作句是「创建Agent专家群组」', () => {
+    expect(html).toContain('创建Agent专家群组');
   });
 
-  it('结果句是「马上进入多 Agent 协同交流」', () => {
-    expect(html).toContain('马上进入多 Agent 协同交流');
+  it('结果句是「马上进入多Agent 协同工作」', () => {
+    expect(html).toContain('马上进入多Agent 协同工作');
   });
 
   it('旧的机制说明不再出现（说了怎么做，却没说能得到什么）', () => {
@@ -49,7 +49,7 @@ describe('中间区空态：一个动作 + 一句结果', () => {
       />,
     );
     expect(open).toContain('正在打开「重构讨论」…');
-    expect(open).not.toContain('创建一个 Agent 群聊');
+    expect(open).not.toContain('创建Agent专家群组');
   });
 });
 
@@ -73,8 +73,8 @@ describe('中间区空态：带着核实任务时要说清在等什么', () => {
     expect(html).toContain('模型');
   });
 
-  it('不再显示「创建一个 Agent 群聊」：这不是用户在新建群，是系统在建', () => {
-    expect(html).not.toContain('创建一个 Agent 群聊');
+  it('不再显示「创建Agent专家群组」：这不是用户在新建群，是系统在建', () => {
+    expect(html).not.toContain('创建Agent专家群组');
   });
 
   it('没有核实任务时回到常规空态（不把「正在准备」挂在普通入口上）', () => {

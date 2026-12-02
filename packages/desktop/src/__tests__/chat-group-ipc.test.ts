@@ -35,6 +35,7 @@ vi.mock('../../electron/ipc-context', () => ({
 }));
 
 import { registerChatGroupIpc } from '../../electron/ipc/chat-groups';
+import { ensureStaffGroup } from '../../electron/ipc/staff-group';
 import {
   appendChatMessage,
   createChatGroup,
@@ -249,5 +250,106 @@ describe('未读红点：摘要字段与 markRead', () => {
       (g) => g.id === groupId,
     )!;
     expect(row.unread).toBe(false);
+  });
+});
+
+/**
+ * 参谋群拒绝成员变更（2026-12-02 事故的回归锁）。
+ *
+ * ## 那天发生了什么
+ *
+ * 参谋窗口长得和项目群一样，左栏点一下 = 「把这家的 Agent 加进当前群」。
+ * 于是 GLM 和 Claude 先后被邀进参谋群并正常发言 —— 从功能上看毫无异样，
+ * 真正的后果在下一轮：`memoryBlock` 是整轮参数，会连客座成员一起注入，
+ * 参谋的档案于是进了第三方模型的上下文。全程没有任何报错。
+ *
+ * 所以这两条锁的不是「界面上少画一个按钮」（那只是体验），而是**写库这一层**：
+ * 只要调用到达 IPC，就必须被拒。
+ */
+describe('参谋群的成员是锁死的', () => {
+  function staffGroup(): string {
+    return ensureStaffGroup(hoisted.db!).id;
+  }
+
+  it('upsertMember：往参谋群加人 → 拒绝，且库里仍然只有 chief', async () => {
+    const groupId = staffGroup();
+    const res = await call('chatGroups:upsertMember', {
+      groupId,
+      key: 'claude',
+      name: 'Claude',
+      provider: 'claude',
+      duty: '',
+      role: 'executor',
+      systemPrompt: '',
+    });
+
+    expect(res.ok).toBe(false);
+    expect(String(res.error)).toContain('一对一');
+    expect(listChatGroupMembers(hoisted.db!, groupId).map((m) => m.agent_key)).toEqual(['chief']);
+  });
+
+  it('setProviders：整组厂商列表一次提交 → 同样拒绝', async () => {
+    const groupId = staffGroup();
+    const res = await call('chatGroups:setProviders', {
+      groupId,
+      providers: ['claude', 'codex'],
+    });
+
+    expect(res.ok).toBe(false);
+    expect(listChatGroupMembers(hoisted.db!, groupId).map((m) => m.agent_key)).toEqual(['chief']);
+  });
+
+  /**
+   * 删除这一侧必须**放行**：现场就有误加进去的成员要清理，
+   * 锁死删除等于把用户的烂摊子锁在库里。唯一例外是参谋本人。
+   */
+  it('removeMember：可以清掉误加进来的成员', async () => {
+    const groupId = staffGroup();
+    upsertChatGroupMember(hoisted.db!, {
+      groupId,
+      agentKey: 'glm',
+      provider: 'glm',
+      model: null,
+      name: 'GLM',
+      duty: '',
+      role: 'executor',
+      systemPrompt: '',
+      sortOrder: 9,
+    });
+
+    const res = await call('chatGroups:removeMember', { groupId, agentKey: 'glm' });
+
+    expect(res.ok).toBe(true);
+    expect(listChatGroupMembers(hoisted.db!, groupId).map((m) => m.agent_key)).toEqual(['chief']);
+  });
+
+  it('removeMember：参谋本人不能被移出', async () => {
+    const groupId = staffGroup();
+    const res = await call('chatGroups:removeMember', { groupId, agentKey: 'chief' });
+
+    expect(res.ok).toBe(false);
+    expect(listChatGroupMembers(hoisted.db!, groupId).map((m) => m.agent_key)).toEqual(['chief']);
+  });
+
+  /** 项目群不能被这条规则误伤 */
+  it('同一套处理器对项目群照旧放行', async () => {
+    const created = await call('chatGroups:create', { name: '正常群', providers: ['claude'] });
+    const groupId = (created.group as { id: string }).id;
+
+    const res = await call('chatGroups:upsertMember', {
+      groupId,
+      key: 'codex',
+      name: 'Codex',
+      provider: 'codex',
+      duty: '',
+      role: 'executor',
+      systemPrompt: '',
+    });
+
+    expect(res.ok).toBe(true);
+    expect(listChatGroupMembers(hoisted.db!, groupId).map((m) => m.agent_key).sort()).toEqual([
+      'claude',
+      'codex',
+    ]);
   });
 });

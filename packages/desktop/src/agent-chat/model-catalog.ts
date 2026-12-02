@@ -145,6 +145,13 @@ const BUILTIN_MODELS: Readonly<Record<string, readonly ModelOption[]>> = {
   // （实测直接报 unknown option），模型属于 profile 里的 agent-default-model。
   // 列出档位等于给一个按下去必然无效的按钮。
   deepseek: [],
+  // GLM（智谱）：本地 OpenAI 兼容代理实测可用的档位。真端点下换个真实 id 即可
+  // （模型名务必取自端点 /models，别凭印象写 —— 不存在的名字会 200 静默回落）。
+  glm: [
+    { value: 'glm-5p3-max', label: 'GLM 5.3 Max', hint: '智谱最新最大档' },
+    { value: 'glm-5p3-high', label: 'GLM 5.3 High', hint: '高配档' },
+    { value: 'glm-5.2-max', label: 'GLM 5.2 Max', hint: '上一代旗舰' },
+  ],
 };
 
 /**

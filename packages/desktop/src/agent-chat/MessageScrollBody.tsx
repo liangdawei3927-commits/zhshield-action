@@ -23,8 +23,11 @@ type T = ReturnType<typeof useT>;
  * 要落在消息区正中，而不是顶部往下垫一段 padding：用户看到的第一屏
  * 应该就是「这里能干什么」，而不是一片空白加一句贴顶的话。
  * 成员编辑面板打开时不居中，提示留在面板下方（面板才是此刻的主角）。
+ *
+ * 参谋单聊（`solo`）走另一句：这里是个人参谋的一对一对话，不该出现
+ * 「用 @ 指定由哪些 Agent 回答」这种面向群聊的引导。
  */
-function MessageEmptyHint({ centered, t }: { centered: boolean; t: T }) {
+function MessageEmptyHint({ centered, t, solo }: { centered: boolean; t: T; solo: boolean }) {
   return (
     <div
       className={
@@ -33,8 +36,16 @@ function MessageEmptyHint({ centered, t }: { centered: boolean; t: T }) {
           : 'text-center py-12'
       }
     >
-      <p className="text-[15px] font-medium text-zh-ink m-0 mb-2">{t('chat.emptyHint')}</p>
-      <p className="text-[12px] text-zh-ink-2 m-0">{t('chat.emptyHint2')}</p>
+      {solo ? (
+        <p className="text-[15px] font-medium text-zh-ink m-0 max-w-[420px] leading-relaxed">
+          {t('chat.staffEmptyHint')}
+        </p>
+      ) : (
+        <>
+          <p className="text-[15px] font-medium text-zh-ink m-0 mb-2">{t('chat.emptyHint')}</p>
+          <p className="text-[12px] text-zh-ink-2 m-0">{t('chat.emptyHint2')}</p>
+        </>
+      )}
     </div>
   );
 }
@@ -45,6 +56,7 @@ export function MessageScrollBody({
   centered,
   withNav,
   t,
+  solo = false,
   onEditMessage,
   onRetractMessage,
   scrollRef,
@@ -54,6 +66,8 @@ export function MessageScrollBody({
   centered: boolean;
   withNav: boolean;
   t: T;
+  /** 参谋单聊：空态换成个人参谋的引导语 */
+  solo?: boolean;
   onEditMessage?: (m: ChatMessage) => void;
   onRetractMessage?: (m: ChatMessage) => void;
   scrollRef: RefObject<HTMLDivElement>;
@@ -61,7 +75,7 @@ export function MessageScrollBody({
   return (
     <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto flex flex-col">
       <div className={`py-4 pl-5 flex-1 flex flex-col ${withNav ? 'pr-7' : 'pr-5'}`}>
-        {empty && <MessageEmptyHint centered={centered} t={t} />}
+        {empty && <MessageEmptyHint centered={centered} t={t} solo={solo} />}
 
         {/* 只给讨论档：执行档 / 流水线的信息由下方工作台承载，
             这里再画一遍就是同一批调用出现两次（2026-11-28 截图中确认） */}

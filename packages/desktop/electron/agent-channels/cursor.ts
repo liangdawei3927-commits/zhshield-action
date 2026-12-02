@@ -46,12 +46,12 @@ import {
   canWriteFiles,
   defineAgentChannel,
   PROBE_TIMEOUT_MS,
-  pushModelAndPrompt,
   tryParseJsonObject,
   type AgentChannel,
   type ChannelArgsOpts,
   type ChannelProbe,
 } from './types';
+import { pushModelAndPrompt } from './arg-tail';
 
 /** 解析中的 Cursor 会话状态 */
 export interface CursorState {

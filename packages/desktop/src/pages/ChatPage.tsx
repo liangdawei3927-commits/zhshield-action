@@ -70,7 +70,11 @@ function LeftPanes({ vm }: { vm: ChatPageVm }) {
       <ProviderRail
         providersInGroup={vm.groups.members.map((m) => m.provider)}
         channels={vm.chat.channels}
-        disabled={vm.groups.activeGroupId === null}
+        // 参谋单聊与「还没选群」是两种不同的不可加入：前者是**不允许**，
+        // 后者是**没地方放**。给同一颗布尔没问题，但提示语必须说对，
+        // 否则用户在参谋窗口里会去点、点不动、又读不到真实原因
+        disabled={vm.groups.activeGroupId === null || vm.solo}
+        disabledHint={vm.solo ? '参谋是一对一对话，不能拉别的 Agent 进来' : undefined}
         onAddProvider={(p) => void vm.addProvider(p)}
       />
 

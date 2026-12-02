@@ -151,18 +151,29 @@ export function useChatPageCore(projectPath: string) {
   /**
    * 「多Agent核实」的落地：取种子 → 建群 → 拉人 → 发提示词。
    *
-   * 必须在 `useChatPageEffects` **之前**调用：那个 hook 会读它发出的
-   * `pending` ref 来决定要不要自动建「默认群聊」，顺序反了标记还没来得及置位，
-   * 默认群就已经建出来了。
+   * 原先还必须排在 `useChatPageEffects` **之前**，好让那边读 `pending` ref
+   * 抑制「自动建默认群」。2026-12-02 自动建群整条去掉之后，这个顺序约束
+   * 不再存在 —— 现在没有任何一条路径会在挂载时替用户建群。
    */
   const verify = useVerifyLaunch({ chat, groups, projectPath });
 
-  const { scrollRef, retry } = useChatPageEffects({ groups, chat, verifyPending: verify.pending });
+  const { scrollRef, retry } = useChatPageEffects({ groups, chat });
+
+  /**
+   * 当前选中的是不是参谋单聊。
+   *
+   * 判定材料是「参谋群本身 + 当前选中项」，而不是去 `groups.groups` 里翻
+   * `kind`：参谋被 `listChatGroups` 永久排除在那份列表之外（它不属于任何项目），
+   * 翻列表永远翻不到它 —— 那样写出来的判断会「恒为 false 且不报错」，
+   * 正是这次要修的那类问题。
+   */
+  const solo = groups.activeGroupId !== null && groups.staff?.id === groups.activeGroupId;
 
   const { addProvider, removeAgent, unusedProviders } = useGroupMemberActions({
     chat,
     groups,
     groupMembers: groups.members,
+    isSolo: solo,
   });
 
   const { activeGroup, missing, send } = useChatPageDerived({
@@ -195,6 +206,7 @@ export function useChatPageCore(projectPath: string) {
     verify,
     scrollRef,
     retry,
+    solo,
     addProvider,
     removeAgent,
     unusedProviders,

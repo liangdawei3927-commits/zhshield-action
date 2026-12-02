@@ -40,6 +40,7 @@
 import { randomUUID } from 'node:crypto';
 import { runChild } from '../agent-spawn';
 import { defaultBinTargets } from './channel-signature';
+import { makeLinePusher } from './line-pusher';
 import type { ChannelProbeResult, TodoStatus } from '../../src/agent-chat/chat-contract';
 import {
   canWriteFiles,
@@ -59,7 +60,8 @@ export type AgentProvider =
   | 'opencode'
   | 'cursor'
   | 'workbuddy'
-  | 'deepseek';
+  | 'deepseek'
+  | 'glm';
 
 /**
  * 一次工具调用的归一化描述（界面上的进度时间线就靠它）。
@@ -415,52 +417,6 @@ export async function probeByVersion(bin: string, label: string): Promise<Channe
  * - `readText`：从 state 读出「当前可见正文」，用于判断要不要推流
  * - 其余同 {@link finishChannelRun}
  */
-/**
- * 每读到一行，判断要不要推流 / 推工具 / 推待办。
- *
- * 三件事都是同一套「先取快照、与上一轮比、变了才推」的差分：
- * 对比不在这里做，而是集中在 `makeLinePusher` 返回的闭包里，
- * 免得 `runChannelLines` 同时背着进程启动与三条推送口径。
- */
-function makeLinePusher<S>(opts: {
-  state: S;
-  consumeLine: (line: string, state: S) => void;
-  readText: (state: S) => string;
-  onStream?: (accumulated: string) => void;
-  onTool?: (call: ToolCall) => void;
-  readTools?: (state: S) => readonly ToolCall[];
-  onTodo?: (todos: readonly TodoItem[]) => void;
-  readTodos?: (state: S) => readonly TodoItem[] | undefined;
-}): (line: string) => void {
-  // 已报过多少条工具调用：state 里可能已经有历史（续聊），从当前长度起算
-  let toolsBefore = opts.readTools ? opts.readTools(opts.state).length : 0;
-  let todosJson = '';
-
-  return (line: string) => {
-    const before = opts.readText(opts.state);
-    opts.consumeLine(line, opts.state);
-    const after = opts.readText(opts.state);
-    // 只在正文真的变了才推流：空增量会让渲染层每帧重算整个消息列表
-    if (after !== before) opts.onStream?.(after);
-    if (opts.onTool && opts.readTools) {
-      const tools = opts.readTools(opts.state);
-      for (let i = toolsBefore; i < tools.length; i += 1) opts.onTool(tools[i]);
-      toolsBefore = tools.length;
-    }
-    if (opts.onTodo && opts.readTodos) {
-      const todos = opts.readTodos(opts.state);
-      if (todos) {
-        const json = JSON.stringify(todos);
-        // 全量快照，只在真的变了才推：同一个清单重复发会让界面闪
-        if (json !== todosJson) {
-          todosJson = json;
-          opts.onTodo(todos);
-        }
-      }
-    }
-  };
-}
-
 export async function runChannelLines<S>(opts: SpawnBase & {
   /** 追加给子进程的环境变量（如 Gemini 的 GEMINI_CLI_TRUST_WORKSPACE） */
   env?: Record<string, string>;
@@ -784,18 +740,3 @@ export function defineAgentChannel<S>(spec: ChannelSpec<S>): AgentChannel {
   };
 }
 
-/**
- * 参数尾部：`--model`（可选）+ 提示词。
- *
- * 五家的参数都以这两段收尾，且顺序固定（提示词必须在最后，CLI 按位置参数收）。
- * 各写一遍时门禁实测到 codex/cursor 之间一处重复；更要紧的是
- * 「提示词放最后」这条约束靠人记忆，写错时 CLI 不报错、只是把模型名当提示词。
- */
-export function pushModelAndPrompt(
-  args: string[],
-  opts: { prompt: string; model?: string },
-): string[] {
-  if (opts.model?.trim()) args.push('--model', opts.model.trim());
-  args.push(opts.prompt);
-  return args;
-}

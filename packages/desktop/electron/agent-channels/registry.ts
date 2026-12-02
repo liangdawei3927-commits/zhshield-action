@@ -32,6 +32,7 @@ import { codexChannel } from './codex';
 import { cursorChannel } from './cursor';
 import { deepseekChannel } from './deepseek';
 import { geminiChannel } from './gemini';
+import { glmChannel } from './glm';
 import { opencodeChannel } from './opencode';
 import { workbuddyChannel } from './workbuddy';
 import {
@@ -50,6 +51,7 @@ export const CHANNELS: Record<AgentProvider, AgentChannel> = {
   cursor: cursorChannel,
   workbuddy: workbuddyChannel,
   deepseek: deepseekChannel,
+  glm: glmChannel,
 };
 
 /**
@@ -70,6 +72,7 @@ export const PROVIDER_ORDER: readonly AgentProvider[] = [
   'cursor',
   'workbuddy',
   'deepseek',
+  'glm',
 ];
 
 export function getChannel(provider: string): AgentChannel | null {
@@ -100,7 +103,9 @@ export function verifyCommand(provider: string): string | null {
     case 'codex':
       return 'codex exec "hi"';
     case 'gemini':
-      return 'gemini -p "hi"';
+      return 'gemini-proxy -p "hi"   # 走代理；原版用 gemini -p "hi"';
+    case 'glm':
+      return 'glm -p "hi"';
     case 'opencode':
       return 'opencode run "hi"';
     case 'cursor':

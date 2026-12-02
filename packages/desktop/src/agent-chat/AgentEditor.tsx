@@ -241,7 +241,7 @@ function AgentRow({
   const needReprobe = probeAvailability !== 'available' && onReprobe !== undefined;
   return (
     <div className="flex items-center gap-2 py-2 border-b border-zh-line last:border-b-0">
-      <ProviderBadge provider={agent.provider} size={22} />
+      <ProviderBadge provider={agent.provider} size={22} agentKey={agent.key} />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-[13px] font-medium text-zh-ink">{agent.name}</span>

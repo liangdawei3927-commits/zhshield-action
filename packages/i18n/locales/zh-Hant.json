@@ -2360,6 +2360,7 @@
   "chat": {
     "emptyHint": "開始第一輪討論",
     "emptyHint2": "在下方輸入，或用 @ 指定由哪些 Agent 回答",
+    "staffEmptyHint": "我是您的個人參謀，有什麼需要可以直接和我交流呀。",
     "ledgerTitle": "本輪改動了 {count} 個檔案：",
     "ledgerUndo": "撤銷本輪",
     "ledgerUnavailable": "本輪改動無法撤銷：{reason}；請自行用 git 核對。",

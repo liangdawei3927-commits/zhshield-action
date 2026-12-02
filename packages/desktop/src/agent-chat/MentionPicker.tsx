@@ -90,7 +90,7 @@ export function MentionMenu({ agents, mention, onPick }: MentionMenuProps) {
           key={a.key}
           checked={mention.includes(a.key)}
           onPick={() => onPick(mentionKeysFor(a.key))}
-          icon={<ProviderBadge provider={a.provider} size={13} />}
+          icon={<ProviderBadge provider={a.provider} size={13} agentKey={a.key} />}
           label={a.name}
         />
       ))}

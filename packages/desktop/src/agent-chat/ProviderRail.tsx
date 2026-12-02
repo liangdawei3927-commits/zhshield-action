@@ -127,10 +127,16 @@ interface CellDragHandlers {
 function cellTitle(
   label: string,
   duty: string,
-  status: { disabled: boolean; inGroup: boolean; availability: ChannelAvailability },
+  status: {
+    disabled: boolean;
+    inGroup: boolean;
+    availability: ChannelAvailability;
+    /** 「为什么点不动」的前半句；缺省是「还没选群」 */
+    disabledHint?: string;
+  },
 ): string {
   const why = status.disabled
-    ? '请先选择或新建群聊'
+    ? (status.disabledHint ?? '请先选择或新建群聊')
     : status.inGroup
       ? '已在当前群（点击无效果）'
       : '点击加入当前群';
@@ -150,6 +156,7 @@ function ProviderCell({
   inGroup,
   availability,
   disabled,
+  disabledHint,
   dragging,
   dropTarget,
   drag,
@@ -161,6 +168,8 @@ function ProviderCell({
   availability: ChannelAvailability;
   /** 没有选中群：仍常亮，只是点击不生效并在提示里说明原因 */
   disabled: boolean;
+  /** 同上，但把「为什么点不动」说成当前场景的那一句（参谋单聊与未选群不同） */
+  disabledHint?: string;
   dragging: boolean;
   dropTarget: boolean;
   drag: CellDragHandlers;
@@ -185,8 +194,8 @@ function ProviderCell({
       onDragLeave={onDragLeave}
       onDrop={onDrop}
       onClick={onClick}
-      title={cellTitle(label, duty, { disabled, inGroup, availability })}
-      aria-label={`${label}${inGroup ? '（已在群）' : '（点击加入）'}`}
+      title={cellTitle(label, duty, { disabled, inGroup, availability, disabledHint })}
+      aria-label={`${label}${disabled ? '（当前不可加入）' : inGroup ? '（已在群）' : '（点击加入）'}`}
       aria-disabled={disabled || inGroup}
       className={`relative flex flex-col items-center justify-center border-none bg-transparent select-none ${
         dragging ? 'opacity-40' : ''
@@ -226,6 +235,7 @@ function ProviderList({
   providers,
   providersInGroup,
   disabled,
+  disabledHint,
   availabilityOf,
   onAddProvider,
   drag,
@@ -234,6 +244,7 @@ function ProviderList({
   providers: readonly ProviderCatalogEntry[];
   providersInGroup: readonly string[];
   disabled: boolean;
+  disabledHint?: string;
   availabilityOf: (id: string) => ChannelAvailability;
   onAddProvider: (provider: string) => void;
   drag: ReturnType<typeof useDragReorder>;
@@ -267,6 +278,7 @@ function ProviderList({
           inGroup={providersInGroup.includes(p.id)}
           availability={availabilityOf(p.id)}
           disabled={disabled}
+          disabledHint={disabledHint}
           dragging={drag.dragId === p.id}
           dropTarget={drag.overId === p.id && drag.dragId !== p.id}
           drag={{
@@ -290,6 +302,7 @@ export function ProviderRail({
   providersInGroup,
   channels,
   disabled,
+  disabledHint,
   onAddProvider,
 }: {
   /** 当前群已有哪些 provider（决定哪些格子点击不再加入、标题写明「已在当前群」） */
@@ -297,6 +310,8 @@ export function ProviderRail({
   channels: readonly ChannelProbeInfo[];
   /** 没有选中群时禁用（加了也没地方放）——只禁点击，不降亮度 */
   disabled: boolean;
+  /** 覆盖「请先选择或新建群聊」那句：参谋单聊里点了不是「放不进去」而是「不允许」 */
+  disabledHint?: string;
   onAddProvider: (provider: string) => void;
 }) {
   const { order, providers, reorder } = useProviderOrder();
@@ -327,6 +342,7 @@ export function ProviderRail({
         providers={providers}
         providersInGroup={providersInGroup}
         disabled={disabled}
+        disabledHint={disabledHint}
         availabilityOf={availabilityOf}
         onAddProvider={onAddProvider}
         drag={drag}

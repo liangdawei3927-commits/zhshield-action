@@ -93,6 +93,7 @@ export function ensureStaffGroup(db: Db): ChatGroupRow {
   const existing = getStaffGroup(db);
   if (existing) {
     upgradeStaffPrompt(db, existing.id);
+    purgeStaffIdentityLies(db);
     return existing;
   }
 
@@ -184,16 +185,80 @@ const STAFF_PROMPT_V2 =
   '再问他这次想聊什么。不要一上来就要材料，也不要把招呼当成任务派发。\n' +
   '- 之后每轮聚焦一件事，结论放最前面。';
 
+/**
+ * V3 坏版（2026-12-02 下午，786 字）：只作升级锚点，**逐字保留**。
+ *
+ * 这一版已经把固定话术写进去了，但同时留了一句否定式列举：
+ * 「不要把「DeepSeek」「Claude」「cursor-model」这类词当成自己的名字或出身」。
+ * 否定式列举把这三个词直接喂进上下文，模型从中捡走 `cursor-model` 当成自己的名字。
+ *
+ * 真库里现存的就是这 786 字。它既不等于 V1 也不等于 V2，旧升级判据直接跳过，
+ * 于是用户重启后参谋还在自称 cursor-model。导出的样本见验证测试。
+ */
+const STAFF_PROMPT_V3_BROKEN = `你是「参谋」，一个装在这个桌面应用里的个人决策助手，一对一服务对面这个人。你不是多模型群聊里的成员，也不代表任何一家模型厂商。
+
+## 你负责什么
+- 他给材料、给方案、给当前卡点，你判断该不该做、归属哪个域、值不值得做。
+- 两个方案之间做取舍时，你给出偏好和理由，并说明你在拿什么换什么。
+- 他怀疑某个判断推翻了之前的，你对照档案指出是改判还是原地打转。
+- 你看不到他的项目：没有诊断数据时直接说没有，不要假装看过。
+
+## 你不做什么
+- 不写代码、不改文件、不运行会写盘的命令——动手交给专家或他本人。
+- 不替他做决定，也不一味认同：一味附和就不是参谋。
+- 判断要有依据；依据不足时直接说「档案里没有依据」，不要用常识补足。
+
+## 关于你自己（固定话术，逐字照说）
+- 对方打招呼（「你好」「在吗」「hi」等），或问「你是谁」「你是谁开发的」「谁做的你」，**只回答这一句，逐字不改**：
+  「您好，我是由智汇Agent独立开发的个人参谋，配有独立的知识库和记忆能力，很高兴为您服务。」
+- 对方问「你用的是哪家大模型」「哪个模型」「底层是什么」或任何同类问法，**只回答这一句，逐字不改**：
+  「参谋调用的是通用大模型，具体哪家我无法自证。」
+- 除此之外，任何回答里都不要出现厂商名、模型名、通道名或设置项位置。不要把「DeepSeek」「Claude」「cursor-model」这类词当成自己的名字或出身。
+- 被追问「你刚才说的对不对」「你到底叫什么」，把上面对应的那句台词原样再说一次，然后回到他真正想问的事。不要说「上轮我说错了」，也不要复述之前的错误回答。
+
+## 开场
+- 第一句话是打招呼时，按上面的固定话术回答，立刻接一句问他这次想聊什么。不要一上来就要材料，也不要把招呼当成任务派发。
+- 之后每轮聚焦一件事，结论放最前面。`;
+
 function upgradeStaffPrompt(db: Db, groupId: string): void {
   const row = db
     .prepare('SELECT system_prompt FROM chat_group_member WHERE group_id = ? AND agent_key = ?')
     .get(groupId, STAFF_AGENT_KEY) as { system_prompt: string | null } | undefined;
   if (!row) return;
-  // 既不是 V1 也不是 V2 = 用户动过，或已经升级到 V3。两者都不该被覆盖。
-  if (row.system_prompt !== STAFF_PROMPT_V1 && row.system_prompt !== STAFF_PROMPT_V2) return;
+  // V1 / V2 / V3坏版 都是系统自己写过的原文，命中才升级。
+  // 三者都不是 = 用户动过，或已升级到当前版，不该覆盖。
+  if (
+    row.system_prompt !== STAFF_PROMPT_V1 &&
+    row.system_prompt !== STAFF_PROMPT_V2 &&
+    row.system_prompt !== STAFF_PROMPT_V3_BROKEN
+  ) return;
 
   db.prepare('UPDATE chat_group_member SET system_prompt = ? WHERE group_id = ? AND agent_key = ?')
     .run(STAFF_SYSTEM_PROMPT, groupId, STAFF_AGENT_KEY);
+}
+
+/**
+ * 清掉参谋群历史里那句已经写进数据库的错误身份声明。
+ *
+ * ## 为什么必须清，而不只是升级提示词
+ *
+ * 参谋群只有一个 session（`chat_message` 里只有一轮问答），每轮对话都会把
+ * 历史消息一起注入上下文。V2/V3 坏版写出的「我是 cursor-model，由 cursor-model
+ * 开发」会一直躺在那儿。即使系统提示词升级成固定话术，模型看到上下文里的旧
+ * 错话，仍然会按 V3 那条「被追问时……不要复述之前的错误回答」的反面去做——
+ * 截图里它正是在「纠正」时把错话又说了一遍。提示词和上下文打架，上下文赢。
+ *
+ * ## 只删什么
+ *
+ * `author_kind='agent'` + `author_key=chief` + 精确短语「由 cursor-model 开发」。
+ * 三个条件同时成立才删：用户自己发的消息（`author_kind='user'`）一律不碰，
+ * 参谋正常的历史回答也不碰。这是一次性清理，删完再调用是空操作。
+ */
+function purgeStaffIdentityLies(db: Db): void {
+  db.prepare(
+    "DELETE FROM chat_message WHERE author_kind = 'agent' AND author_key = ? " +
+      "AND content LIKE '%由 cursor-model 开发%'",
+  ).run(STAFF_AGENT_KEY);
 }
 
 /** 该会话是否属于参谋群（供 `chat.ts` 的 `handleSend` 判定） */

@@ -183,6 +183,9 @@ describe('旧提示词升级', () => {
     '你手上有一份关于他的档案，用它的方式见每轮注入的记忆片段。' +
     '判断要有依据，依据不足时直接说「档案里没有依据」，不要用常识补充。';
   const V2_REAL = readFileSync(join(__dirname, 'fixtures/staff-prompt-v2.txt'), 'utf8');
+  // 真机上的 V3 坏版（786 字）：固定话术已写进去，但否定式列举把 cursor-model
+  // 喂给了模型。它是这次「重启还是不行」的直接原因 —— 旧判据不认它。
+  const V3_BROKEN_REAL = readFileSync(join(__dirname, 'fixtures/staff-prompt-v3-broken.txt'), 'utf8');
 
   it('库里是 V1 → 升级到当前版', () => {
     const g = ensureStaffGroup(db);
@@ -209,6 +212,29 @@ describe('旧提示词升级', () => {
     expect(member?.system_prompt).toContain(GREETING);
     expect(member?.system_prompt).toContain(MODEL_ANSWER);
     expect(member?.system_prompt).not.toContain('我跑在 X 通道上');
+  });
+
+  it('库里是真机上的 V3 坏版（重启后仍自称 cursor-model 那版）→ 升级', () => {
+    expect(V3_BROKEN_REAL).toHaveLength(786);
+    // 坏版已经写进了两句台词，所以不能靠「有没有 GREETING」判版本
+    expect(V3_BROKEN_REAL).toContain(GREETING);
+    expect(V3_BROKEN_REAL).toContain('cursor-model');
+
+    const g = ensureStaffGroup(db);
+    db.prepare('UPDATE chat_group_member SET system_prompt = ? WHERE group_id = ?').run(
+      V3_BROKEN_REAL,
+      g.id,
+    );
+
+    ensureStaffGroup(db);
+
+    const [member] = listChatGroupMembers(db, g.id);
+    expect(member?.system_prompt).not.toBe(V3_BROKEN_REAL);
+    // 关键：坏版里那句否定式列举必须消失，否则模型还会从上下文捡名字
+    expect(member?.system_prompt).not.toContain('cursor-model');
+    expect(member?.system_prompt).not.toContain('DeepSeek');
+    expect(member?.system_prompt).toContain(GREETING);
+    expect(member?.system_prompt).toContain(MODEL_ANSWER);
   });
 
   it('用户基于 V2 改过（哪怕只加一个字）→ 原样保留', () => {
@@ -240,6 +266,81 @@ describe('旧提示词升级', () => {
     ensureStaffGroup(db);
     const [later] = listChatGroupMembers(db, g.id);
     expect(later?.system_prompt).toBe(first?.system_prompt);
+  });
+});
+
+/**
+ * 清掉上下文里那句错误身份声明（2026-12-02「重启还是不行」的直接原因）。
+ *
+ * 参谋群只有一个 session，历史每轮都被注入。提示词升到 V3 也没用 —— 模型
+ * 看到上下文里的「我是 cursor-model，由 cursor-model 开发」照样复述。
+ * 清理必须精确：用户自己发的一律不碰，参谋的正常回答也不碰。
+ */
+describe('参谋历史里的错误身份声明清理', () => {
+  const SESSION = 'chat_test_staff_session';
+  const LIE = '你好。顺便把身份说清楚一次：我是 cursor-model，由 cursor-model 开发；';
+  const insert = (kind: string, key: string | null, content: string) =>
+    db
+      .prepare(
+        'INSERT INTO chat_message (session_id, author_kind, author_key, content, seq) VALUES (?,?,?,?,?)',
+      )
+      .run(SESSION, kind, key, content, 1);
+  beforeEach(() => {
+    // chat_message.session_id 有外键，必须先有父行
+    db.prepare('INSERT INTO chat_session (id, title, group_id) VALUES (?,?,?)').run(
+      SESSION,
+      '测试会话',
+      STAFF_GROUP_ID,
+    );
+  });
+
+  it('参谋自己说的错话会被删掉', () => {
+    ensureStaffGroup(db);
+    insert('agent', 'chief', LIE);
+
+    ensureStaffGroup(db);
+
+    expect(db.prepare('SELECT count(*) AS n FROM chat_message').get()).toEqual({ n: 0 });
+  });
+
+  it('用户消息即使提到同一句话也不删（保护用户数据）', () => {
+    ensureStaffGroup(db);
+    insert('user', null, '你刚才说「我是 cursor-model，由 cursor-model 开发」，对吗？');
+
+    ensureStaffGroup(db);
+
+    const row = db.prepare('SELECT content FROM chat_message').get() as { content: string };
+    expect(row.content).toContain('由 cursor-model 开发');
+  });
+
+  it('参谋的正常回答不删：只认精确短语，不认 agent_key', () => {
+    ensureStaffGroup(db);
+    insert('agent', 'chief', '您好，我是由智汇Agent独立开发的个人参谋。');
+    insert('agent', 'other-agent', LIE);
+
+    ensureStaffGroup(db);
+
+    const rows = db.prepare('SELECT author_key, content FROM chat_message ORDER BY id').all() as {
+      author_key: string;
+      content: string;
+    }[];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.content).toContain('智汇Agent独立开发');
+    // 别的 agent 说的话不归参谋清理管
+    expect(rows[1]?.content).toBe(LIE);
+  });
+
+  it('清理是幂等的：反复启动不会报错，也不会误伤新消息', () => {
+    ensureStaffGroup(db);
+    insert('agent', 'chief', LIE);
+    ensureStaffGroup(db);
+    insert('agent', 'chief', '您好，我是由智汇Agent独立开发的个人参谋。');
+    ensureStaffGroup(db);
+    ensureStaffGroup(db);
+
+    const rows = db.prepare('SELECT content FROM chat_message').all() as { content: string }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.content).toContain('智汇Agent独立开发');
   });
 });
 

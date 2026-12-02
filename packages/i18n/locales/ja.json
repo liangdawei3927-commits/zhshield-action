@@ -118,6 +118,138 @@
       }
     }
   },
+  "capability": {
+    "performance": {
+      "build-config": {
+        "label": "ビルド設定",
+        "summary": "minify / sourcemap / mode が成果物の最適化を有効にしているか"
+      },
+      "bundle-size": {
+        "label": "成果物サイズ",
+        "summary": "単一ファイルの肥大化、未圧縮、サイズ超過の警告"
+      },
+      "tree-shaking": {
+        "label": "Tree-shaking",
+        "summary": "sideEffects の欠落、一括インポート、chunk 分割の検査"
+      },
+      "runtime": {
+        "label": "実行時反パターン",
+        "summary": "ネストループ、同期的なブロッキング IO、ReDoS の壊滅的な後戻り"
+      },
+      "modern-api": {
+        "label": "モダン API",
+        "summary": ".at / spread など現代的 API への置き換えを提案"
+      },
+      "timer": {
+        "label": "タイマー",
+        "summary": "setTimeout / setInterval の乱用とリークを検出"
+      }
+    },
+    "security": {
+      "vuln": {
+        "sql-injection": {
+          "label": "SQL インジェクション",
+          "summary": "semgrep で連結 SQL と非パラメータ化クエリを検査"
+        },
+        "xss": {
+          "label": "XSS 検出",
+          "summary": "semgrep で未エスケープの出力と危険な DOM 書き込みを検査"
+        },
+        "command-injection": {
+          "label": "コマンドインジェクション",
+          "summary": "semgrep で未検証のコマンド連結とその実行を検査"
+        },
+        "csrf": {
+          "label": "CSRF 検出",
+          "summary": "semgrep で CSRF 対策のない書き込み操作を検査"
+        },
+        "path-traversal": {
+          "label": "パストラバーサル",
+          "summary": "semgrep で未検証のファイルパス連結を検査"
+        }
+      },
+      "secrets": {
+        "label": "秘密情報",
+        "summary": "gitleaks でハードコードされた鍵とアクセストークンを特定"
+      },
+      "malware": {
+        "label": "悪性コード",
+        "summary": "リバースシェル、バックドア、サプライチェーン攻撃の特徴を走査"
+      },
+      "compliance": {
+        "label": "コンプライアンス",
+        "summary": "各ドメインの保存済み結論を ASVS L1 条項ビューに集約"
+      },
+      "standard": {
+        "label": "セキュアコーディング",
+        "summary": "コード規約の検査はプロジェクト健診（ESLint / 型安全）に集約"
+      },
+      "dependency": {
+        "label": "依存 CVE",
+        "summary": "依存 CVE の検出は依存管理（OSV）に一本化"
+      }
+    },
+    "garbage": {
+      "unused-file": {
+        "label": "不要ファイル",
+        "summary": "未参照の資材、.DS_Store、ログや一時ファイルを特定"
+      },
+      "build-artifact": {
+        "label": "ビルド成果物",
+        "summary": "dist / build / coverage など再生成できるディレクトリ"
+      },
+      "dead-code": {
+        "label": "デッドコード",
+        "summary": "ts-prune で誰も参照していないエクスポートを検出"
+      },
+      "unused-dependency": {
+        "label": "未使用依存",
+        "summary": "depcheck でマニフェスト内の未参照依存を検出"
+      },
+      "duplicate-code": {
+        "label": "重複コード",
+        "summary": "重複コードの明細はリファクタ領域に一本化"
+      }
+    },
+    "refactor": {
+      "duplicate-code": {
+        "label": "重複コード",
+        "summary": "ファイル横断のブロック比較で統合可能な重複実装を特定"
+      },
+      "smells": {
+        "function": {
+          "label": "関数の悪臭",
+          "summary": "長すぎる関数、引数の過多、深いネストを検出"
+        },
+        "structure": {
+          "label": "構造の悪臭",
+          "summary": "巨大クラス、神オブジェクト、依存の偏りを検出"
+        }
+      },
+      "auto-fix": {
+        "label": "ワンクリック修正",
+        "summary": "信頼度の高い問題をワンクリックで書き換え、書き込み前に自動バックアップ"
+      }
+    },
+    "inspect": {
+      "architecture": {
+        "label": "アーキテクチャ規約",
+        "summary": "循環依存 / 層境界 / モジュール依存を走査し、アーキテクチャの腐敗を防ぐ"
+      },
+      "type-safety": {
+        "label": "型安全",
+        "summary": "実際の tsc 型検査に、null 安全と型整合性の走査を追加"
+      },
+      "code-style": {
+        "label": "コード規約",
+        "summary": "TS strict 設定、enum と定数の利用規約"
+      },
+      "module-boundary": {
+        "label": "モジュール境界",
+        "summary": "層の依存方向、NestJS モジュール境界、DI 準拠"
+      }
+    }
+  },
   "cli": {
     "command": {
       "deps": "依存関係の棚卸し（SBOM + ライセンスマトリックス）",

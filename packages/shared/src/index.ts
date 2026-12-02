@@ -27,6 +27,8 @@ export {
   implementedCapabilities,
   unimplementedCapabilities,
   findCapabilitiesWithoutEvidence,
+  capabilityLabelKey,
+  capabilitySummaryKey,
 } from './capability-registry';
 export type { CapabilityDeclaration, CapabilityStatus } from './capability-registry';
 export { SECRET_PATTERNS, toNameRegexPatterns, type SecretPattern } from './secret-patterns';

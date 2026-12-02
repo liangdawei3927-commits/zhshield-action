@@ -133,7 +133,8 @@ export function InspectEmptyView(props: ScanEmptyStateParams & { t: Translate })
       subtitle={props.t('page.inspect.empty.subtitle')}
       features={buildCapabilityFeatures('inspect', {
         // 图标按能力 id 绑定：注册表决定**渲染哪几项**，图标只负责视觉；
-        // 标题与说明都取自注册表，避免一半卡片有说明、一半复读标题。
+        // 标题与说明都走 `capability.<id>.label|summary`，随语言切换。
+        t: props.t,
         icons: {
           'inspect.architecture': <ArchitectureIcon />,
           'inspect.module-boundary': <ModuleBoundaryIcon />,

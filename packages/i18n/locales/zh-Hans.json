@@ -118,6 +118,138 @@
       }
     }
   },
+  "capability": {
+    "performance": {
+      "build-config": {
+        "label": "构建配置",
+        "summary": "压缩 / sourcemap / mode 是否开启产物优化"
+      },
+      "bundle-size": {
+        "label": "产物体积",
+        "summary": "单文件过大、未压缩与产物体积告警"
+      },
+      "tree-shaking": {
+        "label": "Tree-shaking / 代码分割",
+        "summary": "sideEffects 缺失、全量引入与 chunk 划分检查"
+      },
+      "runtime": {
+        "label": "运行时反模式",
+        "summary": "嵌套循环、同步阻塞 IO 与 ReDoS 灾难性回溯"
+      },
+      "modern-api": {
+        "label": "现代化 API 推荐（.at / spread）",
+        "summary": "推荐 .at / spread 等现代 API 替代旧写法"
+      },
+      "timer": {
+        "label": "定时器优化（setTimeout / setInterval 滥用）",
+        "summary": "检测 setTimeout / setInterval 滥用与泄漏"
+      }
+    },
+    "security": {
+      "vuln": {
+        "sql-injection": {
+          "label": "SQL 注入检测",
+          "summary": "semgrep 检查拼接 SQL 与未参数化查询"
+        },
+        "xss": {
+          "label": "XSS 检测",
+          "summary": "semgrep 检查未转义输出与危险 DOM 写入"
+        },
+        "command-injection": {
+          "label": "命令注入检测",
+          "summary": "semgrep 检查未校验的命令拼接与执行"
+        },
+        "csrf": {
+          "label": "CSRF 检测",
+          "summary": "semgrep 检查缺少 CSRF 防护的写操作"
+        },
+        "path-traversal": {
+          "label": "路径穿越检测",
+          "summary": "semgrep 检查未校验的文件路径拼接"
+        }
+      },
+      "secrets": {
+        "label": "硬编码密钥检测",
+        "summary": "gitleaks 识别硬编码密钥与访问令牌"
+      },
+      "malware": {
+        "label": "恶意代码特征（反弹 Shell / 后门 / 供应链投毒）",
+        "summary": "扫描反弹 Shell、后门与供应链投毒特征"
+      },
+      "compliance": {
+        "label": "合规基线（ASVS L1 子集）",
+        "summary": "把各域已落盘结论汇总为 ASVS L1 条款视图"
+      },
+      "standard": {
+        "label": "安全编码规范检查",
+        "summary": "代码规范检查归项目体检（ESLint / 类型安全）"
+      },
+      "dependency": {
+        "label": "依赖 CVE 检测",
+        "summary": "依赖 CVE 检测唯一归依赖管家（OSV）"
+      }
+    },
+    "garbage": {
+      "unused-file": {
+        "label": "无用文件与系统残留",
+        "summary": "识别未引用资源、.DS_Store 与日志临时文件"
+      },
+      "build-artifact": {
+        "label": "构建产物（可再生目录）",
+        "summary": "dist / build / coverage 等可重新生成的目录"
+      },
+      "dead-code": {
+        "label": "死代码（未使用的导出）",
+        "summary": "ts-prune 找出无人引用的导出"
+      },
+      "unused-dependency": {
+        "label": "未使用依赖",
+        "summary": "depcheck 找出清单中未被引用的依赖"
+      },
+      "duplicate-code": {
+        "label": "重复代码",
+        "summary": "重复代码明细唯一归重构域"
+      }
+    },
+    "refactor": {
+      "duplicate-code": {
+        "label": "重复代码",
+        "summary": "跨文件重复块比对定位可合并的重复实现"
+      },
+      "smells": {
+        "function": {
+          "label": "函数级异味",
+          "summary": "检测过长函数、过长参数与深层嵌套"
+        },
+        "structure": {
+          "label": "结构级异味",
+          "summary": "检测超大类、上帝对象与依恋情结"
+        }
+      },
+      "auto-fix": {
+        "label": "一键应用推荐重构方案",
+        "summary": "高置信问题一键改写，写盘前自动备份"
+      }
+    },
+    "inspect": {
+      "architecture": {
+        "label": "架构规范",
+        "summary": "循环依赖 / 分层边界 / 模块依赖扫描，防止架构腐化"
+      },
+      "type-safety": {
+        "label": "类型安全",
+        "summary": "真实 tsc 类型检查，叠加空安全与类型一致性扫描"
+      },
+      "code-style": {
+        "label": "代码规范",
+        "summary": "TS 严格模式配置、枚举与常量使用规范"
+      },
+      "module-boundary": {
+        "label": "模块边界",
+        "summary": "分层依赖方向、NestJS 模块边界与依赖注入合规"
+      }
+    }
+  },
   "cli": {
     "command": {
       "deps": "依赖管家（SBOM + 许可矩阵）",

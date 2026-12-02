@@ -5,6 +5,8 @@ import * as path from 'node:path';
 import {
   CAPABILITY_REGISTRY,
   CAPABILITIES_BY_DOMAIN,
+  capabilityLabelKey,
+  capabilitySummaryKey,
   findCapabilitiesWithoutEvidence,
   implementedCapabilities,
   unimplementedCapabilities,
@@ -219,5 +221,91 @@ describe('能力注册表 — 按域查询', () => {
     const caps = CAPABILITIES_BY_DOMAIN.get('garbage') ?? [];
     const dup = caps.find((c) => c.id === 'garbage.duplicate-code');
     expect(dup?.status).toBe('deprecated');
+  });
+});
+
+/**
+ * 能力卡文案必须进五语种目录（2026-12-02 用户截图反馈）。
+ *
+ * 此前四页空态底部卡片直接渲染注册表里的 zh-Hans `label` / `summary`，
+ * 切到英文后标题、副标题、按钮都翻了，**只有这四张能力卡还是中文** ——
+ * 页面看起来像漏翻译，用户直接把截图发回来了。
+ *
+ * 现在的口径：注册表的 `label` / `summary` 只是 zh-Hans 源文案，
+ * UI 走 `capability.<id>.label|summary`。本用例锁住两件事：
+ *   1) 每个能力在五语种目录里都有非空的两行文案；
+ *   2) zh-Hans 目录与注册表源文案逐字一致（两个真源不许漂移）。
+ */
+describe('能力卡文案 — 五语种目录覆盖', () => {
+  const LOCALES = ['zh-Hans', 'zh-Hant', 'en', 'ja', 'ko'] as const;
+  const LOCALES_DIR = path.join(REPO_ROOT, 'packages/i18n/locales');
+
+  type Json = Record<string, unknown>;
+
+  function lookup(obj: Json, dotted: string): unknown {
+    let node: unknown = obj;
+    for (const part of dotted.split('.')) {
+      if (node === null || typeof node !== 'object') return undefined;
+      node = (node as Json)[part];
+    }
+    return node;
+  }
+
+  const locales = Object.fromEntries(
+    LOCALES.map((loc) => [
+      loc,
+      JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, `${loc}.json`), 'utf-8')) as Json,
+    ]),
+  );
+
+  it('label / summary 的键由能力 id 派生，且带 capability 前缀', () => {
+    for (const cap of CAPABILITY_REGISTRY) {
+      expect(capabilityLabelKey(cap.id)).toBe(`capability.${cap.id}.label`);
+      expect(capabilitySummaryKey(cap.id)).toBe(`capability.${cap.id}.summary`);
+    }
+  });
+
+  it.each(LOCALES)('%s 目录里每个能力都有非空的 label 与 summary', (loc) => {
+    const missing: string[] = [];
+    for (const cap of CAPABILITY_REGISTRY) {
+      for (const key of [capabilityLabelKey(cap.id), capabilitySummaryKey(cap.id)]) {
+        const value = lookup(locales[loc], key);
+        if (typeof value !== 'string' || value.trim().length === 0) missing.push(key);
+      }
+    }
+    expect(missing, `${loc} 缺失的能力卡文案 —— 缺键会静默显示中文源文案`).toEqual([]);
+  });
+
+  it('zh-Hans 目录与注册表源文案逐字一致（两个真源不得漂移）', () => {
+    const drift: string[] = [];
+    for (const cap of CAPABILITY_REGISTRY) {
+      const label = lookup(locales['zh-Hans'], capabilityLabelKey(cap.id));
+      const summary = lookup(locales['zh-Hans'], capabilitySummaryKey(cap.id));
+      if (label !== cap.label) drift.push(`${cap.id}.label`);
+      if (summary !== cap.summary) drift.push(`${cap.id}.summary`);
+    }
+    expect(drift, '注册表改了文案但目录没同步（或反之）').toEqual([]);
+  });
+
+  it('英文 / 韩文的能力卡不得残留中文（防「假翻译」）', () => {
+    const cjk = /[\u4e00-\u9fff]/;
+    const offenders: string[] = [];
+    // 日文正文本来就用汉字，只对英韩做汉字残留检查；
+    // 三语种都查「summary 与 zh-Hans 逐字相同」，那是最典型的整句照抄。
+    for (const loc of ['en', 'ja', 'ko'] as const) {
+      for (const cap of CAPABILITY_REGISTRY) {
+        if (lookup(locales[loc], capabilitySummaryKey(cap.id)) === cap.summary) {
+          offenders.push(`${loc}.${cap.id}.summary 与中文源文案逐字相同`);
+        }
+      }
+    }
+    for (const loc of ['en', 'ko'] as const) {
+      for (const cap of CAPABILITY_REGISTRY) {
+        const label = String(lookup(locales[loc], capabilityLabelKey(cap.id)) ?? '');
+        // 能力名里的技术名词（Tree-shaking / ReDoS / SQL）本来就不译
+        if (cjk.test(label)) offenders.push(`${loc}.${cap.id}.label 仍是中文`);
+      }
+    }
+    expect(offenders, '这些能力卡文案还是中文 —— 用户看到的就是这种「半页没翻」').toEqual([]);
   });
 });

@@ -13,64 +13,75 @@
  *
  * ## 本组件的做法
  *
- * 能力清单来自 `@zh/shared` 的 `CAPABILITY_REGISTRY`（单一事实源），
- * 且**只渲染 `status === 'implemented'` 的能力**。
+ * 「渲染哪几项」来自 `@zh/shared` 的 `CAPABILITY_REGISTRY`（单一事实源），
+ * 且**只渲染 `status === 'implemented'` 的能力**。渲染层不做判断：判断在注册表里。
  *
- * 渲染层不做判断：判断在注册表里。若在这里写 `if (status === 'implemented')`，
- * 就等于有了第二份口径 —— 那正是本组件要消灭的东西。
+ * 「每项写什么」走 i18n：标题/说明的键由能力 id 派生
+ * （`capability.<id>.label` / `capability.<id>.summary`，见 shared 的
+ * `capabilityLabelKey` / `capabilitySummaryKey`）。注册表里的 `label` / `summary`
+ * 只是 zh-Hans 源文案，在缺键时作为 defaultValue 兜底。
  *
- * 代价与收益：
- *   · 代价：文案从 i18n 改为注册表里的 `label` / `summary`（中文），失去多语言。
- *     这是**有意的取舍**：能力清单当前只有 zh-Hans 有内容（其余语言包未同步），
- *     而"宣称了却没有"比"文案没翻译"严重得多；两行同源还顺带消除了
- *     「标题没翻译、说明翻了」的错位。
- *   · 收益：新增能力只需在注册表登记；忘记实现 → 测试变红；
- *     UI 永远不会宣称未实现的能力；四页的卡片文案口径只有一处。
+ * ## 为什么改回 i18n（2026-12-02 用户反馈）
+ *
+ * 2026-11-14 曾把两行文案直接渲染注册表中文，理由是「宣称没实现比没翻译严重」。
+ * 取舍本身没错，但把两件事绑在一起是错的：英文界面里这四页只剩底部能力卡是中文
+ * （标题、副标题、按钮都翻了），看上去像漏翻译的残页 —— 用户直接发了截图反馈。
+ * 正确做法是「能力清单照旧由注册表裁决，正文照旧进五语种目录」：
+ * 两行同源仍然成立（键从同一个 id 派生），跨语种也成立（五语种目录由
+ * locale-parity 测试锁键集合）。
  */
 
 import type { ReactNode } from 'react';
 
-import { implementedCapabilities } from '@zh/shared';
+import { capabilityLabelKey, capabilitySummaryKey, implementedCapabilities } from '@zh/shared';
 import type { CapabilityDeclaration, DomainId } from '@zh/shared';
+import { t as processT } from '@zh/i18n';
+
+/** 翻译函数（由调用方传入页面自己的 i18n 上下文，语言切换时随之重渲染） */
+export type CapabilityTranslate = (key: string, params?: Record<string, unknown>) => string;
 
 /** 单个能力的展示项（icon 由调用方提供 —— 图标是纯视觉，不进注册表） */
 export interface CapabilityFeatureItem {
   /** 能力 id */
   id: string;
-  /** 能力名 */
+  /** 能力名（已翻译） */
   title: string;
-  /** 能力说明 */
+  /** 能力说明（已翻译） */
   desc: string;
   /** 能力图标 */
   icon: ReactNode;
 }
 
-/** 能力注册表里的能力 → 展示项（两行文案都取自注册表，图标由调用方提供） */
+/** 能力注册表里的能力 → 展示项（图标与翻译函数由调用方提供） */
 export interface CapabilityFeatureSource {
   /** 能力 id → 图标 */
   icons: Readonly<Record<string, ReactNode>>;
+  /**
+   * 翻译函数；缺省用进程级 `t`（同一 i18next 实例，语言切换后值随之变化）。
+   * 页面请显式传入自己的 `t`，这样组件随语言上下文重渲染，不依赖全局状态。
+   */
+  t?: CapabilityTranslate;
 }
 
 /**
  * 取某域已实现的能力，并组装成展示项。
  *
- * 标题与说明都取自注册表（`label` / `summary`）—— 不再接受调用方覆盖说明：
- * 之前允许按能力 id 传 i18n 说明，但四个接入本组件的域里有三页缺键，
- * 缺键的卡片就把标题原样当说明渲染（垃圾清理 / 性能优化 / 代码重构实测），
- * 同一行卡片里一半有说明、一半是标题复读。现在两行同源，缺说明会在注册表测试里变红。
+ * 两行文案都走同源的 i18n 键（由能力 id 派生），`defaultValue` 取注册表的 zh-Hans
+ * 源文案 —— 万一某语种漏键，退化到中文而不是把原始 key 印到页面上。
  *
  * @param domain  治理域
- * @param source  图标
+ * @param source  图标与翻译函数
  */
 export function buildCapabilityFeatures(
   domain: DomainId,
   source: CapabilityFeatureSource,
 ): CapabilityFeatureItem[] {
+  const translate: CapabilityTranslate = source.t ?? ((key, params) => processT(key, params));
   const caps: readonly CapabilityDeclaration[] = implementedCapabilities(domain);
   return caps.map((cap) => ({
     id: cap.id,
-    title: cap.label,
-    desc: cap.summary,
+    title: translate(capabilityLabelKey(cap.id), { defaultValue: cap.label }),
+    desc: translate(capabilitySummaryKey(cap.id), { defaultValue: cap.summary }),
     icon: source.icons[cap.id] ?? <span key={cap.id} />,
   }));
 }

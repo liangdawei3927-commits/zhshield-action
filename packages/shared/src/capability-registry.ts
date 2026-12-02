@@ -62,15 +62,23 @@ export interface CapabilityDeclaration {
   id: string;
   /** 所属治理域 */
   domain: DomainId;
-  /** 能力名（人类可读，中文） */
+  /**
+   * 能力名（**zh-Hans 源文案**）。
+   *
+   * 别国语言的正文在五语种目录的 {@link capabilityLabelKey} 键下；
+   * UI 渲染一律走 key（zh-Hans 与这里逐字相同，由能力注册表测试锁定）。
+   * 直接把本字段渲染到页面（2026-12 之前的做法）会让英文界面里这四页的能力卡
+   * 仍然是中文 —— 标题翻了、底部四张卡没翻，正是用户截图反馈的那种错位。
+   * CLI 直接读它：命令行输出不初始化 i18n，中文是它的既定口径。
+   */
   label: string;
   /**
-   * 卡片第二行说明（一句话，中文，约 15–25 字）。
+   * 卡片第二行说明（**zh-Hans 源文案**，一句话，约 15–25 字）。
    *
-   * 为什么放在注册表而不是 i18n（2026-11-14 实测）：空态底部卡片按注册表逐条渲染，
-   * 说明若另取 i18n，**缺键的能力只能把 `label` 再念一遍** —— 垃圾清理、
-   * 性能优化、代码重构三页当时就是这样（标题与说明逐字相同），比不翻译更难看。
-   * 一个能力的两行字必须同源：要么都在注册表，要么都在 i18n，不能各写一半。
+   * 与 {@link CapabilityDeclaration.label} 同源、同语种，翻译另存 {@link capabilitySummaryKey}。
+   * 为什么两行必须同源（2026-11-14 实测）：若说明另取 i18n，**缺键的能力只能把 `label`
+   * 再念一遍** —— 垃圾清理、性能优化、代码重构三页当时就是这样（标题与说明逐字相同）。
+   * 现在两行的 key 由同一个 id 派生，缺任何一行都会在能力注册表测试里变红。
    */
   summary: string;
   /** 状态 */
@@ -89,6 +97,23 @@ export interface CapabilityDeclaration {
   implementedBy: readonly string[];
   /** 备注：为什么 planned / deprecated */
   note?: string;
+}
+
+/**
+ * 能力名 / 说明的 i18n 键（由能力 id 派生，`@zh/shared` 不持有多语种正文）。
+ *
+ * `label` / `summary` 只承载 zh-Hans 源文案；其余语种在五语种目录的
+ * `capability.<id>.label` / `capability.<id>.summary` 下。
+ * 键由 id 推导而不是在每条声明里手写：**没有第二个地方可以写错**，
+ * 新增能力只要登记 id，缺翻译会在能力注册表测试里直接变红。
+ */
+export function capabilityLabelKey(id: string): string {
+  return `capability.${id}.label`;
+}
+
+/** 卡片第二行说明的 i18n 键（派生规则同 {@link capabilityLabelKey}） */
+export function capabilitySummaryKey(id: string): string {
+  return `capability.${id}.summary`;
 }
 
 /**

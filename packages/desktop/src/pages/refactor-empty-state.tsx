@@ -3,6 +3,7 @@ import { DomainEmptyView } from '../components/business/DomainEmptyView';
 import type { ScanEmptyStateParams } from '../components/business/ScanEmptyState';
 import { FeatureIcon, LayersGlyph, GridGlyph } from '../components/ui/Icons';
 import { buildCapabilityFeatures } from '../components/business/capability-features';
+import type { CapabilityTranslate } from '../components/business/capability-features';
 import { useT } from '../i18n';
 
 /**
@@ -17,14 +18,18 @@ interface EmptyStateProps extends ScanEmptyStateParams {
   error: string;
 }
 
-/** 构建重构空态的特色说明列表（文案全取注册表，无需 t） */
-function buildRefactorFeatures(): ComponentProps<typeof DomainEmptyView>['features'] {
+/** 构建重构空态的特色说明列表（图标 + 翻译函数由调用方给） */
+function buildRefactorFeatures(
+  t: CapabilityTranslate,
+): ComponentProps<typeof DomainEmptyView>['features'] {
   // 注册表决定**渲染哪几项**（只渲染 status='implemented' 的）。
   // 「一键应用推荐重构方案」（refactor.auto-fix）现已落地（2026-11-03）：
   // 桌面端入口 + 写盘前自动备份。注册表里 status 仍是 planned/deprecated 的
   // 能力不会出现在这里（空态也不再单列「能力边界」区）。
   // 「每日自动检查」「按类别分组」是运行形态而非检测能力，由页面自身承载，不入注册表。
   return buildCapabilityFeatures('refactor', {
+    // 标题与说明走 `capability.<id>.label|summary`（随语言切换）。
+    t,
     icons: {
       // 异味拆成函数级 / 结构级两张卡（各由不同探测器产出），图标也随之分家
       'refactor.smells.function': (
@@ -64,7 +69,7 @@ export function RefactorEmptyState(props: EmptyStateProps) {
         domain="refactor"
         title={t('page.refactor.shell.title')}
         subtitle={t('page.refactor.shell.subtitle')}
-        features={buildRefactorFeatures()}
+        features={buildRefactorFeatures(t)}
         buttonText={t('page.refactor.scanNow')}
         onAction={props.onScan}
         actionDomain="refactor"

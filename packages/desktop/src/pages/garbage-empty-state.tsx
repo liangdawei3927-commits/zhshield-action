@@ -16,8 +16,10 @@ export function GarbageEmptyState(props: ScanEmptyStateParams) {
       subtitle={t('page.garbage.empty.subtitle')}
       features={buildCapabilityFeatures('garbage', {
         // 图标按能力 id 绑定：注册表决定**渲染哪几项**，图标只负责视觉。
+        // 标题与说明走 `capability.<id>.label|summary`（随语言切换）。
         // 「重复代码」（garbage.duplicate-code）已从清单移除 —— 按《07》O1
         // 它唯一归重构域，垃圾页宣称它就是宣称了一件本域不做的事。
+        t,
         icons: {
           'garbage.unused-file': (
             <FeatureIcon>

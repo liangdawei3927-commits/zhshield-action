@@ -216,7 +216,9 @@ function PerformanceEmptyView({
       title={t('page.performance.shell.title')}
       subtitle={t('page.performance.shell.subtitle')}
       features={buildCapabilityFeatures('performance', {
-        // 图标按能力 id 绑定：注册表决定**渲染哪几项**，图标只负责视觉
+        // 图标按能力 id 绑定：注册表决定**渲染哪几项**，图标只负责视觉；
+        // 标题与说明走 `capability.<id>.label|summary`（随语言切换）。
+        t,
         icons: {
           'performance.runtime': (
             <FeatureIcon>

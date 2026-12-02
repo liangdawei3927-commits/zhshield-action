@@ -118,6 +118,138 @@
       }
     }
   },
+  "capability": {
+    "performance": {
+      "build-config": {
+        "label": "Build config",
+        "summary": "Whether minify / sourcemap / mode enable output optimization"
+      },
+      "bundle-size": {
+        "label": "Bundle size",
+        "summary": "Oversized single files, unminified assets and bundle size warnings"
+      },
+      "tree-shaking": {
+        "label": "Tree-shaking",
+        "summary": "Missing sideEffects, full imports and chunk splitting checks"
+      },
+      "runtime": {
+        "label": "Runtime patterns",
+        "summary": "Nested loops, blocking sync IO and ReDoS catastrophic backtracking"
+      },
+      "modern-api": {
+        "label": "Modern API",
+        "summary": "Suggest .at / spread and other modern APIs instead of legacy patterns"
+      },
+      "timer": {
+        "label": "Timers",
+        "summary": "Detect setTimeout / setInterval misuse and leaks"
+      }
+    },
+    "security": {
+      "vuln": {
+        "sql-injection": {
+          "label": "SQL injection",
+          "summary": "semgrep checks concatenated SQL and unparameterized queries"
+        },
+        "xss": {
+          "label": "XSS",
+          "summary": "semgrep checks unescaped output and dangerous DOM writes"
+        },
+        "command-injection": {
+          "label": "Command injection",
+          "summary": "semgrep checks unvalidated command concatenation and execution"
+        },
+        "csrf": {
+          "label": "CSRF",
+          "summary": "semgrep checks write operations missing CSRF protection"
+        },
+        "path-traversal": {
+          "label": "Path traversal",
+          "summary": "semgrep checks unvalidated file path concatenation"
+        }
+      },
+      "secrets": {
+        "label": "Secrets",
+        "summary": "gitleaks identifies hardcoded keys and access tokens"
+      },
+      "malware": {
+        "label": "Malware",
+        "summary": "Scans for reverse shells, backdoors and supply-chain poisoning"
+      },
+      "compliance": {
+        "label": "Compliance",
+        "summary": "Rolls up stored results from every domain into an ASVS L1 clause view"
+      },
+      "standard": {
+        "label": "Coding standard",
+        "summary": "Code style checks belong to health check (ESLint / type safety)"
+      },
+      "dependency": {
+        "label": "Dependency CVE",
+        "summary": "Dependency CVE scanning belongs solely to the dependency manager (OSV)"
+      }
+    },
+    "garbage": {
+      "unused-file": {
+        "label": "Unused files",
+        "summary": "Finds unreferenced assets, .DS_Store and log/temp files"
+      },
+      "build-artifact": {
+        "label": "Build artifacts",
+        "summary": "dist / build / coverage and other regenerable directories"
+      },
+      "dead-code": {
+        "label": "Dead code",
+        "summary": "ts-prune finds exports nobody references"
+      },
+      "unused-dependency": {
+        "label": "Unused deps",
+        "summary": "depcheck finds dependencies never referenced in the manifest"
+      },
+      "duplicate-code": {
+        "label": "Duplicated code",
+        "summary": "Duplicated-code details belong solely to the refactor domain"
+      }
+    },
+    "refactor": {
+      "duplicate-code": {
+        "label": "Duplicated code",
+        "summary": "Cross-file block comparison locates mergeable duplicate implementations"
+      },
+      "smells": {
+        "function": {
+          "label": "Function smells",
+          "summary": "Detects long methods, long parameter lists and deep nesting"
+        },
+        "structure": {
+          "label": "Structure smells",
+          "summary": "Detects large classes, god objects and feature envy"
+        }
+      },
+      "auto-fix": {
+        "label": "One-click fix",
+        "summary": "Rewrites high-confidence issues in one click, with automatic backup first"
+      }
+    },
+    "inspect": {
+      "architecture": {
+        "label": "Architecture",
+        "summary": "Circular dependency / layer boundary / module dependency scans to stop architectural decay"
+      },
+      "type-safety": {
+        "label": "Type safety",
+        "summary": "Real tsc type checks plus null-safety and type-consistency scans"
+      },
+      "code-style": {
+        "label": "Code style",
+        "summary": "TS strict mode config, enum and constant usage rules"
+      },
+      "module-boundary": {
+        "label": "Module boundaries",
+        "summary": "Layered dependency direction, NestJS module boundaries and DI compliance"
+      }
+    }
+  },
   "cli": {
     "command": {
       "deps": "Dependency Manager (SBOM + license matrix)",

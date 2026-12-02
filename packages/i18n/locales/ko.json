@@ -118,6 +118,138 @@
       }
     }
   },
+  "capability": {
+    "performance": {
+      "build-config": {
+        "label": "빌드 설정",
+        "summary": "minify / sourcemap / mode 가 산출물 최적화를 켰는지"
+      },
+      "bundle-size": {
+        "label": "산출물 크기",
+        "summary": "단일 파일 과대, 미압축, 산출물 크기 경고"
+      },
+      "tree-shaking": {
+        "label": "Tree-shaking",
+        "summary": "sideEffects 누락, 전체 임포트, chunk 분할 점검"
+      },
+      "runtime": {
+        "label": "런타임 패턴",
+        "summary": "중첩 루프, 동기 블로킹 IO, ReDoS 치명적 역추적"
+      },
+      "modern-api": {
+        "label": "모던 API",
+        "summary": ".at / spread 등 모던 API 로 대체 권장"
+      },
+      "timer": {
+        "label": "타이머",
+        "summary": "setTimeout / setInterval 남용과 누수 탐지"
+      }
+    },
+    "security": {
+      "vuln": {
+        "sql-injection": {
+          "label": "SQL 인젝션",
+          "summary": "semgrep 으로 문자열 결합 SQL 과 미파라미터화 쿼리 검사"
+        },
+        "xss": {
+          "label": "XSS 탐지",
+          "summary": "semgrep 으로 미이스케이프 출력과 위험한 DOM 쓰기 검사"
+        },
+        "command-injection": {
+          "label": "명령 인젝션",
+          "summary": "semgrep 으로 검증 없는 명령 결합과 실행 검사"
+        },
+        "csrf": {
+          "label": "CSRF 탐지",
+          "summary": "semgrep 으로 CSRF 보호가 없는 쓰기 작업 검사"
+        },
+        "path-traversal": {
+          "label": "경로 순회",
+          "summary": "semgrep 으로 검증 없는 파일 경로 결합 검사"
+        }
+      },
+      "secrets": {
+        "label": "비밀 정보",
+        "summary": "gitleaks 로 하드코딩된 키와 액세스 토큰 식별"
+      },
+      "malware": {
+        "label": "악성 코드",
+        "summary": "리버스 셸, 백도어, 공급망 오염 징후를 스캔"
+      },
+      "compliance": {
+        "label": "컴플라이언스",
+        "summary": "각 도메인의 저장된 결론을 ASVS L1 조항 뷰로 집계"
+      },
+      "standard": {
+        "label": "보안 코딩",
+        "summary": "코드 규약 점검은 프로젝트 진단(ESLint / 타입 안전)에 귀속"
+      },
+      "dependency": {
+        "label": "의존성 CVE",
+        "summary": "의존성 CVE 탐지는 의존성 관리(OSV)에 단일 귀속"
+      }
+    },
+    "garbage": {
+      "unused-file": {
+        "label": "불필요 파일",
+        "summary": "미참조 자원, .DS_Store, 로그와 임시 파일 식별"
+      },
+      "build-artifact": {
+        "label": "빌드 산출물",
+        "summary": "dist / build / coverage 등 재생성 가능한 디렉터리"
+      },
+      "dead-code": {
+        "label": "데드 코드",
+        "summary": "ts-prune 로 아무도 참조하지 않는 익스포트 탐지"
+      },
+      "unused-dependency": {
+        "label": "미사용 의존성",
+        "summary": "depcheck 로 매니페스트에서 참조되지 않는 의존성 탐지"
+      },
+      "duplicate-code": {
+        "label": "중복 코드",
+        "summary": "중복 코드 명세는 리팩터 도메인에 단일 귀속"
+      }
+    },
+    "refactor": {
+      "duplicate-code": {
+        "label": "중복 코드",
+        "summary": "파일 간 블록 비교로 병합 가능한 중복 구현 식별"
+      },
+      "smells": {
+        "function": {
+          "label": "함수 냄새",
+          "summary": "지나치게 긴 함수, 긴 매개변수 목록, 깊은 중첩 탐지"
+        },
+        "structure": {
+          "label": "구조 냄새",
+          "summary": "거대 클래스, 신 객체, 기능 편애 탐지"
+        }
+      },
+      "auto-fix": {
+        "label": "원클릭 수정",
+        "summary": "신뢰도 높은 문제를 원클릭으로 고쳐 쓰고, 기록 전 자동 백업"
+      }
+    },
+    "inspect": {
+      "architecture": {
+        "label": "아키텍처 규약",
+        "summary": "순환 의존 / 계층 경계 / 모듈 의존 스캔으로 아키텍처 부패 방지"
+      },
+      "type-safety": {
+        "label": "타입 안전",
+        "summary": "실제 tsc 타입 검사에 null 안전과 타입 일관성 스캔 추가"
+      },
+      "code-style": {
+        "label": "코드 규약",
+        "summary": "TS strict 설정, enum 과 상수 사용 규약"
+      },
+      "module-boundary": {
+        "label": "모듈 경계",
+        "summary": "계층 의존 방향, NestJS 모듈 경계와 DI 준수"
+      }
+    }
+  },
   "cli": {
     "command": {
       "deps": "의존성 점검 (SBOM + 라이선스 매트릭스)",

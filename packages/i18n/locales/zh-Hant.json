@@ -118,6 +118,138 @@
       }
     }
   },
+  "capability": {
+    "performance": {
+      "build-config": {
+        "label": "建置設定",
+        "summary": "壓縮 / sourcemap / mode 是否開啟產物最佳化"
+      },
+      "bundle-size": {
+        "label": "產物體積",
+        "summary": "單檔過大、未壓縮與產物體積告警"
+      },
+      "tree-shaking": {
+        "label": "Tree-shaking / 程式碼分割",
+        "summary": "sideEffects 缺失、全量引入與 chunk 劃分檢查"
+      },
+      "runtime": {
+        "label": "執行期反模式",
+        "summary": "巢狀迴圈、同步阻塞 IO 與 ReDoS 災難性回溯"
+      },
+      "modern-api": {
+        "label": "現代化 API 推薦（.at / spread）",
+        "summary": "推薦 .at / spread 等現代 API 取代舊寫法"
+      },
+      "timer": {
+        "label": "計時器最佳化（setTimeout / setInterval 濫用）",
+        "summary": "偵測 setTimeout / setInterval 濫用與洩漏"
+      }
+    },
+    "security": {
+      "vuln": {
+        "sql-injection": {
+          "label": "SQL 注入偵測",
+          "summary": "semgrep 檢查拼接 SQL 與未參數化查詢"
+        },
+        "xss": {
+          "label": "XSS 偵測",
+          "summary": "semgrep 檢查未轉義輸出與危險 DOM 寫入"
+        },
+        "command-injection": {
+          "label": "指令注入偵測",
+          "summary": "semgrep 檢查未校驗的指令拼接與執行"
+        },
+        "csrf": {
+          "label": "CSRF 偵測",
+          "summary": "semgrep 檢查缺少 CSRF 防護的寫入操作"
+        },
+        "path-traversal": {
+          "label": "路徑穿越偵測",
+          "summary": "semgrep 檢查未校驗的檔案路徑拼接"
+        }
+      },
+      "secrets": {
+        "label": "硬編碼金鑰偵測",
+        "summary": "gitleaks 識別硬編碼金鑰與存取權杖"
+      },
+      "malware": {
+        "label": "惡意程式特徵（反彈 Shell / 後門 / 供應鏈投毒）",
+        "summary": "掃描反彈 Shell、後門與供應鏈投毒特徵"
+      },
+      "compliance": {
+        "label": "合規基線（ASVS L1 子集）",
+        "summary": "把各域已落盤結論彙總為 ASVS L1 條款視圖"
+      },
+      "standard": {
+        "label": "安全編碼規範檢查",
+        "summary": "程式碼規範檢查歸專案健檢（ESLint / 型別安全）"
+      },
+      "dependency": {
+        "label": "依賴 CVE 偵測",
+        "summary": "依賴 CVE 偵測唯一歸依賴管家（OSV）"
+      }
+    },
+    "garbage": {
+      "unused-file": {
+        "label": "無用檔案與系統殘留",
+        "summary": "識別未引用資源、.DS_Store 與日誌暫存檔"
+      },
+      "build-artifact": {
+        "label": "建置產物（可再生目錄）",
+        "summary": "dist / build / coverage 等可重新產生的目錄"
+      },
+      "dead-code": {
+        "label": "死程式碼（未使用的匯出）",
+        "summary": "ts-prune 找出無人引用的匯出"
+      },
+      "unused-dependency": {
+        "label": "未使用依賴",
+        "summary": "depcheck 找出清單中未被引用的依賴"
+      },
+      "duplicate-code": {
+        "label": "重複程式碼",
+        "summary": "重複程式碼明細唯一歸重構域"
+      }
+    },
+    "refactor": {
+      "duplicate-code": {
+        "label": "重複程式碼",
+        "summary": "跨檔重複區塊比對定位可合併的重複實作"
+      },
+      "smells": {
+        "function": {
+          "label": "函式級異味",
+          "summary": "偵測過長函式、過長參數與深層巢狀"
+        },
+        "structure": {
+          "label": "結構級異味",
+          "summary": "偵測超大型類別、上帝物件與依戀情結"
+        }
+      },
+      "auto-fix": {
+        "label": "一鍵套用推薦重構方案",
+        "summary": "高信賴問題一鍵改寫，寫入前自動備份"
+      }
+    },
+    "inspect": {
+      "architecture": {
+        "label": "架構規範",
+        "summary": "循環依賴 / 分層邊界 / 模組依賴掃描，防止架構腐化"
+      },
+      "type-safety": {
+        "label": "型別安全",
+        "summary": "真實 tsc 型別檢查，疊加空值安全與型別一致性掃描"
+      },
+      "code-style": {
+        "label": "程式碼規範",
+        "summary": "TS 嚴格模式設定、列舉與常數使用規範"
+      },
+      "module-boundary": {
+        "label": "模組邊界",
+        "summary": "分層依賴方向、NestJS 模組邊界與依賴注入合規"
+      }
+    }
+  },
   "cli": {
     "command": {
       "deps": "依賴盤點（SBOM + 許可矩陣）",

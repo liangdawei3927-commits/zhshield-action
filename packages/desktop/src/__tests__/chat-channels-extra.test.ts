@@ -29,9 +29,11 @@ import {
   CURSOR_BIN_CANDIDATES,
   consumeCursorEvent,
   cursorChannel,
+  cursorFailureHint,
   cursorText,
   emptyCursorState,
   looksLikeCursorAuthError,
+  looksLikeCursorQuotaError,
   resetCursorBinCacheForTest,
   resolveCursorBinCandidates,
 } from '../../electron/agent-channels/cursor';
@@ -500,6 +502,99 @@ describe('Cursor 通道：认证识别', () => {
 
   it('普通错误不被误判', () => {
     expect(looksLikeCursorAuthError('网络超时')).toBe(false);
+  });
+});
+
+/**
+ * 额度耗尽（2026-12-02 实测原文）。
+ *
+ * 这条失败的难点在于**探测是绿的**：同一把 Key 的 `--list-models` 正常返回，
+ * 只有真正推理才 402。所以它必须在发言路径被认出来并给出可执行下一步，
+ * 否则界面上只剩一句英文 + 「未给出回应」。
+ */
+describe('Cursor 通道：额度耗尽识别', () => {
+  // 实测：CLI 退出码 1，stderr 是这一行裸文本，stdout 只有 system/init
+  const REAL_STDERR =
+    "ActionRequiredError: Your team's prepaid balance is used up Buy credits for your team to keep going.";
+
+  /**
+   * 端到端：假 CLI 复刻实测行为（stdout 两条正常事件、stderr 报错、退出码 1）。
+   *
+   * 只测 `cursorFailureHint` 不够：真正的接线在 `finishChannelRun` 里，
+   * 它只在 `read(state).text` 为空、且没有任何写进 state 的 error 时才轮到
+   * authHint。假脚本验证的正是这条路径 —— 「退出码 1 + 裸 stderr」这种
+   * 没被解析器收进 state 的失败，能否最终变成可操作提示。
+   */
+  it('端到端：退出码 1 + 裸 stderr 的报错最终变成额度提示', async () => {
+    const savedBin = process.env.ZH_CURSOR_BIN;
+    const dir = await mkdtemp(join(tmpdir(), 'zh-cursor-quota-'));
+    const bin = join(dir, 'agent');
+    await writeFile(
+      bin,
+      [
+        '#!/bin/sh',
+        'echo \'{"type":"system","subtype":"init","session_id":"s1"}\'',
+        'echo \'{"type":"user","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}\'',
+        `echo "${REAL_STDERR}" >&2`,
+        'exit 1',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    process.env.ZH_CURSOR_BIN = bin;
+    resetCursorBinCacheForTest();
+
+    try {
+      const r = await cursorChannel.run({ prompt: 'hi', sessionId: null, cwd: dir });
+      expect(r.ok).toBe(false);
+      // 提示必须落在 error 上：界面用 failedContent 展示的就是它
+      expect(r.error).toContain('额度');
+      expect(r.error).not.toContain('未给出回应');
+      // 已收到的 init 行仍要拿回会话 id：下一轮续聊靠它，丢掉就每轮失忆
+      expect(r.sessionId).toBe('s1');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+      if (savedBin === undefined) delete process.env.ZH_CURSOR_BIN;
+      else process.env.ZH_CURSOR_BIN = savedBin;
+      resetCursorBinCacheForTest();
+    }
+  });
+
+  it('识别实测原文', () => {
+    expect(looksLikeCursorQuotaError(REAL_STDERR)).toBe(true);
+  });
+
+  it('识别其它常见额度措辞（各家措辞不同，都会换）', () => {
+    expect(looksLikeCursorQuotaError('402 Payment Required')).toBe(true);
+    expect(looksLikeCursorQuotaError('insufficient credits')).toBe(true);
+    expect(looksLikeCursorQuotaError('quota exceeded for this account')).toBe(true);
+  });
+
+  it('不吞掉认证与普通错误', () => {
+    expect(looksLikeCursorQuotaError('You are not logged in. Run `agent login`.')).toBe(false);
+    expect(looksLikeCursorQuotaError('网络超时')).toBe(false);
+  });
+
+  it('额度判定先于认证：登录一次并不会让团队余额变多', () => {
+    // 真实报错行里 "prepaid balance" 与账户认证语境会同时出现；
+    // 若先判认证，用户会被指去 agent login，回来还是同一句红字。
+    const hay = `${REAL_STDERR}\nAuthentication context: team 63942679`;
+    expect(cursorFailureHint(hay, true)).toContain('额度');
+    expect(cursorFailureHint(hay, true)).not.toContain('未登录');
+  });
+
+  it('有注入 Key 时指向团队后台，没注入时指向个人账号', () => {
+    expect(cursorFailureHint(REAL_STDERR, true)).toContain('CURSOR_API_KEY');
+    expect(cursorFailureHint(REAL_STDERR, false)).toContain('agent login');
+    expect(cursorFailureHint(REAL_STDERR, false)).not.toContain('CURSOR_API_KEY');
+  });
+
+  it('未登录文案仍保留（额度提示不能把认证提示挤掉）', () => {
+    expect(cursorFailureHint('You are not logged in.', false)).toContain('未登录');
+  });
+
+  it('普通错误不给提示（由通道按原文兜底说明）', () => {
+    expect(cursorFailureHint('网络超时', true)).toBeNull();
   });
 });
 

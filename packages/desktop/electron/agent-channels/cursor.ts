@@ -171,6 +171,64 @@ export function looksLikeCursorAuthError(text: string): boolean {
 }
 
 /**
+ * 识别「凭据有效、额度用完」。
+ *
+ * ## 为什么必须单独识别
+ *
+ * 2026-12-02 实测（CLI 2026.11.22-e9042b2，团队 API Key）：推理请求退出码 1，
+ * stdout 只有 `system/init` 与回显，stderr 是一行裸文本
+ * `ActionRequiredError: Your team's prepaid balance is used up ...`。
+ *
+ * 关键陷阱：同一把 Key 的 `--list-models` **能正常返回**（那条走的是另一个
+ * 端点），所以探测全绿、侧边栏显示可用，只有真正发言才失败。这类
+ * 「绿灯但跑不动」比红灯更难查，必须把原因说准。
+ *
+ * 也不能并进 `looksLikeCursorAuthError`：认证是「Key 不对 / 没登录」，
+ * 额度是「Key 对、账户没钱」—— 前者该去登录取新 Key，后者该去充值或换 Key，
+ * 让用户按错的提示去重新登录只会白折腾一轮。
+ */
+export function looksLikeCursorQuotaError(text: string): boolean {
+  return /prepaid balance|used up|buy credits|out of credits|insufficient (credits|balance|quota)|quota exceeded|payment required|402/i.test(
+    text,
+  );
+}
+
+/**
+ * 额度不足时给用户的下一步。
+ *
+ * 分清两种来源，因为「该去哪处理」完全不同：
+ * - 注入了 `CURSOR_API_KEY`（团队 Key）：余额扣的是团队额度，要去 Cursor
+ *   团队后台充值，或清掉该变量改用个人登录态；
+ * - 没注入：扣的是当前登录账号的个人额度。
+ *
+ * 不写「请充值」了事：用户此刻刚看到红灯，需要知道**具体在哪个控制台**、
+ * 以及不花钱的替代路径（换 `ZH_CURSOR_BIN` 或改用其它厂商）。
+ */
+export function cursorQuotaHint(hasInjectedKey: boolean): string {
+  return hasInjectedKey
+    ? 'Cursor 凭据有效，但团队额度已用完（Cursor 返回 prepaid balance is used up）。' +
+        '当前通过 CURSOR_API_KEY 使用团队 Key。可选：到 Cursor 团队后台充值；' +
+        '或清掉 CURSOR_API_KEY 后运行 agent login 改用个人额度；' +
+        '本轮也可以先换成其它厂商的 Agent 继续。'
+    : 'Cursor 账户额度已用完（Cursor 返回 prepaid balance is used up）。' +
+        '请到 Cursor 控制台充值，或运行 agent login 换一个仍有额度的账号。';
+}
+
+/**
+ * 失败原因 → 给用户的可操作提示；不是可识别的失败时返回 null。
+ *
+ * 单独导出（而不是留在通道 spec 的闭包里）是为了能单测**判定顺序**：
+ * 额度判定必须先于认证判定。报错原文里常同时出现 balance 与
+ * authentication 字样，顺序反了就会把「余额为 0」说成「未登录」，
+ * 而用户登一次录并不会让团队余额变多 —— 他会原样再问一遍。
+ */
+export function cursorFailureHint(haystack: string, hasInjectedKey: boolean): string | null {
+  if (looksLikeCursorQuotaError(haystack)) return cursorQuotaHint(hasInjectedKey);
+  if (looksLikeCursorAuthError(haystack)) return 'Cursor Agent 未登录。请在终端运行 agent login。';
+  return null;
+}
+
+/**
  * 找到可执行文件的真实路径（解开符号链接）。
  *
  * `agent` 自证身份的第二条判据靠它：官方 installer 装出来的
@@ -300,8 +358,11 @@ export const cursorChannel: AgentChannel = defineAgentChannel<CursorState>({
     // 文档未给美元与 token：如实记 0，不编数
     error: s.error,
   }),
-  // 未登录与「装坏了」要分开说，否则用户会去重装一个没问题的东西
-  authHint: (hay) =>
-    looksLikeCursorAuthError(hay) ? 'Cursor Agent 未登录。请在终端运行 `agent login`。' : null,
+  // 三种失败要分开说：额度用完（去充值 / 换 Key）、未登录（去登录）、
+  // 装坏了（去重装）。混成一个提示会让用户按错误的指引白折腾。
+  //
+  // 子进程继承主进程环境：有 CURSOR_API_KEY 即说明用的是团队 Key，
+  // 文案要指向团队后台而不是个人账号。
+  authHint: (hay) => cursorFailureHint(hay, Boolean(process.env.CURSOR_API_KEY?.trim())),
   probe: async () => (await pickCursorBin({ refresh: true })).probe,
 });

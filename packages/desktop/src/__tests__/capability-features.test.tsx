@@ -23,6 +23,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { implementedCapabilities, unimplementedCapabilities } from '@zh/shared';
 import type { DomainId } from '@zh/shared';
+import { capabilityLabelKey, capabilitySummaryKey } from '@zh/shared';
+import { setLanguage } from '@zh/i18n';
 
 import { buildCapabilityFeatures } from '../components/business/capability-features';
 
@@ -106,28 +108,41 @@ describe('能力清单渲染 — 只渲染已实现的能力', () => {
     expect(ids).toContain('refactor.smells.structure');
   });
 
-  it('接入空态网格的四域，卡片主标题在 4 列网格里放得下一行', () => {
-    // 主标题固定单行（EntryCard md 用 truncate），超宽会被省略号截断。
-    // 4 列网格在默认窗口（1440 宽）下单卡文字区约 244px，text-sm 约容纳 17 个汉字；
-    // 这里按「汉字 1 单位 / ASCII 0.55 单位」折算并留出余量，取 13 单位上限。
-    // 写长了不是排版问题而是文案问题：明细应挪到 summary 那行，而不是塞进标题括号。
-    const widthOf = (text: string): number =>
-      [...text].reduce((sum, ch) => sum + (ch.charCodeAt(0) < 128 ? 0.55 : 1), 0);
+  it.each(['zh-Hans', 'zh-Hant', 'en', 'ja', 'ko'] as const)(
+    '%s 下四域卡片主标题放得下一行（4 列网格）',
+    (lng) => {
+      // 主标题固定单行（EntryCard md 用 truncate），超宽会被省略号截断。
+      // 4 列网格在默认窗口（1440 宽）下单卡文字区约 244px，text-sm 约容纳 17 个汉字；
+      // 这里按「汉字 1 单位 / ASCII 0.55 单位」折算并留出余量，取 14 单位上限。
+      // 写长了不是排版问题而是文案问题：明细应挪到 summary 那行，而不是塞进标题括号 ——
+      // 本用例要拦的是那种「定时器优化（setTimeout / setInterval 滥用）」（22.8 单位）。
+      //
+      // 逐语种都查（2026-12-02）：四页能力卡已改为跟随语言切换，只按当前语言校验，
+      // 等于其余语种的截断没人管。14 而不是 13，是因为繁体「Tree-shaking / 程式碼分割」
+      // 量到 13.2 —— 它仍在单行容量内，不该为迁就一个整数阈值把正式译名砍成「程式碼切割」。
+      setLanguage(lng);
+      try {
+        const widthOf = (text: string): number =>
+          [...text].reduce((sum, ch) => sum + (ch.charCodeAt(0) < 128 ? 0.55 : 1), 0);
 
-    for (const domain of ['inspect', 'garbage', 'performance', 'refactor'] as const) {
-      const features = buildCapabilityFeatures(domain, {
-        icons: Object.fromEntries(
-          implementedCapabilities(domain).map((c) => [c.id, <span key={c.id}>x</span>]),
-        ),
-      });
-      for (const f of features) {
-        expect(
-          widthOf(f.title),
-          `${domain}/${f.id} 的标题「${f.title}」过宽，会在卡片里被截断；明细请写进 summary`,
-        ).toBeLessThanOrEqual(13);
+        for (const domain of ['inspect', 'garbage', 'performance', 'refactor'] as const) {
+          const features = buildCapabilityFeatures(domain, {
+            icons: Object.fromEntries(
+              implementedCapabilities(domain).map((c) => [c.id, <span key={c.id}>x</span>]),
+            ),
+          });
+          for (const f of features) {
+            expect(
+              widthOf(f.title),
+              `${lng} / ${domain}/${f.id} 的标题「${f.title}」过宽，会在卡片里被截断；明细请写进 summary`,
+            ).toBeLessThanOrEqual(14);
+          }
+        }
+      } finally {
+        setLanguage('zh-Hans');
       }
-    }
-  });
+    },
+  );
 
   it('接入空态网格的四域，每域恰好 4 张能力卡（底部版式全站统一）', () => {
     // 版式统一是产品要求（2026-11-14）：底部卡片固定 4 列，某页多一张会掉到第二行、
@@ -139,7 +154,48 @@ describe('能力清单渲染 — 只渲染已实现的能力', () => {
           implementedCapabilities(domain).map((c) => [c.id, <span key={c.id}>x</span>]),
         ),
       });
-      expect(features.map((f) => f.id), `${domain} 域的底部卡片数不是 4`).toHaveLength(4);
+      expect(
+        features.map((f) => f.id),
+        `${domain} 域的底部卡片数不是 4`,
+      ).toHaveLength(4);
+    }
+  });
+});
+
+describe('能力清单渲染 — 文案走 i18n（2026-12-02 用户截图反馈）', () => {
+  it.each(WIRED_DOMAINS)('%s 域的两行文案都经传入的 t 渲染，不直出中文源文案', (domain) => {
+    const caps = implementedCapabilities(domain);
+    const seen: string[] = [];
+    const features = buildCapabilityFeatures(domain, {
+      icons: Object.fromEntries(caps.map((c) => [c.id, <span key={c.id}>x</span>])),
+      t: (key, params) => {
+        seen.push(key);
+        return String((params as { defaultValue?: string } | undefined)?.defaultValue ?? key);
+      },
+    });
+    expect(features).toHaveLength(caps.length);
+    for (const cap of caps) {
+      expect(seen).toContain(capabilityLabelKey(cap.id));
+      expect(seen).toContain(capabilitySummaryKey(cap.id));
+    }
+  });
+
+  it('切到英文后四页底部能力卡不再出现中文标题', () => {
+    setLanguage('en');
+    try {
+      for (const domain of ['inspect', 'garbage', 'performance', 'refactor'] as const) {
+        const features = buildCapabilityFeatures(domain, {
+          icons: Object.fromEntries(
+            implementedCapabilities(domain).map((c) => [c.id, <span key={c.id}>x</span>]),
+          ),
+        });
+        for (const f of features) {
+          expect(f.title, `${domain}/${f.id} 标题仍是中文`).not.toMatch(/[\u4e00-\u9fff]/);
+          expect(f.desc, `${domain}/${f.id} 说明仍是中文`).not.toMatch(/[\u4e00-\u9fff]/);
+        }
+      }
+    } finally {
+      setLanguage('zh-Hans');
     }
   });
 });

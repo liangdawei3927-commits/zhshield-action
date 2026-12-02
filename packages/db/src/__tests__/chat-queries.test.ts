@@ -17,6 +17,7 @@ import {
   addChatSessionRoundCapExtra,
   appendChatMessage,
   createChatSession,
+  deleteChatMessageWithReplies,
   deleteChatSession,
   getChatMessage,
   getChatSession,
@@ -543,5 +544,123 @@ describe('迁移 026：手动解除轮次上限', () => {
     // 解除上限不该把「已经跑了几轮」重置 —— 那等于白送十轮额度
     expect(getChatSessionRound(db, 'cap-4')).toBe(10);
     expect(getChatSessionRoundCapExtra(db, 'cap-4')).toBe(10);
+  });
+});
+
+/**
+ * 撤回整轮（2026-12-02）。
+ *
+ * ## 为什么这一组必须用真实 SQL 测
+ *
+ * 边界是两条 `(seq, id)` 复合比较。用 mock 测只会把「我以为的 SQL」再断言
+ * 一遍，而真正容易错的是 SQLite 的比较语义：同一秒里可能落多条、`seq` 可能
+ * 相等，只比 `seq` 会把下一轮的用户发言一起吞掉。这正是用户会踩到的场景
+ * （连着发两句，然后想撤回第一句）。
+ */
+describe('撤回整轮：只删本条用户发言与它对出的回复', () => {
+  /** 造会话 + 一条发言（seq 自动递增，与真实写入路径一致） */
+  function say(sessionId: string, kind: 'user' | 'agent', key: string | null, text: string): number {
+    const row = appendChatMessage(db, {
+      sessionId,
+      authorKind: kind,
+      authorKey: key,
+      content: text,
+    });
+    return row.id;
+  }
+
+  it('删掉整轮，下一轮一个字都不动', () => {
+    createChatSession(db, { id: 's1', title: 't', projectId: '/p' });
+    const u1 = say('s1', 'user', null, '第一问');
+    say('s1', 'agent', 'claude', '第一答');
+    say('s1', 'agent', 'codex', '第二答');
+    const u2 = say('s1', 'user', null, '第二问');
+    say('s1', 'agent', 'claude', '第二答的回复');
+
+    const deleted = deleteChatMessageWithReplies(db, u1);
+
+    // 删了三行：u1 + 两条回复
+    expect(deleted).toHaveLength(3);
+    expect(deleted).toContain(u1);
+    const left = listChatMessages(db, 's1').map((m) => m.content);
+    // 第二轮原封不动
+    expect(left).toEqual(['第二问', '第二答的回复']);
+    expect(getChatMessage(db, u2)?.content).toBe('第二问');
+  });
+
+  it('最后一轮删到会话末尾（没有下一条用户发言）', () => {
+    createChatSession(db, { id: 's1', title: 't', projectId: '/p' });
+    say('s1', 'user', null, '第一问');
+    const u2 = say('s1', 'user', null, '最后一问');
+    say('s1', 'agent', 'claude', '最后一答');
+
+    const deleted = deleteChatMessageWithReplies(db, u2);
+
+    expect(deleted).toHaveLength(2);
+    expect(listChatMessages(db, 's1').map((m) => m.content)).toEqual(['第一问']);
+  });
+
+  it('同一 seq 上的下一条用户发言不会被误删', () => {
+    createChatSession(db, { id: 's1', title: 't', projectId: '/p' });
+    // 手工塞两条 seq 相同的记录：真实库里同一批写入可能撞上同一秒，
+    // 这条用例守的是「右边界不能只比 seq」
+    const a = appendChatMessage(db, {
+      sessionId: 's1',
+      authorKind: 'user',
+      content: 'A 问',
+      seq: 10,
+    });
+    appendChatMessage(db, {
+      sessionId: 's1',
+      authorKind: 'agent',
+      authorKey: 'claude',
+      content: 'A 答',
+      seq: 10,
+    });
+    appendChatMessage(db, {
+      sessionId: 's1',
+      authorKind: 'user',
+      content: 'B 问',
+      seq: 10,
+    });
+
+    const deleted = deleteChatMessageWithReplies(db, a.id);
+
+    // 只删 A 那两句；B 问虽然 seq 相同，但 id 更大，属于下一轮
+    expect(deleted).toHaveLength(2);
+    expect(listChatMessages(db, 's1').map((m) => m.content)).toEqual(['B 问']);
+  });
+
+  it('传 Agent 回复进来会被拒绝（否则只剩半轮）', () => {
+    createChatSession(db, { id: 's1', title: 't', projectId: '/p' });
+    say('s1', 'user', null, '问');
+    const agentId = say('s1', 'agent', 'claude', '答');
+
+    expect(deleteChatMessageWithReplies(db, agentId)).toEqual([]);
+    // 原样保留，没删出残片
+    expect(listChatMessages(db, 's1')).toHaveLength(2);
+  });
+
+  it('不存在的消息返回空，不误删整个会话', () => {
+    createChatSession(db, { id: 's1', title: 't', projectId: '/p' });
+    say('s1', 'user', null, '问');
+
+    expect(deleteChatMessageWithReplies(db, 999999)).toEqual([]);
+    expect(listChatMessages(db, 's1')).toHaveLength(1);
+  });
+
+  it('只删本会话：别的会话里同 seq 的消息不受影响', () => {
+    createChatSession(db, { id: 's1', title: 't1', projectId: '/p' });
+    createChatSession(db, { id: 's2', title: 't2', projectId: '/p' });
+    const u1 = say('s1', 'user', null, '会话一的问');
+    say('s1', 'agent', 'claude', '会话一的答');
+    say('s2', 'user', null, '会话二的问');
+    say('s2', 'agent', 'claude', '会话二的答');
+
+    deleteChatMessageWithReplies(db, u1);
+
+    expect(listChatMessages(db, 's1')).toHaveLength(0);
+    // 另一个会话必须完好
+    expect(listChatMessages(db, 's2')).toHaveLength(2);
   });
 });

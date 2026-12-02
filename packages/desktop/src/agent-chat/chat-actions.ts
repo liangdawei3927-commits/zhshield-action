@@ -158,13 +158,21 @@ function formatSkipped(skipped: UndoRoundReply['skipped']): string {
 }
 
 /**
- * 撤回自己的一条发言（用户气泡下方的「返回」按钮）。
+ * 撤回自己发起的一轮（用户气泡下方的「撤回」按钮）。
+ *
+ * ## 为什么删的是一批而不是一条（2026-12-02）
+ *
+ * 主进程现在连带删掉本轮所有 Agent 回复。渲染层如果只按 `messageId` 过滤，
+ * 屏上会剩下几条 AI 在回答一个已经不存在的问题 —— 而且刷新一下它们才消失，
+ * 看起来像「撤回没成功」。
+ *
+ * 所以这里用的是主进程回传的 `deletedIds`，而不是自己猜哪几条属于这一轮：
+ * 边界（`seq` 顺序）只有主进程知道，渲染层再推一遍必然与库不一致。
  *
  * ## 为什么成功后直接从本地列表里移除，而不是重新拉整个会话
  *
- * 撤回的是一条用户发言，界面上的效果就是「这句话消失了」；本地列表按 id
- * 过滤即可，重新走一趟 `getSession` 会把所有消息重建一遍（多一次 IPC，
- * 也会把正在流式的状态冲掉）。库里的删除才是真源，本地只是跟随。
+ * 本地按 id 过滤即可；重新走一趟 `getSession` 会把所有消息重建一遍（多一次
+ * IPC，也会把正在流式的状态冲掉）。库里的删除才是真源，本地只是跟随。
  */
 async function dispatchRetract(opts: ChatActionsOpts, messageId: string): Promise<boolean> {
   const live = currentSession({ activeIdRef: opts.activeIdRef });
@@ -174,7 +182,10 @@ async function dispatchRetract(opts: ChatActionsOpts, messageId: string): Promis
     opts.setError(res.error ?? '撤回失败');
     return false;
   }
-  opts.setMessages((prev) => prev.filter((m) => m.id !== messageId));
+  // 老版本主进程不回这个字段（灰区只可能出现在升级当口）：退回只删自己那条，
+  // 至少不会把整屏消息一起抹掉
+  const gone = new Set(res.deletedIds ?? [Number(messageId)]);
+  opts.setMessages((prev) => prev.filter((m) => !gone.has(Number(m.id))));
   return true;
 }
 

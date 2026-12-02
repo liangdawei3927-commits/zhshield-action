@@ -81,11 +81,17 @@ export interface ChatBridge {
   }>;
   /** 确认交接：只唤醒目标，按目标角色的权限开一轮（主进程会再校验一次） */
   confirmHandoff: (p: ConfirmHandoffPayload) => Promise<{ ok: boolean; error?: string }>;
-  /** 撤回自己的一条发言（用户气泡下方的「返回」按钮） */
+  /**
+   * 撤回自己发起的一轮（用户气泡下方的「撤回」按钮）。
+   *
+   * `deletedIds` 是**实际被删掉的全部消息 id**：除了用户这一句，还包括它对出的
+   * 那几条 Agent 回复。渲染层必须按这份清单过滤，否则只摘掉用户气泡、留下
+   * 几条 AI 在回答没人问过的问题（2026-12-02 用户要求连带删除）。
+   */
   retractMessage: (p: {
     sessionId: string;
     messageId: string;
-  }) => Promise<{ ok: boolean; error?: string }>;
+  }) => Promise<{ ok: boolean; deletedIds?: number[]; error?: string }>;
   stop: () => Promise<{ ok: boolean; error?: string }>;
   /**
    * 收束：停下论证并产出三项结论，**不打断当前轮**。

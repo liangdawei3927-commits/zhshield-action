@@ -7,7 +7,7 @@
 import { ipcMain } from 'electron';
 import {
   createChatSession,
-  deleteChatMessage,
+  deleteChatMessageWithReplies,
   deleteChatSession,
   getChatMessage,
   getChatSession,
@@ -95,32 +95,61 @@ export function registerSessionRead(): void {
     },
   );
 
-  /**
-   * 撤回自己的一条发言（用户气泡下方的「返回/撤回」按钮）。
-   *
-   * 只允许撤回**用户本人**的发言，并强制校验「这条确实属于该会话」：
-   * IPC 边界是 any，`messageId` 可以被伪造；不校验就能删掉别的会话里的消息
-   * （界面只显示当前会话，用户根本察觉不到删的是别处的记录）。
-   *
-   * Agent 的发言不在此列：它们不是用户说过的话，撤回它们等于篡改讨论记录。
-   */
-  ipcMain.handle(
-    'chat:retractMessage',
-    async (_e, payload: { sessionId: string; messageId: string }) => {
-      await whenDbReady();
-      const db = getDb();
-      if (!db) return { ok: false, error: '数据库不可用' };
-      const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : '';
-      const messageId = Number(payload?.messageId);
-      if (sessionId === '' || !Number.isInteger(messageId)) {
-        return { ok: false, error: '缺少会话或消息标识' };
-      }
-      const row = getChatMessage(db, messageId);
-      if (!row) return { ok: false, error: '消息不存在或已被撤回' };
-      if (row.session_id !== sessionId) return { ok: false, error: '消息不属于该会话' };
-      if (row.author_kind !== 'user') return { ok: false, error: '只能撤回自己的发言' };
-      deleteChatMessage(db, messageId);
-      return { ok: true };
-    },
-  );
+  ipcMain.handle('chat:retractMessage', async (_e, payload: RetractPayload) => {
+    await whenDbReady();
+    const db = getDb();
+    if (!db) return { ok: false, error: '数据库不可用' };
+    return retractRound(db, payload);
+  });
+}
+
+/** `chat:retractMessage` 的入参 */
+interface RetractPayload {
+  sessionId: string;
+  messageId: string;
+}
+
+/**
+ * 撤回自己发起的一轮（用户气泡下方的「撤回」按钮）。
+ *
+ * 抽成独立函数是为了让 `registerSessionRead` 守住 long-method 门禁（80 行）：
+ * 撤回的校验规则连同它的来龙去脉本来就是一件独立的事，
+ * 混在注册函数里会让它读起来像「注册了几条 IPC」而不是「撤回怎么判」。
+ *
+ * ## 只允许撤回用户本人发起的轮次
+ *
+ * 两条校验缺一不可：
+ * - **必须属于该会话**：IPC 边界是 any，`messageId` 可以被伪造；不校验就能
+ *   删掉别的会话里的消息（界面只显示当前会话，用户根本察觉不到）。
+ * - **必须是用户发言**：拿一条 Agent 回复当起点，区间会落在轮次中间，
+ *   删出半轮残片。数据层也有一份同样的判据，这里负责给出人话错误。
+ *
+ * ## 删的是整轮，不是一行（2026-12-02 用户要求）
+ *
+ * 原先只删用户那一行，Agent 的回复原样留着，理由是「撤回 AI 发言等于篡改
+ * 讨论记录」。结果更糟：界面上剩下几条 AI 在回答一个没人问过的问题，而模型
+ * 下一轮读历史时仍然看得到 —— 那句话没被撤回，只是用户自己看不见了。
+ *
+ * 用户原话：「删除我发的记录的时候，其他 Agent 的记录应该也同时删除」。
+ * 边界推导在 `deleteChatMessageWithReplies` 里（按 `seq` 顺序，不按时间窗）。
+ */
+function retractRound(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  payload: RetractPayload,
+): { ok: boolean; deletedIds?: number[]; error?: string } {
+  const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : '';
+  const messageId = Number(payload?.messageId);
+  if (sessionId === '' || !Number.isInteger(messageId)) {
+    return { ok: false, error: '缺少会话或消息标识' };
+  }
+  const row = getChatMessage(db, messageId);
+  if (!row) return { ok: false, error: '消息不存在或已被撤回' };
+  if (row.session_id !== sessionId) return { ok: false, error: '消息不属于该会话' };
+  if (row.author_kind !== 'user') return { ok: false, error: '只能撤回自己发起的这一轮' };
+
+  // 返回被删掉的 id 清单：渲染层要按它把本轮几条 Agent 回复一起摘掉。
+  // 只回 ok 的话那几条会留在屏上，成为「AI 在回答没人问过的问题」。
+  const deletedIds = deleteChatMessageWithReplies(db, messageId);
+  if (deletedIds.length === 0) return { ok: false, error: '只能撤回自己发起的这一轮' };
+  return { ok: true, deletedIds };
 }

@@ -256,17 +256,97 @@ export function getChatMessage(db: Database.Database, id: number): ChatMessageRo
 }
 
 /**
- * 删除一条发言（「撤回」）。
+ * 删除一条发言（**只删这一行**）。
  *
- * 只删这一行，不动同会话其它消息：撤回是「把这句话收回」，不该波及别人
- * 已经说过的话。`seq` 留空档是允许的（读侧按 `seq, id` 排序，空档不影响
- * 顺序），后续追加用 `nextChatSeq` 取 `MAX(seq)+1` 仍能接上。
+ * 与 {@link deleteChatMessageWithReplies} 的区别是它不连带。撤回入口走的是
+ * 连带那一版（2026-12-02 起）；本函数留给「只想抹掉单行」的场景。
  *
- * 调用方负责校验「这条属于该会话、且是用户自己的发言」——
- * 那是 IPC 边界的事，本函数只管按 id 删。
+ * `seq` 留空档是允许的（读侧按 `seq, id` 排序，空档不影响顺序），
+ * 后续追加用 `nextChatSeq` 取 `MAX(seq)+1` 仍能接上。
  */
 export function deleteChatMessage(db: Database.Database, id: number): void {
   db.prepare('DELETE FROM chat_message WHERE id = ?').run(id);
+}
+
+/**
+ * 删除一条用户发言**连同它对出的整轮回复**（界面上的「撤回」）。
+ *
+ * ## 为什么必须连带（2026-12-02 用户要求）
+ *
+ * 只删用户那句会留下「AI 在回答一个没人问过的问题」：界面上半段悬空，而且
+ * 下一轮模型读历史时仍然看得到这些回复，等于它记得一句用户已经收回的话。
+ * 用户原话：「删除我发的记录的时候，其他 Agent 的记录应该也同时删除」。
+ *
+ * ## 边界怎么定：`seq` 顺序
+ *
+ * `chat_message` 没有「这条属于哪一轮」的字段，但**写入顺序本身就是答案**。
+ * `recordUserMessage` 先把用户发言落库，`runRound` 随后为每个发言人各追加
+ * 一条 `author_kind = 'agent'` 的行。所以一轮 = 从本条用户消息开始，
+ * 到**下一条用户消息之前**（不含）为止的所有行。
+ *
+ * 三个刻意的取舍：
+ *
+ * - **不按当前发言者名单反推**：参与者在轮次之间会变（加人/删人），用今天的
+ *   名单去算历史那一轮会少删或多删。
+ * - **不按时间窗算**：慢模型可能在用户发出下一句之后才回来，时间窗会误伤。
+ * - **不新增 `round_id` 列**：存量数据没有这个值，回填只能靠同样的顺序推断，
+ *   等于多存一份可能对不上的副本；顺序本来就是既成事实。
+ *
+ * ## 为什么要求「这条必须是用户发言」
+ *
+ * 传一条 Agent 回复进来，这个区间的起点就落在轮次中间，会删出半轮残片。
+ * 判据放在这里而不是只放 IPC 层：这个函数本身就该拒绝产生半轮，换一个
+ * 调用方也不该有机会绕过。调用方返回 false 时可据此给出明确错误。
+ */
+export function deleteChatMessageWithReplies(db: Database.Database, id: number): number[] {
+  const target = getChatMessage(db, id);
+  if (!target || target.author_kind !== 'user') return [];
+
+  // 同一会话里、排在这条之后的第一条用户发言 —— 本轮的右边界（不含）
+  const next = db
+    .prepare(
+      `SELECT id, seq FROM chat_message
+        WHERE session_id = ? AND author_kind = 'user'
+          AND (seq > ? OR (seq = ? AND id > ?))
+        ORDER BY seq, id LIMIT 1`,
+    )
+    .get(target.session_id, target.seq, target.seq, target.id) as
+    | { id: number; seq: number }
+    | undefined;
+
+  // 两侧都用 (seq, id) 复合比较。同一秒里可能落多条，只比 seq 会把
+  // 「seq 相等的下一条用户发言」一起吞掉 —— 那是下一轮，不是这一轮。
+  const rows = next
+    ? (db
+        .prepare(
+          `SELECT id FROM chat_message
+            WHERE session_id = ?
+              AND (seq > ? OR (seq = ? AND id >= ?))
+              AND (seq < ? OR (seq = ? AND id < ?))`,
+        )
+        .all(
+          target.session_id,
+          target.seq,
+          target.seq,
+          target.id,
+          next.seq,
+          next.seq,
+          next.id,
+        ) as { id: number }[])
+    : (db
+        .prepare(
+          `SELECT id FROM chat_message
+            WHERE session_id = ? AND (seq > ? OR (seq = ? AND id >= ?))`,
+        )
+        .all(target.session_id, target.seq, target.seq, target.id) as { id: number }[]);
+
+  // 先取 id 再删：界面要按这份清单从本地列表里摘掉对应气泡。只回一个 ok，
+  // 渲染层就只知道「这句没了」，本轮那几条 Agent 回复会留在屏上成为孤儿。
+  const ids = rows.map((r) => r.id);
+  if (ids.length === 0) return [];
+  const placeholders = ids.map(() => '?').join(',');
+  db.prepare(`DELETE FROM chat_message WHERE id IN (${placeholders})`).run(...ids);
+  return ids;
 }
 
 // ─── 会话内角色 ─────────────────────────────────────────────

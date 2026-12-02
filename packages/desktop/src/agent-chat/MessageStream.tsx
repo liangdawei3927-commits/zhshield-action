@@ -208,7 +208,11 @@ function BubbleBody({
  * 「只想收回、不想再改」的人被强行推进编辑态 —— 他其实只想把这句话抹掉。
  *
  * 三颗按钮都只在**用户自己发的、已落库的发言**上出现（见 `Bubble` 的判据）：
- * AI 发言是讨论记录，不该被撤回；流式中的临时气泡也还没有 id 可删。
+ * AI 发言本身不挂按钮 —— 撤回的粒度是**你发起的那一轮**，不是某一条回复。
+ *
+ * 2026-12-02 之前撤回只删用户这一行，Agent 的回复留着，屏上会剩下几条 AI
+ * 在回答没人问过的问题。现在删整轮，按钮文案也一并说清它会带走什么。
+ * 流式中的临时气泡还没有 id 可删，仍然不显示。
  */
 function UserMessageActions({
   message,
@@ -258,7 +262,11 @@ function UserMessageActions({
         </MessageActionButton>
       )}
       {onRetract && (
-        <MessageActionButton label="撤回这条发言" onClick={() => onRetract(message)}>
+        // 文案说清它会带走什么：用户点下去之前就该知道本轮 AI 的回复也会消失
+        <MessageActionButton
+          label="撤回这一轮（连同 AI 的回复）"
+          onClick={() => onRetract(message)}
+        >
           <ComposerGlyph kind="undo" />
         </MessageActionButton>
       )}

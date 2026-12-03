@@ -14,16 +14,10 @@
  * - 档位拒绝：`execute` / `pipeline` 一旦放行，参谋就能改文件
  */
 import { app } from 'electron';
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  statSync,
-} from 'node:fs';
+import { appendFile, mkdir, readFile, rename, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { getStaffGroup } from '@zh/db';
+import { loadStaffConfig, pathExists } from './staff-config';
 
 type Db = NonNullable<Parameters<typeof getStaffGroup>[0]>;
 
@@ -52,14 +46,18 @@ type Db = NonNullable<Parameters<typeof getStaffGroup>[0]>;
  * 惰性取 `app.getPath`：单测直接 import 本模块时没有 Electron 上下文，
  * 顶层调用会让整个模块在测试里加载失败。
  */
-export function chiefOfStaffDir(): string {
+export async function chiefOfStaffDir(): Promise<string> {
   const current = join(app.getPath('userData'), 'chief-of-staff');
   const legacy = join(app.getPath('appData'), '@zh', 'desktop', 'chief-of-staff');
   // 旧位置有档案就以它为准：档案是用户长期积累的东西，
   // 宁可继续用旧路径，也不能让打包版从空白开始。
-  return existsSync(join(legacy, 'index.md')) && !existsSync(join(current, 'index.md'))
-    ? legacy
-    : current;
+  // 这两次探测是启动/每轮路径上的小 stat，异步即可（no-fs-sync 门禁）；
+  // 两者互不依赖，并行判。
+  const [legacyHas, currentHas] = await Promise.all([
+    pathExists(join(legacy, 'index.md')),
+    pathExists(join(current, 'index.md')),
+  ]);
+  return legacyHas && !currentHas ? legacy : current;
 }
 
 /**
@@ -79,7 +77,7 @@ export function chiefOfStaffDir(): string {
  * 这里不搬动任何用户文件：目录布局是既成事实，档案是用户长期积累的东西，
  * 为了「整洁」去挪它，收益远小于风险。要修的是代码，不是数据。
  */
-export function archivePaths(): {
+export async function archivePaths(): Promise<{
   /** 档案根。也是参谋的 `workDir`——它据此读 `profile/` 里的正文 */
   root: string;
   /** 索引层：每轮注入的就是这一份 */
@@ -88,8 +86,8 @@ export function archivePaths(): {
   injectionLog: string;
   /** 档案正文（judgment-log / identity / stance / bias-tags）所在目录 */
   profileDir: string;
-} {
-  const root = chiefOfStaffDir();
+}> {
+  const root = await chiefOfStaffDir();
   return {
     root,
     index: join(root, 'index.md'),
@@ -99,21 +97,71 @@ export function archivePaths(): {
 }
 
 /**
- * 本轮要注入的档案片段。
+ * 本轮要注入的档案片段 **及其状态**（24 号稿 R1 / R2）。
+ *
+ * ## 为什么返回状态而不只是字符串
+ *
+ * 读不到档案时参谋会一本正经地答「档案里没有依据」——这句话本身是对的，
+ * 但用户无从分辨「档案里确实没这条」与「档案压根没被读到」。前者是参谋在
+ * 如实回答，后者是功能坏了，界面却完全一样（21 号稿缺口 2a）。
+ *
+ * 状态里只放**用户能据此行动**的三项：缺失、截断、字节数。不放路径——
+ * 路径是排障信息，塞进对话只会让用户更困惑。
+ *
+ * ## 截断
+ *
+ * `config.json` 的 `ledger.indexMaxLines` 在此生效（R1）。超限时保留前 N 行
+ * 并追加一行说明，让模型知道「你看到的不是全量」，而不是把残缺索引当成全部。
+ */
+export interface StaffMemory {
+  /** 本轮注入的正文（可为空串，表示本轮没有档案） */
+  content: string;
+  /** 档案缺失或索引为空 —— 与「有档案但没这条」是两件事，必须能区分 */
+  missing: boolean;
+  /** 是否按 `indexMaxLines` 截断过 */
+  truncated: boolean;
+  /** 生效的行数上限（提示文案里要写出来） */
+  maxLines: number;
+}
+
+export async function readStaffMemory(): Promise<StaffMemory> {
+  const paths = await archivePaths();
+  const { indexMaxLines: maxLines } = await loadStaffConfig(paths.root);
+  let raw: string;
+  try {
+    // 异步读：主进程同步 IO 会阻塞主线程（no-fs-sync 门禁）
+    raw = (await readFile(paths.index, 'utf8')).trim();
+  } catch {
+    // 档案目录被用户挪走时，参谋还能当普通顾问用（不抛错打断整轮）
+    return { content: '', missing: true, truncated: false, maxLines };
+  }
+  if (raw === '') return { content: '', missing: true, truncated: false, maxLines };
+
+  const lines = raw.split('\n');
+  if (lines.length <= maxLines) {
+    return { content: raw, missing: false, truncated: false, maxLines };
+  }
+  const kept = lines.slice(0, maxLines).join('\n');
+  return {
+    content: `${kept}\n（索引已截断：本轮只注入前 ${maxLines} 行，完整档案在 index.md）`,
+    missing: false,
+    truncated: true,
+    maxLines,
+  };
+}
+
+/**
+ * 本轮要注入的档案片段（保留旧签名，供既有调用方与测试逐字不变）。
  *
  * 只送**索引层**（`index.md`）而不是全量：档案会一直变厚，全量注入会让每轮
  * 都贵且模糊；索引是手工维护、≤200 行、每条一句话的检索入口。具体条目由
  * 参谋在会话内按需自己读（它有这个目录的读权限）。
  *
  * 读不到时返回空串——空串让提示词逐字不变，等于「本轮没有档案」。
- * 这比抛错打断整轮好：档案目录被用户挪走时，参谋还能当普通顾问用。
+ * 需要状态的地方用 `readStaffMemory`。
  */
-export function staffMemoryBlock(): string {
-  try {
-    return readFileSync(archivePaths().index, 'utf8').trim();
-  } catch {
-    return '';
-  }
+export async function staffMemoryBlock(): Promise<string> {
+  return (await readStaffMemory()).content;
 }
 
 /** 注入日志单文件上限。超过就轮转，只留上一份 */
@@ -138,16 +186,20 @@ const INJECTION_LOG_MAX = 2 * 1024 * 1024;
  * 写日志失败不该打断整轮对话。日志是审计设施，不是业务前提——
  * 这与 `staffMemoryBlock` 读不到时返回空串是同一条原则。
  */
-export function logInjection(content: string, meta: { sessionId?: string } = {}): void {
+export async function logInjection(
+  content: string,
+  meta: { sessionId?: string } = {},
+): Promise<void> {
   try {
-    const paths = archivePaths();
+    const paths = await archivePaths();
     // 档案目录可能还不存在（全新安装、用户从未建过档案）。不先建目录的话
-    // appendFileSync 会失败，而失败又会被下面的 catch 吞掉——日志看起来
-    // 在写，实际一条没有。这正是「审计设施静默失效」，比不写更糟。
-    mkdirSync(paths.root, { recursive: true });
+    // 追加会失败，而失败又会被下面的 catch 吞掉——日志看起来在写，
+    // 实际一条没有。这正是「审计设施静默失效」，比不写更糟。
+    await mkdir(paths.root, { recursive: true });
     const file = paths.injectionLog;
     try {
-      if (statSync(file).size > INJECTION_LOG_MAX) renameSync(file, `${file}.1`);
+      const info = await stat(file);
+      if (info.size > INJECTION_LOG_MAX) await rename(file, `${file}.1`);
     } catch {
       // 文件还不存在，或改名失败：都不影响本次写入
     }
@@ -155,7 +207,7 @@ export function logInjection(content: string, meta: { sessionId?: string } = {})
     const entry =
       `\n=== ${new Date().toISOString()} session=${meta.sessionId ?? '-'} ` +
       `bytes=${Buffer.byteLength(content, 'utf8')} ===\n${head}\n`;
-    appendFileSync(file, entry, 'utf8');
+    await appendFile(file, entry, 'utf8');
   } catch {
     // 审计设施失败不打断业务
   }
@@ -172,6 +224,14 @@ const REJECTED_MODES = new Set(['execute', 'pipeline']);
  *   真正拦住它的是「写档必须绑定 projectPath」，而参谋的 projectPath 恒为
  *   null——一旦哪天那条约束放宽，参谋就静默获得了改文件能力。
  * - `pipeline`：单成员跑流水线只会在「执行者 / 审查者」之间死循环。
+ *
+ * ## 为什么不拦 debate / rebut（24 号稿 R4 的裁定）
+ *
+ * 17 号稿 §C.6 的表格写过「这两档一律拒绝」，同一节的逐档说明却标它们可跑——
+ * 规格自相矛盾。裁定是**回落而不拒绝**：这两档不是危险动作，参谋会话里出现
+ * 通常只是渲染层带上了项目群的残留偏好（见 `staff-round-cap-exemption`
+ * 那条用例的现场）。报错会让用户在参谋里莫名被拦，而参谋界面没有切档入口，
+ * 他连「改回交流档」都做不到。回落路径在 `chat.ts`（`mode` 置 undefined）。
  */
 export function staffModeRejection(
   isStaff: boolean,
@@ -185,15 +245,22 @@ export function staffModeRejection(
  * 参谋会话要追加的轮次参数；群聊返回空对象。
  *
  * 返回空对象是刻意的：展开它等于什么都没加，群聊的提示词与旧行为**逐字相同**。
+ *
+ * `staffMemory` 是只读的状态回执，**不进提示词**：它给 `chat.ts` 判断要不要
+ * 发降级提示用（24 号稿 R2）。群聊侧仍然只有空对象，语义不变。
  */
-export function staffRoundOpts(db: Db, isStaff: boolean): {
+export async function staffRoundOpts(
+  db: Db,
+  isStaff: boolean,
+): Promise<{
   workDir?: string;
   memoryBlock?: string;
-} {
+  staffMemory?: StaffMemory;
+}> {
   if (!isStaff) return {};
-  const memoryBlock = staffMemoryBlock();
+  const memory = await readStaffMemory();
   // 留痕只写不读，返回值与不写日志时**完全一致**——群聊侧的空对象语义
   // 也不能被这条副作用改变。
-  logInjection(memoryBlock);
-  return { workDir: chiefOfStaffDir(), memoryBlock };
+  logInjection(memory.content);
+  return { workDir: await chiefOfStaffDir(), memoryBlock: memory.content, staffMemory: memory };
 }

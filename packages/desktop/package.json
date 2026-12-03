@@ -130,7 +130,7 @@
       "!tsconfig*.json",
       "!*.tsbuildinfo",
       "!vitest.config.*",
-      "!*.map",
+      "!**/*.map",
       "!packages",
       "!packages/**"
     ],
@@ -175,6 +175,14 @@
       "**/*.node",
       "**/node_modules/@zh/kernel/dist/assets/**"
     ],
+    "electronFuses": {
+      "runAsNode": true,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "npmRebuild": false
   }
 }

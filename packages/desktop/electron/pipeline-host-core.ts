@@ -218,10 +218,11 @@ export function ensurePipelineWorker(): ChildProcess {
       // 子进程据此加载云端同步的 45 条活跃规则（guard 6 + inspect 19 + security 20），
       // 无缓存时回退内置模板。
       ZH_SOP_CACHE_DIR: path.join(app.getPath('userData'), 'sop-cache'),
-      NODE_OPTIONS: [process.env.NODE_OPTIONS, '--max-old-space-size=4096']
-        .filter(Boolean)
-        .join(' '),
     },
+    // 堆上限走 execArgv 而不是 NODE_OPTIONS：打包后的 Electron 关掉了
+    // enableNodeOptionsEnvironmentVariable fuse（防外部通过环境变量注入运行时参数），
+    // 该开关下子进程读不到 NODE_OPTIONS，4GB 堆会静默失效、大项目体检测试直接 OOM。
+    execArgv: ['--max-old-space-size=4096'],
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     detached: process.platform !== 'win32',
   });

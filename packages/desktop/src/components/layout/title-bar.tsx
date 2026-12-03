@@ -123,10 +123,11 @@ export function TitleBar({
     >
       {/* 左：红绿灯占位 + LOGO + 名称。
           这里不用 `gap`：占位块自己就承担了「内容到边缘的距离」，加 gap 会让左边的空隙
-          比右侧的 pr-3 大出一截（曾实测 24 vs 12），左右看着不对称 */}
+          比右侧的 pr-3 大出一截（曾实测 24 vs 12），左右看着不对称。
+          LOGO 走 `textAligned`：盾牌墨迹在视框里偏下，不补偿会比名称低半个像素 */}
       <div className="flex items-center" style={{ WebkitAppRegion: 'drag' }}>
         <div style={{ width: brandContentLeftInset(maximized), flexShrink: 0 }} />
-        <ShieldLogo size={18} />
+        <ShieldLogo size={18} textAligned />
         <span
           style={{ fontSize: 'var(--zh-font-md)', fontWeight: 600, letterSpacing: 0.5, marginLeft: 8 }}
         >

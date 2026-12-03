@@ -1,9 +1,49 @@
 import type { ReactNode } from 'react';
 
+/**
+ * 盾牌墨迹在 24×24 视框里**本身就不垂直居中**：顶边起笔 y=2、尖底 y=23.5，
+ * 墨迹包围盒中心 12.75 ≠ 盒中心 12。所以 `align-items: center` 只对齐了盒子，
+ * 墨迹相对同排文字是偏的。
+ *
+ * ⚠️ 这里的方向**必须靠真实应用的实拍来定**，不能靠几何推算：
+ * 第一版按「墨迹偏下」推算成上移，结果在真机上是反的 —— 肉眼更歪。
+ * 原因是文字那一侧的墨迹中心由字体决定（Tailwind 的 `font-sans` 落到
+ * `ui-sans-serif`/SF，不是 Hand 写死的中文字体），字体墨迹在行盒里并不居中，
+ * 两者叠加后净偏差是「LOGO 偏上」。
+ *
+ * 实测方法：启动打包后的真实 Electron 应用，`Emulation.setDeviceMetricsOverride`
+ * 设 dpr=4 让文字按 4× 重新栅格化，然后逐值扫描 LOGO 位移、按覆盖度加权算重心。
+ * 文字重心恒定 20.82，LOGO 未位移时 20.41（偏高 0.41px）：
+ *
+ *   dy = -0.50 → 19.91（偏高 0.90，第一版就是这个错误方向）
+ *   dy = +0.35 → 20.72（偏高 0.09）
+ *   dy = +0.45 → 20.80（偏高 0.02）  ← 采用
+ *   dy = +0.50 → 20.91（偏低 0.10）
+ *
+ * 0.45/18 按尺寸等比缩放：侧边栏 18px 与品牌栏同为 18px 处处对齐，大尺寸也不会过冲。
+ */
+const INK_DROP_PER_PX = 0.45 / 18;
+
 // 盾牌Logo：白色线条盾牌 + 代码箭头 <-（品牌唯一 LOGO）
-export function ShieldLogo({ size = 24 }: { size?: number }) {
+export function ShieldLogo({
+  size = 24,
+  textAligned = false,
+}: {
+  size?: number;
+  /**
+   * 与文字并排成「LOGO + 名称」时的光学对齐补偿（见 `INK_DROP_PER_PX`）。
+   * 独立/大尺寸展示（欢迎页、屏保）不需要，保持几何居中。
+   */
+  textAligned?: boolean;
+}) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      style={textAligned ? { transform: `translateY(${(size * INK_DROP_PER_PX).toFixed(2)}px)` } : undefined}
+    >
       {/* 盾牌外框 */}
       <path
         d="M12 2L3 6.5V12C3 17.25 6.84 22.09 12 23.5C17.16 22.09 21 17.25 21 12V6.5L12 2Z"

@@ -19,7 +19,7 @@ export function SidebarHeader({ onClose }: { onClose: () => void }) {
       style={{ height: 56 }}
     >
       <div className="flex items-center gap-2">
-        <ShieldLogo size={18} />
+        <ShieldLogo size={18} textAligned />
         <span className="text-sm font-semibold text-zh-ink">{t('layout.sidebarTitle')}</span>
       </div>
       <button

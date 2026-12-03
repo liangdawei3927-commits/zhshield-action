@@ -132,7 +132,14 @@
       "!vitest.config.*",
       "!**/*.map",
       "!packages",
-      "!packages/**"
+      "!packages/**",
+      "!**/@zh/*/src/**",
+      "!**/@zh/*/test-fixtures/**",
+      "!**/@zh/*/fixtures/**",
+      "!**/@zh/*/e2e/**",
+      "!**/@zh/*/scripts/**",
+      "!**/@zh/*/coverage/**",
+      "!**/@zh/*/vitest.config.ts"
     ],
     "mac": {
       "category": "public.app-category.developer-tools",

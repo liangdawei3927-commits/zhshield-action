@@ -262,6 +262,22 @@ describe('输入区：会话模式（下拉）', () => {
     expect(html({ mode: 'rebut' })).toContain('会话模式：反驳，点击选择');
     expect(html({ mode: 'execute' })).toContain('会话模式：执行，点击选择');
   });
+
+  it('参谋单聊（solo）：模式胶囊与「收束」都不渲染，只留发送 / 中止', () => {
+    // 模式只属于多模型讨论。参谋会话在主进程里一律回落成无模式
+    // （`normalizeStaffMode` 的调用点见 chat.ts），留着胶囊等于给用户一个
+    // 点了不生效的开关；「收束」对一对一对话只会产出一份凭空捏的三项结论。
+    const idle = html({ solo: true });
+    expect(idle).not.toContain('会话模式：');
+    expect(idle).toContain('aria-label="发送"');
+
+    const busy = html({ solo: true, running: true });
+    expect(busy).not.toContain('收束本轮讨论');
+    expect(buttonTag(busy, 'aria-label="中止本轮讨论"')).not.toContain('disabled=""');
+    // 不 solo 时这两样照旧（群聊一侧不受影响）
+    expect(html()).toContain('会话模式：交流');
+    expect(html({ running: true })).toContain('收束本轮讨论');
+  });
 });
 
 describe('输入区：运行模式下拉（默认规划模式）', () => {

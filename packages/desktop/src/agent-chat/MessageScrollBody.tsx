@@ -100,8 +100,11 @@ export function MessageScrollBody({
         {/* 执行 / 流水线的工作台跟在最后一条消息下面，而不是钉在顶部：
             它描述的是「这一轮在干什么」，读起来本就该接在发言之后；
             置顶时它顶着聊天记录、和正文割裂（用户 2026-12-02 的反馈）。
-            开合与栏头都在组件内部，这里只负责带上当前这轮的数据。 */}
-        {chat.mode !== 'execute' && chat.mode !== 'pipeline' ? null : (
+            开合与栏头都在组件内部，这里只负责带上当前这轮的数据。
+            参谋单聊一律不渲染：模式是应用级偏好，用户上次在项目群选了执行档时
+            切回参谋仍会读到 `mode === 'execute'`，而主进程已把它回落成无模式 ——
+            留着会让参谋窗口凭空挂一块「执行工作台」。 */}
+        {solo || (chat.mode !== 'execute' && chat.mode !== 'pipeline') ? null : (
           <div className="mt-3.5">
             <ExecuteWorkbench
               progress={chat.toolProgress}

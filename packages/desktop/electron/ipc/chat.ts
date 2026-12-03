@@ -301,15 +301,18 @@ async function handleSend(
     session,
   });
   // 脏值在 IPC 边界归一化；缺省保持 undefined，让旧调用方的提示词逐字不变
-  const mode = payload.mode === undefined ? undefined : normalizeSessionMode(payload.mode);
+  const requestedMode = payload.mode === undefined ? undefined : normalizeSessionMode(payload.mode);
+  // 档位校验必须看到**用户请求的**模式：提前兜底成 undefined 会让「参谋 + 执行档」被静默放行
+  const modeRejection = staffModeRejection(staffSession, requestedMode);
+  if (modeRejection) return { ok: false, error: modeRejection };
+  // 参谋回落成「无模式」：轮次上限 / 自动续跑 / 收敛判定 / 收束轮都是为多模型辩论设计的，
+  // 而模式是应用级偏好，用户上次在项目群选的「辩论」会被渲染层一并带上来
+  const mode = staffSession ? undefined : requestedMode;
   // @ 提及既可能来自输入框的显式选择，也可能来自正文里的 @名字
   const mention = [...new Set([...(payload.mention ?? []), ...parseMentions(text, agents)])];
   // 执行档只允许一个执行者：多人同时改同一工作区会互相覆盖
   const speakers = pickSpeakersForMode(mode, agents, mention);
   if (speakers.length === 0) return { ok: false, error: '没有可发言的参与者' };
-
-  const modeRejection = staffModeRejection(staffSession, mode);
-  if (modeRejection) return { ok: false, error: modeRejection };
 
   void runAutoDiscussion({
     startingRound,
@@ -436,11 +439,16 @@ async function prepareSend(
   // 有效上限 = 硬顶 + 本会话手动解除的额度。用户点过「再续 10 轮」之后，
   // 这里必须放行 —— 否则解除功能只改了界面，拦截仍按旧上限把人挡在门外
   const roundCap = effectiveRoundCap(getChatSessionRoundCapExtra(db, sessionId));
+  // 参谋不受讨论轮次硬顶约束（`roundBudgetRejection` 的第四参数）。
+  // 判据用会话真正所属的组，不信调用方声称的：与 `upsertAgentFromPayload`
+  // 里那条参谋守卫同一口径。
+  const staffSession = isStaffGroupId(db, getChatSession(db, sessionId)?.group_id);
   // 执行档不套用 10 轮封顶（它有独立的步数保险），故把模式一并传进去
   const capError = roundBudgetRejection(
     startingRound - 1,
     payload.mode === undefined ? undefined : normalizeSessionMode(payload.mode),
     roundCap,
+    staffSession,
   );
   // capReached 让界面知道「这条错误有出路」：把它换成可点的解除按钮，
   // 而不是只给一句红字把人推去新开话题

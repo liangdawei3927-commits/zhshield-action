@@ -344,6 +344,8 @@ function TopicComposer({ p }: { p: TopicPaneProps }) {
       running={chat.running}
       disabled={!chat.activeId}
       mode={chat.mode}
+      // 参谋单聊：模式胶囊与收束都只适用于多模型讨论（主进程也已忽略多出来的模式）
+      solo={p.solo}
       permission={chat.permission}
       disclaimer={composerDisclaimer(chat.permission, t)}
       onDraft={p.setDraft}

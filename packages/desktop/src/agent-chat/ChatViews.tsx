@@ -85,6 +85,7 @@ function SendPauseButton({
   canSend,
   running,
   disabled,
+  solo,
   onSend,
   onStop,
   onConclude,
@@ -93,6 +94,8 @@ function SendPauseButton({
   running: boolean;
   /** 没有活跃会话时为 true：两种状态都不可点（不是「讨论中」那种可暂停） */
   disabled: boolean;
+  /** 参谋单聊：没有「多方论证」可收束，只留中止 */
+  solo: boolean;
   onSend: () => void;
   onStop: () => void;
   onConclude: () => void;
@@ -101,17 +104,20 @@ function SendPauseButton({
     return (
       <span className="inline-flex items-center gap-1">
         {/* 收束与中止必须分开：前者保住已等到的内容并出三项结论，后者直接丢半截。
-            只给一颗按钮的话，用户想「别再吵了、给我结论」时只能点暂停，结论就没了。 */}
-        <button
-          type="button"
-          onClick={onConclude}
-          disabled={disabled}
-          title="收束（停下论证，产出结论 / 分歧清单 / 下一步）"
-          aria-label="收束本轮讨论"
-          className={CONCLUDE_BTN}
-        >
-          收束
-        </button>
+            只给一颗按钮的话，用户想「别再吵了、给我结论」时只能点暂停，结论就没了。
+            参谋单聊没有多方分歧可收，收束对它只会产出一份凭空捏的三项结论。 */}
+        {!solo && (
+          <button
+            type="button"
+            onClick={onConclude}
+            disabled={disabled}
+            title="收束（停下论证，产出结论 / 分歧清单 / 下一步）"
+            aria-label="收束本轮讨论"
+            className={CONCLUDE_BTN}
+          >
+            收束
+          </button>
+        )}
         <button
           type="button"
           onClick={onStop}
@@ -194,6 +200,7 @@ function ComposerToolbar({
   permission,
   writing,
   mode,
+  solo,
   canSend,
   running,
   picking,
@@ -212,6 +219,8 @@ function ComposerToolbar({
   permission: ChatPermission;
   writing: boolean;
   mode: ChatSessionMode;
+  /** 参谋单聊：一对一没有「这一轮在干什么」，模式胶囊与收束都不适用 */
+  solo: boolean;
   canSend: boolean;
   running: boolean;
   picking: boolean;
@@ -236,11 +245,15 @@ function ComposerToolbar({
       />
       <MentionPicker agents={agents} mention={mention} onChange={onMention} />
       <span className="ml-auto inline-flex max-w-full flex-wrap items-center justify-end gap-2">
-        <SessionModePicker mode={mode} writing={writing} onMode={onMode} />
+        {/* 模式胶囊只属于多模型讨论。参谋会话在它上面选出来的「辩论 / 反驳」
+            主进程一律回落成无模式（`normalizeStaffMode`），留着它等于给用户
+            一个点了不生效的开关。 */}
+        {!solo && <SessionModePicker mode={mode} writing={writing} onMode={onMode} />}
         <SendPauseButton
           canSend={canSend}
           running={running}
           disabled={disabled}
+          solo={solo}
           onSend={onSend}
           onStop={onStop}
           onConclude={onConclude}
@@ -258,6 +271,8 @@ export interface ChatComposerProps {
   running: boolean;
   disabled: boolean;
   mode: ChatSessionMode;
+  /** 参谋单聊：隐藏模式胶囊与收束（两者都只适用于多模型讨论） */
+  solo?: boolean;
   permission: ChatPermission;
   /** 当前档位对应的说明文案；空串表示不渲染说明行（默认规划档） */
   disclaimer: string;
@@ -289,7 +304,7 @@ export interface ChatComposerProps {
 
 /** 底部输入区：权限档位 + @ 指定发言人 + 发言模式 + 附件 + 文本框，全部收进一张卡片 */
 export function ChatComposer(props: ChatComposerProps) {
-  const { agents, draft, mention, running, disabled, mode, permission } = props;
+  const { agents, draft, mention, running, disabled, mode, solo = false, permission } = props;
   const { disclaimer, placeholder, onDraft, onMention } = props;
   const { onMode, onPermission, onSend, onStop, onConclude } = props;
   const { attachments = [], projectPath, picking = false } = props;
@@ -330,6 +345,7 @@ export function ChatComposer(props: ChatComposerProps) {
           permission={permission}
           writing={writing}
           mode={mode}
+          solo={solo}
           canSend={canSend}
           running={running}
           picking={picking}

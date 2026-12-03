@@ -86,6 +86,22 @@ describe('会话模式：递进与轮次', () => {
     expect(isRoundCapReached(CHAT_MAX_ROUNDS)).toBe(true);
   });
 
+  it('参谋会话不受讨论轮次硬顶约束（2026-12-03 用户报障）', () => {
+    // 参谋是永久单会话（参谋群不可删、一个群 = 一个会话），没有「新开话题」这条出路。
+    // 用户实测聊到第 16 句就被拦住，点过一次「再续 10 轮」后又在 20 轮卡住。
+    // 10 轮封顶挡的是多模型辩论停不下来地烧钱，不该继承到 1 对 1 顾问身上。
+    const staff = true;
+    expect(roundBudgetRejection(CHAT_MAX_ROUNDS, 'exchange', CHAT_MAX_ROUNDS, staff)).toBeNull();
+    expect(roundBudgetRejection(200, 'exchange', CHAT_MAX_ROUNDS, staff)).toBeNull();
+    // 即使误传了执行档，参谋也应先被豁免（不落进「40 步仍未完成」那句）
+    expect(roundBudgetRejection(CHAT_EXECUTE_MAX_STEPS, 'execute', CHAT_MAX_ROUNDS, staff)).toBeNull();
+    // 群聊一侧不受影响：缺省参数逐字维持旧行为
+    expect(roundBudgetRejection(CHAT_MAX_ROUNDS, 'exchange', CHAT_MAX_ROUNDS, false)).toContain(
+      '不再接收新发言',
+    );
+    expect(roundBudgetRejection(CHAT_MAX_ROUNDS, 'exchange')).toContain('不再接收新发言');
+  });
+
   it('换话题时执行档降回交流，其余档原样保留', () => {
     // 执行档会顺带把权限抬到可改代码；换话题时权限被强制退回只讨论，
     // 模式若留在「执行」，界面就成了「执行 + 只讨论」这种自相矛盾的组合

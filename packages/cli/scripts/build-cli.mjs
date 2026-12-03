@@ -15,7 +15,7 @@
 import { build } from 'esbuild';
 import { resolve, dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -48,7 +48,22 @@ const buildOptions = {
   target: 'node20',
   format: 'cjs',
   outfile: resolve(pkgRoot, 'dist/zhshield.js'),
-  sourcemap: true,
+  // 不产出 sourcemap：dist/ 随 npm 包与 GitHub Action 公开分发，39MB 的 .map
+  // 等于把全部源码原样交出去（2026-12-03 实测：443 个源文件的完整映射）。
+  //
+  // minify 的目的是去掉 esbuild 的**模块路径注释**：不开时每个模块前都会留
+  // 一行 `// ../shared/src/xxx.ts`，实测 366 条，等于把整棵目录结构送出去。
+  // 实测对照（同样的输入）：
+  //   baseline → 含 "// two.ts" = true，含 "// mod-a.ts" = true
+  //   minify   → 两者均为 false
+  // 顶层导出名（CommonJS 的 API 面）仍保留，那是对外契约，不能也不该抹掉。
+  //
+  // 安全性：全仓无 eval / new Function，`.name` 仅用于文件条目等数据对象，
+  // 无函数名反射，故压缩不会改变行为。
+  // 源码指纹（computeSourceHash）只取 metafile 的 inputs，与是否 minify 无关，
+  // 所以 verify-dist-fresh 的判据不受影响。
+  sourcemap: false,
+  minify: true,
   plugins: [zhSourcePlugin],
   absWorkingDir: pkgRoot,
 };
@@ -98,13 +113,29 @@ await build({
 
 // SOP 规则以文件系统目录形式被运行时加载（非 import），esbuild 不会自动打包。
 // 必须随 bundle 复制到 dist/sop，否则干净容器（无 monorepo 源码）下规则加载失败。
+//
+// 只复制 presets/sop-templates 下的规则文件（52 个 .yml），不整树 cp -r：
+// kernel/src/sop 里还有 54 个 .ts 源码（loader、cache、sync 等实现），整树复制会
+// 把源码随 npm 包一起发出去，而运行时只读 yml（见 cli/src/sop-dir.ts 的
+// resolveBundledSopDir 与 kernel 的 sop-loader 默认规则目录）。2026-12-03 实测
+// dist/sop 里 54 个 .ts 全是死重量。
+//
+// 目录结构保持原样（presets/sop-templates/<domain>/<action>/*.yml），因为
+// resolveBundledSopDir 依赖这一层级，sop-sync-compare 也按相对路径比对。
 const sopSrc = resolve(pkgRoot, '..', 'kernel', 'src', 'sop');
+const sopPresets = resolve(sopSrc, 'presets');
 const sopDst = resolve(pkgRoot, 'dist', 'sop');
-if (existsSync(sopSrc)) {
+if (existsSync(sopPresets)) {
   rmSync(sopDst, { recursive: true, force: true });
-  mkdirSync(sopDst, { recursive: true });
-  cpSync(sopSrc, sopDst, { recursive: true });
-  console.log(`[build] SOP rules copied: ${sopSrc} -> ${sopDst}`);
+  cpSync(sopPresets, resolve(sopDst, 'presets'), {
+    recursive: true,
+    // 白名单：只放 .yml 规则，.ts 实现与其它任何文件都不随发布产物外发。
+    // 整棵 presets/ 保留（而非只留 sop-templates）：sop-presets/ 下另有 3 个
+    // 预设 yml，运行时虽只读 sop-templates（见 cli/src/sop-dir.ts），
+    // 但少发它们会无谓改变发布产物形态，不值得冒这个险。
+    filter: (src) => statSync(src).isDirectory() || src.endsWith('.yml'),
+  });
+  console.log(`[build] SOP rules copied: ${sopPresets} -> ${sopDst}`);
 } else {
-  console.warn(`[build] SOP rules source not found, skipped: ${sopSrc}`);
+  console.warn(`[build] SOP rules source not found, skipped: ${sopPresets}`);
 }

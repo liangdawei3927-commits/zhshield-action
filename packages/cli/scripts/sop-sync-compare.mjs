@@ -45,6 +45,34 @@ function collectSopTreeFiles(dir) {
 }
 
 /**
+ * 只收规则文件（.yml），跳过 .ts 实现与其它文件。
+ *
+ * 为什么两侧都用它、不再整树比：build-cli.mjs 早先 `cp -r kernel/src/sop dist/sop`
+ * 把 54 个 .ts 实现文件也随 npm 包发出去，而运行时只读 yml。改成只复制规则后，
+ * 若仍整树比，`dist/sop` 缺 .ts 会被判成「漂移」而永久红灯 —— 判据必须与产物形态
+ * 一致。源码侧同理：比较的语义是「规则是否同步」，不是「每个文件都还在」。
+ *
+ * 安全属性保持不变：目录不存在 / 无任何 yml 照样判失败（见 compareSopTrees 的
+ * problems 分支），不存在「读不到就当作没问题」的路径。
+ * @param {string} dir
+ * @returns {string[]}
+ */
+function collectSopRuleFiles(dir) {
+  /** @type {string[]} */
+  const files = [];
+  /** @param {string} current */
+  const walk = (current) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const full = join(current, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && entry.name.endsWith('.yml')) files.push(relative(dir, full));
+    }
+  };
+  walk(dir);
+  return files.sort();
+}
+
+/**
  * 单个文件的 SHA-256 摘要（按原始字节比较，不做换行归一化：
  * 两侧都由同一个 git checkout 产出，换行策略一致）。
  * @param {string} filePath
@@ -56,12 +84,13 @@ function sha256(filePath) {
 
 /**
  * @param {string} dir
+ * @param {(dir: string) => string[]} [collect] 收集策略，默认整树
  * @returns {Map<string, string>} 相对路径 → 摘要
  */
-function snapshot(dir) {
+function snapshot(dir, collect = collectSopTreeFiles) {
   /** @type {Map<string, string>} */
   const map = new Map();
-  for (const rel of collectSopTreeFiles(dir)) map.set(rel, sha256(join(dir, rel)));
+  for (const rel of collect(dir)) map.set(rel, sha256(join(dir, rel)));
   return map;
 }
 
@@ -93,8 +122,9 @@ export function compareSopTrees(srcDir, dstDir) {
     return { ok: false, checked: 0, missing: [], extra: [], differing: [], problems };
   }
 
-  const src = snapshot(srcDir);
-  const dst = snapshot(dstDir);
+  // 两侧都只比规则文件：源码侧的 .ts 实现不随产物发布，纳入比较必然假红。
+  const src = snapshot(srcDir, collectSopRuleFiles);
+  const dst = snapshot(dstDir, collectSopRuleFiles);
   if (src.size === 0) {
     return {
       ok: false,
@@ -102,7 +132,7 @@ export function compareSopTrees(srcDir, dstDir) {
       missing: [],
       extra: [],
       differing: [],
-      problems: [`源码目录为空（读不到任何文件，不可判为同步）: ${srcDir}`],
+      problems: [`源码目录下没有任何 .yml 规则文件（不可判为同步）: ${srcDir}`],
     };
   }
 

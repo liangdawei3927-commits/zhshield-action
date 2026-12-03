@@ -58,7 +58,7 @@ afterAll(() => {
 });
 
 describe('规则资产 dist/sop 同步门禁', () => {
-  it('签入的 dist/sop 与 kernel/src/sop 完全一致（样本自证）', () => {
+  it('签入的 dist/sop 规则与 kernel/src/sop 完全一致（样本自证）', () => {
     const result = compareSopTrees(SOP_SRC, SOP_DST);
 
     // 样本自证：不打印数量就判"通过"，无法区分"真同步"和"两边都没读到"
@@ -66,7 +66,9 @@ describe('规则资产 dist/sop 同步门禁', () => {
       `[sop-dist-sync] 比较 ${result.checked} 个文件；漂移 ${result.differing.length} / ` +
         `缺失 ${result.missing.length} / 多余 ${result.extra.length}`,
     );
-    expect(result.checked).toBeGreaterThanOrEqual(90);
+    // 门槛必须是「规则文件数」，不能沿用 90：判据自 2026-12-03 起只比 .yml
+    // （dist/sop 不再携带 54 个 .ts 实现），当前为 52 个。定成 90 会永久红。
+    expect(result.checked).toBeGreaterThanOrEqual(50);
 
     const problems = describeSopSyncProblems(result);
     expect(problems).toEqual([]);

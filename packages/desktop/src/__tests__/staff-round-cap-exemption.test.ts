@@ -36,8 +36,18 @@ const hoisted = vi.hoisted(() => ({
   handlers: new Map<string, Handler>(),
   db: null as Database.Database | null,
   /** 每次 runRound 收到的开轮参数：`mode` 是「参谋有没有继承全局偏好」的证据 */
-  rounds: [] as Array<{ mode?: string; round?: number; autoTurn?: boolean }>,
+  rounds: [] as Array<{ mode?: string; round?: number; autoTurn?: boolean; closing?: boolean }>,
   home: '',
+  /**
+   * 每个用例一个**独立窗口 id**。
+   *
+   * `chat:send` 的并发槽位按窗口登记（`RunningRegistry`），而它挂在模块作用域、
+   * 跨用例存活。`handleSend` 是 `void runAutoDiscussion(...)` 之后立刻返回的，
+   * 槽位要等后台讨论自然结束才释放 —— 固定用 id: 1 的话，上一个用例没跑完的
+   * 讨论会让下一个用例拿到「上一轮还在进行」，红得像是产品缺陷。
+   * 真实场景里不同窗口本就互不影响，按用例分 id 同时也更接近实况。
+   */
+  winId: 0,
 }));
 
 vi.mock('electron', () => ({
@@ -46,7 +56,7 @@ vi.mock('electron', () => ({
   },
   BrowserWindow: {
     fromWebContents: () => ({
-      id: 1,
+      id: hoisted.winId,
       isDestroyed: () => false,
       webContents: { send: () => {} },
     }),
@@ -76,8 +86,18 @@ vi.mock('../../electron/ipc/chat-judge', () => ({
 }));
 
 vi.mock('../../electron/ipc/chat-round', () => ({
-  runRound: async (opts: { mode?: string; round?: number; autoTurn?: boolean }) => {
-    hoisted.rounds.push({ mode: opts.mode, round: opts.round, autoTurn: opts.autoTurn });
+  runRound: async (opts: {
+    mode?: string;
+    round?: number;
+    autoTurn?: boolean;
+    closing?: boolean;
+  }) => {
+    hoisted.rounds.push({
+      mode: opts.mode,
+      round: opts.round,
+      autoTurn: opts.autoTurn,
+      closing: opts.closing,
+    });
     // 交流档一轮即止：空摘要不会触发自动续跑
     return { costUsd: 0, tokens: 0, allFailed: false, messages: [], changedFiles: 0 };
   },
@@ -88,8 +108,12 @@ import { createChatSession, getChatSession, initDatabase, setChatSessionRound } 
 import { ensureStaffGroup } from '../../electron/ipc/staff-group';
 
 let dir: string;
+/** 逐用例递增，见 `hoisted.winId` 的说明 */
+let nextWinId = 1;
 
 beforeEach(() => {
+  hoisted.winId = nextWinId;
+  nextWinId += 1;
   dir = mkdtempSync(join(tmpdir(), 'zh-staff-cap-'));
   hoisted.home = dir;
   hoisted.db = initDatabase({
@@ -157,6 +181,35 @@ describe('参谋不受讨论轮次硬顶约束', () => {
     const res = await send(sessionId, 'execute');
     expect(res.ok).toBe(false);
     expect(hoisted.rounds).toHaveLength(0);
+  });
+
+  /**
+   * 深轮次不会把参谋变成「收束轮」。
+   *
+   * 豁免只解开了拦截，轮次计数器仍在往上加（它同时是历史徽标的数据源）。
+   * 而 `roundPhase(undefined, round, cap)` 在 round ≥ cap 时返回 `closing` ——
+   * 一旦这条 `closing` 漏进开轮参数，参谋就会被要求「只出三项结论」，这是个
+   * 比拦截更隐蔽的问题：用户发得出消息，但答复变成总结腔。
+   *
+   * 拦住它的是模式回落（`mode === undefined` 时提示词段与轮次广播都短路），
+   * 而这两处短路都在**别的模块**里 —— 所以用开轮参数把它钉在回归里。
+   */
+  it('轮次已过上限时，开轮参数仍不带「收束」标记', async () => {
+    const sessionId = seedStaffSession(16);
+    const res = await send(sessionId, 'debate');
+
+    expect(res.ok, `第 17 句被拦：${String(res.error)}`).toBe(true);
+    expect(hoisted.rounds).toHaveLength(1);
+    expect(hoisted.rounds[0].mode).toBeUndefined();
+    expect(hoisted.rounds[0].closing).not.toBe(true);
+  });
+
+  it('第 200 句同样不带「收束」标记：深轮次与收束无关', async () => {
+    const sessionId = seedStaffSession(200);
+    await send(sessionId, 'debate');
+
+    expect(hoisted.rounds).toHaveLength(1);
+    expect(hoisted.rounds[0].closing).not.toBe(true);
   });
 });
 

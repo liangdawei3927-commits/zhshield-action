@@ -345,6 +345,110 @@ describe('参谋历史里的错误身份声明清理', () => {
 });
 
 /**
+ * session 快照同步（2026-12-03「重启还是不行」的根因修复）。
+ *
+ * ## 为什么模板升了、参谋还在说错话
+ *
+ * 发送路径读 `chat_agent` 快照，不读 `chat_group_member` 模板。模板升到 V3，
+ * 老 session 里的快照仍是 V2；CLI 会话（`agent_session_id` 指向的那条）内部
+ * 还固化了 V2 和全部历史。所以同步必须**独立**于模板升级——真库现场就是
+ * 「模板已 V3、快照仍 V2」，靠模板升级命中来触发同步永远不会发生。
+ */
+describe('参谋 session 快照同步', () => {
+  const SESSION = 'chat_test_snap_session';
+  const V2_REAL = readFileSync(join(__dirname, 'fixtures/staff-prompt-v2.txt'), 'utf8');
+  const seedAgent = (
+    sessionId: string,
+    prompt: string,
+    key: string | null,
+    agentKey = 'chief',
+  ) =>
+    db
+      .prepare(
+        'INSERT INTO chat_agent (session_id, agent_key, provider, name, duty, system_prompt, agent_session_id, role) ' +
+          "VALUES (?,?,?,?,?,?,?,'advisor')",
+      )
+      .run(sessionId, agentKey, 'deepseek', '参谋', '常驻参谋', prompt, key);
+  beforeEach(() => {
+    ensureStaffGroup(db);
+    db.prepare('INSERT INTO chat_session (id, title, group_id) VALUES (?,?,?)').run(
+      SESSION,
+      '旧会话',
+      STAFF_GROUP_ID,
+    );
+  });
+  const readAgent = (sessionId = SESSION) =>
+    db
+      .prepare('SELECT system_prompt, agent_session_id FROM chat_agent WHERE session_id = ? AND agent_key = ?')
+      .get(sessionId, 'chief') as { system_prompt: string; agent_session_id: string | null };
+
+  it('模板已是 V3、快照还是 V2（真库现场）→ 快照拉到 V3，CLI 钥匙作废', () => {
+    seedAgent(SESSION, V2_REAL, 'session-old-cli-key');
+
+    ensureStaffGroup(db);
+
+    const row = readAgent();
+    expect(row.system_prompt).toContain(GREETING);
+    expect(row.system_prompt).not.toContain('我跑在 X 通道上');
+    // 钥匙必须作废：CLI 会话内部固化的还是 V2 + 旧历史，只能弃用重开
+    expect(row.agent_session_id).toBeNull();
+  });
+
+  it('快照是 V3 坏版 → 同样升级并作废钥匙', () => {
+    const V3_BROKEN = readFileSync(join(__dirname, 'fixtures/staff-prompt-v3-broken.txt'), 'utf8');
+    seedAgent(SESSION, V3_BROKEN, 'session-broken-key');
+
+    ensureStaffGroup(db);
+
+    const row = readAgent();
+    expect(row.system_prompt).not.toContain('cursor-model');
+    expect(row.agent_session_id).toBeNull();
+  });
+
+  it('用户在 session 里单独调过人格 → 快照与钥匙都不碰', () => {
+    const edited = V2_REAL + '\n另外，请叫我老王。';
+    seedAgent(SESSION, edited, 'session-user-key');
+
+    ensureStaffGroup(db);
+
+    const row = readAgent();
+    expect(row.system_prompt).toBe(edited);
+    expect(row.agent_session_id).toBe('session-user-key');
+  });
+
+  it('其他群的同名旧版 agent 不受影响；已是当前版的幂等', () => {
+    db.prepare('INSERT INTO chat_group (id, project_id, name, announcement) VALUES (?,?,?,?)').run(
+      'g-other',
+      '/proj',
+      '项目群',
+      '',
+    );
+    db.prepare('INSERT INTO chat_session (id, title, group_id) VALUES (?,?,?)').run(
+      'chat_other',
+      '项目会话',
+      'g-other',
+    );
+    seedAgent('chat_other', V2_REAL, 'other-key');
+    seedAgent(SESSION, V2_REAL, 'old-key');
+
+    ensureStaffGroup(db);
+    ensureStaffGroup(db);
+
+    const other = readAgent('chat_other');
+    expect(other.system_prompt).toBe(V2_REAL);
+    expect(other.agent_session_id).toBe('other-key');
+
+    const staff = readAgent();
+    expect(staff.system_prompt).toContain(GREETING);
+    expect(staff.agent_session_id).toBeNull();
+    // 再来一轮不会反复重写（已是当前版，跳过）
+    const before = readAgent().system_prompt;
+    ensureStaffGroup(db);
+    expect(readAgent().system_prompt).toBe(before);
+  });
+});
+
+/**
  * 参谋被删掉之后必须能自己回来（2026-12-02）。
  *
  * ## 现场

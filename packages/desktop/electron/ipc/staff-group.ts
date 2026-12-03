@@ -93,6 +93,7 @@ export function ensureStaffGroup(db: Db): ChatGroupRow {
   const existing = getStaffGroup(db);
   if (existing) {
     upgradeStaffPrompt(db, existing.id);
+    syncStaffSessionSnapshots(db);
     purgeStaffIdentityLies(db);
     return existing;
   }
@@ -235,6 +236,58 @@ function upgradeStaffPrompt(db: Db, groupId: string): void {
 
   db.prepare('UPDATE chat_group_member SET system_prompt = ? WHERE group_id = ? AND agent_key = ?')
     .run(STAFF_SYSTEM_PROMPT, groupId, STAFF_AGENT_KEY);
+}
+
+/**
+ * 把参谋群各 session 里「还是旧默认版」的参战快照拉到当前版，并作废 CLI 钥匙。
+ *
+ * ## 为什么模板升级救不了它（2026-12-03 「重启还是不行」的根因）
+ *
+ * 发送路径读的是 `chat_agent`（session 首次发言时从 `chat_group_member` 拷的
+ * **快照**，`ensureAgents` → `seedFrom`，拷贝后永不同步），不是模板。
+ * `upgradeStaffPrompt` 只动模板：模板升到 V3 后，此前建的 session 里躺着的
+ * 仍是 V2 快照——模板是对的，参谋照样拿 V2 答「我跑在 X 通道上」。
+ * 真库现场：`chat_group_member` 已是 770 字 V3，`chat_agent` id=318 仍是
+ * 758 字 V2（2026-12-02 19:22 拷的）。
+ *
+ * ## 为什么还要作废 `agent_session_id`
+ *
+ * 那把钥匙指向的 CLI 会话在创建时**固化了当时的 system prompt**（V2），
+ * 会话内部还存着全部历史（含「我是 cursor-model」那句）。数据库里把快照
+ * 改成 V3 也改不了 CLI 侧的固化状态——只能弃用旧会话。`agent_session_id`
+ * 置空后，下一轮 CLI 首轮不传 `--session-id`，会以新提示词开一条全新会话
+ * （`agent-channels/deepseek.ts`：从 `session` 行读回新 id 存库）。
+ *
+ * ## 判据
+ *
+ * 只动「快照逐字等于已知默认旧版」的行：用户在某个 session 里单独调过
+ * 人格的（不等于任何默认版），一行都不碰，钥匙也保留。与模板升级的
+ * 「用户改过不覆盖」是同一条约定。
+ */
+function syncStaffSessionSnapshots(db: Db): void {
+  const rows = db
+    .prepare(
+      'SELECT id, system_prompt FROM chat_agent WHERE agent_key = ? ' +
+        'AND session_id IN (SELECT id FROM chat_session WHERE group_id = ?)',
+    )
+    .all(STAFF_AGENT_KEY, STAFF_GROUP_ID) as { id: number; system_prompt: string | null }[];
+
+  // 先把要动的行挑出来，再一次性事务写入：会话可能不止一条（参谋群历史上
+  // 建过多个 session），逐条 prepare + 独立提交既重复编译 SQL 又要各自落盘。
+  const stale = rows.filter(
+    (row) =>
+      row.system_prompt === STAFF_PROMPT_V1 ||
+      row.system_prompt === STAFF_PROMPT_V2 ||
+      row.system_prompt === STAFF_PROMPT_V3_BROKEN,
+  );
+  if (stale.length === 0) return;
+
+  const stmt = db.prepare(
+    'UPDATE chat_agent SET system_prompt = ?, agent_session_id = NULL WHERE id = ?',
+  );
+  db.transaction((targets: readonly number[]) => {
+    for (const id of targets) stmt.run(STAFF_SYSTEM_PROMPT, id);
+  })(stale.map((row) => row.id));
 }
 
 /**

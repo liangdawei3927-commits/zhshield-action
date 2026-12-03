@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @zh-src-hash: 30c09ca75309ef87
+// @zh-src-hash: 62df4c60b7f34cce
 // @zh-src-files: 443
 // 校验：pnpm --filter zhshield-cli verify:dist-fresh（改了 src 必须重建并提交本文件）
 "use strict";
@@ -129,6 +129,12 @@ var init_arch_layers = __esm({
 });
 
 // ../shared/src/capability-registry.ts
+function capabilityLabelKey(id) {
+  return `capability.${id}.label`;
+}
+function capabilitySummaryKey(id) {
+  return `capability.${id}.summary`;
+}
 function implementedCapabilities(domain) {
   return (CAPABILITIES_BY_DOMAIN.get(domain) ?? []).filter((c) => c.status === "implemented");
 }
@@ -4711,6 +4717,138 @@ var init_zh_Hans = __esm({
           }
         }
       },
+      capability: {
+        performance: {
+          "build-config": {
+            label: "\u6784\u5EFA\u914D\u7F6E",
+            summary: "\u538B\u7F29 / sourcemap / mode \u662F\u5426\u5F00\u542F\u4EA7\u7269\u4F18\u5316"
+          },
+          "bundle-size": {
+            label: "\u4EA7\u7269\u4F53\u79EF",
+            summary: "\u5355\u6587\u4EF6\u8FC7\u5927\u3001\u672A\u538B\u7F29\u4E0E\u4EA7\u7269\u4F53\u79EF\u544A\u8B66"
+          },
+          "tree-shaking": {
+            label: "Tree-shaking / \u4EE3\u7801\u5206\u5272",
+            summary: "sideEffects \u7F3A\u5931\u3001\u5168\u91CF\u5F15\u5165\u4E0E chunk \u5212\u5206\u68C0\u67E5"
+          },
+          runtime: {
+            label: "\u8FD0\u884C\u65F6\u53CD\u6A21\u5F0F",
+            summary: "\u5D4C\u5957\u5FAA\u73AF\u3001\u540C\u6B65\u963B\u585E IO \u4E0E ReDoS \u707E\u96BE\u6027\u56DE\u6EAF"
+          },
+          "modern-api": {
+            label: "\u73B0\u4EE3\u5316 API \u63A8\u8350\uFF08.at / spread\uFF09",
+            summary: "\u63A8\u8350 .at / spread \u7B49\u73B0\u4EE3 API \u66FF\u4EE3\u65E7\u5199\u6CD5"
+          },
+          timer: {
+            label: "\u5B9A\u65F6\u5668\u4F18\u5316\uFF08setTimeout / setInterval \u6EE5\u7528\uFF09",
+            summary: "\u68C0\u6D4B setTimeout / setInterval \u6EE5\u7528\u4E0E\u6CC4\u6F0F"
+          }
+        },
+        security: {
+          vuln: {
+            "sql-injection": {
+              label: "SQL \u6CE8\u5165\u68C0\u6D4B",
+              summary: "semgrep \u68C0\u67E5\u62FC\u63A5 SQL \u4E0E\u672A\u53C2\u6570\u5316\u67E5\u8BE2"
+            },
+            xss: {
+              label: "XSS \u68C0\u6D4B",
+              summary: "semgrep \u68C0\u67E5\u672A\u8F6C\u4E49\u8F93\u51FA\u4E0E\u5371\u9669 DOM \u5199\u5165"
+            },
+            "command-injection": {
+              label: "\u547D\u4EE4\u6CE8\u5165\u68C0\u6D4B",
+              summary: "semgrep \u68C0\u67E5\u672A\u6821\u9A8C\u7684\u547D\u4EE4\u62FC\u63A5\u4E0E\u6267\u884C"
+            },
+            csrf: {
+              label: "CSRF \u68C0\u6D4B",
+              summary: "semgrep \u68C0\u67E5\u7F3A\u5C11 CSRF \u9632\u62A4\u7684\u5199\u64CD\u4F5C"
+            },
+            "path-traversal": {
+              label: "\u8DEF\u5F84\u7A7F\u8D8A\u68C0\u6D4B",
+              summary: "semgrep \u68C0\u67E5\u672A\u6821\u9A8C\u7684\u6587\u4EF6\u8DEF\u5F84\u62FC\u63A5"
+            }
+          },
+          secrets: {
+            label: "\u786C\u7F16\u7801\u5BC6\u94A5\u68C0\u6D4B",
+            summary: "gitleaks \u8BC6\u522B\u786C\u7F16\u7801\u5BC6\u94A5\u4E0E\u8BBF\u95EE\u4EE4\u724C"
+          },
+          malware: {
+            label: "\u6076\u610F\u4EE3\u7801\u7279\u5F81\uFF08\u53CD\u5F39 Shell / \u540E\u95E8 / \u4F9B\u5E94\u94FE\u6295\u6BD2\uFF09",
+            summary: "\u626B\u63CF\u53CD\u5F39 Shell\u3001\u540E\u95E8\u4E0E\u4F9B\u5E94\u94FE\u6295\u6BD2\u7279\u5F81"
+          },
+          compliance: {
+            label: "\u5408\u89C4\u57FA\u7EBF\uFF08ASVS L1 \u5B50\u96C6\uFF09",
+            summary: "\u628A\u5404\u57DF\u5DF2\u843D\u76D8\u7ED3\u8BBA\u6C47\u603B\u4E3A ASVS L1 \u6761\u6B3E\u89C6\u56FE"
+          },
+          standard: {
+            label: "\u5B89\u5168\u7F16\u7801\u89C4\u8303\u68C0\u67E5",
+            summary: "\u4EE3\u7801\u89C4\u8303\u68C0\u67E5\u5F52\u9879\u76EE\u4F53\u68C0\uFF08ESLint / \u7C7B\u578B\u5B89\u5168\uFF09"
+          },
+          dependency: {
+            label: "\u4F9D\u8D56 CVE \u68C0\u6D4B",
+            summary: "\u4F9D\u8D56 CVE \u68C0\u6D4B\u552F\u4E00\u5F52\u4F9D\u8D56\u7BA1\u5BB6\uFF08OSV\uFF09"
+          }
+        },
+        garbage: {
+          "unused-file": {
+            label: "\u65E0\u7528\u6587\u4EF6\u4E0E\u7CFB\u7EDF\u6B8B\u7559",
+            summary: "\u8BC6\u522B\u672A\u5F15\u7528\u8D44\u6E90\u3001.DS_Store \u4E0E\u65E5\u5FD7\u4E34\u65F6\u6587\u4EF6"
+          },
+          "build-artifact": {
+            label: "\u6784\u5EFA\u4EA7\u7269\uFF08\u53EF\u518D\u751F\u76EE\u5F55\uFF09",
+            summary: "dist / build / coverage \u7B49\u53EF\u91CD\u65B0\u751F\u6210\u7684\u76EE\u5F55"
+          },
+          "dead-code": {
+            label: "\u6B7B\u4EE3\u7801\uFF08\u672A\u4F7F\u7528\u7684\u5BFC\u51FA\uFF09",
+            summary: "ts-prune \u627E\u51FA\u65E0\u4EBA\u5F15\u7528\u7684\u5BFC\u51FA"
+          },
+          "unused-dependency": {
+            label: "\u672A\u4F7F\u7528\u4F9D\u8D56",
+            summary: "depcheck \u627E\u51FA\u6E05\u5355\u4E2D\u672A\u88AB\u5F15\u7528\u7684\u4F9D\u8D56"
+          },
+          "duplicate-code": {
+            label: "\u91CD\u590D\u4EE3\u7801",
+            summary: "\u91CD\u590D\u4EE3\u7801\u660E\u7EC6\u552F\u4E00\u5F52\u91CD\u6784\u57DF"
+          }
+        },
+        refactor: {
+          "duplicate-code": {
+            label: "\u91CD\u590D\u4EE3\u7801",
+            summary: "\u8DE8\u6587\u4EF6\u91CD\u590D\u5757\u6BD4\u5BF9\u5B9A\u4F4D\u53EF\u5408\u5E76\u7684\u91CD\u590D\u5B9E\u73B0"
+          },
+          smells: {
+            function: {
+              label: "\u51FD\u6570\u7EA7\u5F02\u5473",
+              summary: "\u68C0\u6D4B\u8FC7\u957F\u51FD\u6570\u3001\u8FC7\u957F\u53C2\u6570\u4E0E\u6DF1\u5C42\u5D4C\u5957"
+            },
+            structure: {
+              label: "\u7ED3\u6784\u7EA7\u5F02\u5473",
+              summary: "\u68C0\u6D4B\u8D85\u5927\u7C7B\u3001\u4E0A\u5E1D\u5BF9\u8C61\u4E0E\u4F9D\u604B\u60C5\u7ED3"
+            }
+          },
+          "auto-fix": {
+            label: "\u4E00\u952E\u5E94\u7528\u63A8\u8350\u91CD\u6784\u65B9\u6848",
+            summary: "\u9AD8\u7F6E\u4FE1\u95EE\u9898\u4E00\u952E\u6539\u5199\uFF0C\u5199\u76D8\u524D\u81EA\u52A8\u5907\u4EFD"
+          }
+        },
+        inspect: {
+          architecture: {
+            label: "\u67B6\u6784\u89C4\u8303",
+            summary: "\u5FAA\u73AF\u4F9D\u8D56 / \u5206\u5C42\u8FB9\u754C / \u6A21\u5757\u4F9D\u8D56\u626B\u63CF\uFF0C\u9632\u6B62\u67B6\u6784\u8150\u5316"
+          },
+          "type-safety": {
+            label: "\u7C7B\u578B\u5B89\u5168",
+            summary: "\u771F\u5B9E tsc \u7C7B\u578B\u68C0\u67E5\uFF0C\u53E0\u52A0\u7A7A\u5B89\u5168\u4E0E\u7C7B\u578B\u4E00\u81F4\u6027\u626B\u63CF"
+          },
+          "code-style": {
+            label: "\u4EE3\u7801\u89C4\u8303",
+            summary: "TS \u4E25\u683C\u6A21\u5F0F\u914D\u7F6E\u3001\u679A\u4E3E\u4E0E\u5E38\u91CF\u4F7F\u7528\u89C4\u8303"
+          },
+          "module-boundary": {
+            label: "\u6A21\u5757\u8FB9\u754C",
+            summary: "\u5206\u5C42\u4F9D\u8D56\u65B9\u5411\u3001NestJS \u6A21\u5757\u8FB9\u754C\u4E0E\u4F9D\u8D56\u6CE8\u5165\u5408\u89C4"
+          }
+        }
+      },
       cli: {
         command: {
           deps: "\u4F9D\u8D56\u7BA1\u5BB6\uFF08SBOM + \u8BB8\u53EF\u77E9\u9635\uFF09",
@@ -6942,18 +7080,23 @@ var init_zh_Hans = __esm({
         opened: "\u5DF2\u6253\u5F00\u7684\u6587\u6863",
         closeTab: "\u5173\u95ED",
         viewDocs: "\u67E5\u770B\u6587\u6863",
-        sendToChat: "\u53D1\u7ED9\u7FA4\u804A",
-        sendToChatHint: "\u628A\u8FD9\u7BC7\u6587\u6863\u5E26\u8FDB\u7FA4\u804A\u8F93\u5165\u6846\uFF08\u53EA\u9884\u586B\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u53D1\u9001\uFF09"
+        copyPath: "\u590D\u5236\u8DEF\u5F84",
+        copyPathHint: "\u590D\u5236\u8FD9\u7BC7\u6587\u6863\u7684\u8DEF\u5F84\uFF08\u7C98\u8D34\u5230\u54EA\u4E2A\u7FA4\u804A\u5C31\u662F\u54EA\u4E2A\u7FA4\uFF09",
+        copySelection: "\u590D\u5236\u8FD9\u51E0\u884C",
+        copySelectionHint: "\u590D\u5236\u8FD9\u51E0\u884C\u7684\u8DEF\u5F84\u4E0E\u884C\u53F7\uFF08\u7C98\u8D34\u5230\u54EA\u4E2A\u7FA4\u804A\u5C31\u662F\u54EA\u4E2A\u7FA4\uFF09",
+        copied: "\u5DF2\u590D\u5236",
+        copiedPathHint: "\u5DF2\u590D\u5236 {{path}}\uFF0C\u7C98\u8D34\u5230\u7FA4\u804A\u5373\u53EF",
+        copiedPathWithRisk: "\u5DF2\u590D\u5236 {{path}}\uFF1B\u6CE8\u610F\u7B2C {{lines}} \u884C\u6709\u53EF\u7591\u5185\u5BB9\uFF0CAI \u8BFB\u5230\u540E\u8BF7\u5F53\u666E\u901A\u6587\u672C\u770B\u5F85"
       },
       chat: {
         emptyHint: "\u5F00\u59CB\u7B2C\u4E00\u8F6E\u8BA8\u8BBA",
         emptyHint2: "\u5728\u4E0B\u65B9\u8F93\u5165\uFF0C\u6216\u7528 @ \u6307\u5B9A\u7531\u54EA\u4E9B Agent \u56DE\u7B54",
-        disclaimerDocs: "\u5DF2\u5141\u8BB8\u6539\u6587\u6863\uFF1A\u4EC5 .md \u7B49\u6587\u6863\u6587\u4EF6\u4E0E docs/ \u76EE\u5F55\uFF1B\u53D1\u8A00\u81EA\u52A8\u4E32\u884C\uFF0C\u672C\u8F6E\u7ED3\u675F\u540E\u6838\u5BF9\u5B9E\u9645\u6539\u52A8\u3002",
-        disclaimerCode: "\u5DF2\u5141\u8BB8\u6539\u4EE3\u7801\uFF1A\u6587\u6863\u3001\u6E90\u7801\u3001\u6D4B\u8BD5\u4E0E\u5DE5\u7A0B\u914D\u7F6E\uFF1B\u4E0D\u6539\u4F9D\u8D56\u6E05\u5355\u3001\u9501\u6587\u4EF6\u4E0E CI\uFF0C\u53D1\u8A00\u81EA\u52A8\u4E32\u884C\u3002",
-        disclaimerAll: "\u5DF2\u5168\u5141\u8BB8\uFF1A\u9879\u76EE\u5185\u4EFB\u610F\u6587\u4EF6\u4E0E\u672C\u5730\u547D\u4EE4\uFF1B\u53D1\u8A00\u81EA\u52A8\u4E32\u884C\uFF0C\u8BF7\u5148\u63D0\u4EA4\u6216\u5907\u4EFD\uFF0C\u672C\u8F6E\u7ED3\u675F\u540E\u6838\u5BF9\u5B9E\u9645\u6539\u52A8\u3002",
+        staffEmptyHint: "\u6211\u662F\u60A8\u7684\u4E2A\u4EBA\u53C2\u8C0B\uFF0C\u6709\u4EC0\u4E48\u9700\u8981\u53EF\u4EE5\u76F4\u63A5\u548C\u6211\u4EA4\u6D41\u5440\u3002",
         ledgerTitle: "\u672C\u8F6E\u6539\u52A8\u4E86 {count} \u4E2A\u6587\u4EF6\uFF1A",
         ledgerUndo: "\u64A4\u9500\u672C\u8F6E",
-        ledgerUnavailable: "\u672C\u8F6E\u6539\u52A8\u65E0\u6CD5\u64A4\u9500\uFF1A{reason}\uFF1B\u8BF7\u81EA\u884C\u7528 git \u6838\u5BF9\u3002"
+        ledgerUnavailable: "\u672C\u8F6E\u6539\u52A8\u65E0\u6CD5\u64A4\u9500\uFF1A{reason}\uFF1B\u8BF7\u81EA\u884C\u7528 git \u6838\u5BF9\u3002",
+        disclaimerManual: "\u624B\u52A8\u6A21\u5F0F\uFF1AAgent \u6BCF\u6B21\u8981\u6539\u6587\u4EF6\u90FD\u4F1A\u5148\u95EE\u4F60\uFF0C\u4F60\u70B9\u540C\u610F\u624D\u52A8\u624B\uFF1B\u53D1\u8A00\u81EA\u52A8\u4E32\u884C\uFF0C\u672C\u8F6E\u7ED3\u675F\u540E\u6838\u5BF9\u5B9E\u9645\u6539\u52A8\u3002",
+        disclaimerAuto: "\u81EA\u52A8\u6A21\u5F0F\uFF1A\u7531 Agent \u81EA\u884C\u51B3\u5B9A\u6539\u54EA\u4E9B\u6587\u4EF6\u3001\u8DD1\u54EA\u4E9B\u547D\u4EE4\uFF0C\u62FF\u4E0D\u51C6\u65F6\u624D\u56DE\u6765\u95EE\u4F60\uFF1B\u53D1\u8A00\u81EA\u52A8\u4E32\u884C\uFF0C\u8BF7\u5148\u63D0\u4EA4\u6216\u5907\u4EFD\u3002"
       },
       agentVerify: {
         button: "\u591AAgent\u6838\u5B9E",
@@ -7095,6 +7238,138 @@ var init_zh_Hant = __esm({
             step3: "3. \u9010\u689D\u7406\u89E3\u554F\u984C\u3001\u5B9A\u4F4D\u7A0B\u5F0F\u78BC\u3001\u751F\u6210\u4E26\u61C9\u7528\u4FEE\u5FA9",
             step4: '4. \u4FEE\u5FA9\u5F8C\u57F7\u884C `zhshield issue resolve --fingerprint="<fingerprint>"` \u6A19\u8A18\u5DF2\u89E3\u6C7A\uFF08\u53EF\u9078\uFF09',
             title: "# \u667A\u532F\u78BC\u76FE\u8A3A\u65B7\u4FEE\u5FA9"
+          }
+        }
+      },
+      capability: {
+        performance: {
+          "build-config": {
+            label: "\u5EFA\u7F6E\u8A2D\u5B9A",
+            summary: "\u58D3\u7E2E / sourcemap / mode \u662F\u5426\u958B\u555F\u7522\u7269\u6700\u4F73\u5316"
+          },
+          "bundle-size": {
+            label: "\u7522\u7269\u9AD4\u7A4D",
+            summary: "\u55AE\u6A94\u904E\u5927\u3001\u672A\u58D3\u7E2E\u8207\u7522\u7269\u9AD4\u7A4D\u544A\u8B66"
+          },
+          "tree-shaking": {
+            label: "Tree-shaking / \u7A0B\u5F0F\u78BC\u5206\u5272",
+            summary: "sideEffects \u7F3A\u5931\u3001\u5168\u91CF\u5F15\u5165\u8207 chunk \u5283\u5206\u6AA2\u67E5"
+          },
+          runtime: {
+            label: "\u57F7\u884C\u671F\u53CD\u6A21\u5F0F",
+            summary: "\u5DE2\u72C0\u8FF4\u5708\u3001\u540C\u6B65\u963B\u585E IO \u8207 ReDoS \u707D\u96E3\u6027\u56DE\u6EAF"
+          },
+          "modern-api": {
+            label: "\u73FE\u4EE3\u5316 API \u63A8\u85A6\uFF08.at / spread\uFF09",
+            summary: "\u63A8\u85A6 .at / spread \u7B49\u73FE\u4EE3 API \u53D6\u4EE3\u820A\u5BEB\u6CD5"
+          },
+          timer: {
+            label: "\u8A08\u6642\u5668\u6700\u4F73\u5316\uFF08setTimeout / setInterval \u6FEB\u7528\uFF09",
+            summary: "\u5075\u6E2C setTimeout / setInterval \u6FEB\u7528\u8207\u6D29\u6F0F"
+          }
+        },
+        security: {
+          vuln: {
+            "sql-injection": {
+              label: "SQL \u6CE8\u5165\u5075\u6E2C",
+              summary: "semgrep \u6AA2\u67E5\u62FC\u63A5 SQL \u8207\u672A\u53C3\u6578\u5316\u67E5\u8A62"
+            },
+            xss: {
+              label: "XSS \u5075\u6E2C",
+              summary: "semgrep \u6AA2\u67E5\u672A\u8F49\u7FA9\u8F38\u51FA\u8207\u5371\u96AA DOM \u5BEB\u5165"
+            },
+            "command-injection": {
+              label: "\u6307\u4EE4\u6CE8\u5165\u5075\u6E2C",
+              summary: "semgrep \u6AA2\u67E5\u672A\u6821\u9A57\u7684\u6307\u4EE4\u62FC\u63A5\u8207\u57F7\u884C"
+            },
+            csrf: {
+              label: "CSRF \u5075\u6E2C",
+              summary: "semgrep \u6AA2\u67E5\u7F3A\u5C11 CSRF \u9632\u8B77\u7684\u5BEB\u5165\u64CD\u4F5C"
+            },
+            "path-traversal": {
+              label: "\u8DEF\u5F91\u7A7F\u8D8A\u5075\u6E2C",
+              summary: "semgrep \u6AA2\u67E5\u672A\u6821\u9A57\u7684\u6A94\u6848\u8DEF\u5F91\u62FC\u63A5"
+            }
+          },
+          secrets: {
+            label: "\u786C\u7DE8\u78BC\u91D1\u9470\u5075\u6E2C",
+            summary: "gitleaks \u8B58\u5225\u786C\u7DE8\u78BC\u91D1\u9470\u8207\u5B58\u53D6\u6B0A\u6756"
+          },
+          malware: {
+            label: "\u60E1\u610F\u7A0B\u5F0F\u7279\u5FB5\uFF08\u53CD\u5F48 Shell / \u5F8C\u9580 / \u4F9B\u61C9\u93C8\u6295\u6BD2\uFF09",
+            summary: "\u6383\u63CF\u53CD\u5F48 Shell\u3001\u5F8C\u9580\u8207\u4F9B\u61C9\u93C8\u6295\u6BD2\u7279\u5FB5"
+          },
+          compliance: {
+            label: "\u5408\u898F\u57FA\u7DDA\uFF08ASVS L1 \u5B50\u96C6\uFF09",
+            summary: "\u628A\u5404\u57DF\u5DF2\u843D\u76E4\u7D50\u8AD6\u5F59\u7E3D\u70BA ASVS L1 \u689D\u6B3E\u8996\u5716"
+          },
+          standard: {
+            label: "\u5B89\u5168\u7DE8\u78BC\u898F\u7BC4\u6AA2\u67E5",
+            summary: "\u7A0B\u5F0F\u78BC\u898F\u7BC4\u6AA2\u67E5\u6B78\u5C08\u6848\u5065\u6AA2\uFF08ESLint / \u578B\u5225\u5B89\u5168\uFF09"
+          },
+          dependency: {
+            label: "\u4F9D\u8CF4 CVE \u5075\u6E2C",
+            summary: "\u4F9D\u8CF4 CVE \u5075\u6E2C\u552F\u4E00\u6B78\u4F9D\u8CF4\u7BA1\u5BB6\uFF08OSV\uFF09"
+          }
+        },
+        garbage: {
+          "unused-file": {
+            label: "\u7121\u7528\u6A94\u6848\u8207\u7CFB\u7D71\u6B98\u7559",
+            summary: "\u8B58\u5225\u672A\u5F15\u7528\u8CC7\u6E90\u3001.DS_Store \u8207\u65E5\u8A8C\u66AB\u5B58\u6A94"
+          },
+          "build-artifact": {
+            label: "\u5EFA\u7F6E\u7522\u7269\uFF08\u53EF\u518D\u751F\u76EE\u9304\uFF09",
+            summary: "dist / build / coverage \u7B49\u53EF\u91CD\u65B0\u7522\u751F\u7684\u76EE\u9304"
+          },
+          "dead-code": {
+            label: "\u6B7B\u7A0B\u5F0F\u78BC\uFF08\u672A\u4F7F\u7528\u7684\u532F\u51FA\uFF09",
+            summary: "ts-prune \u627E\u51FA\u7121\u4EBA\u5F15\u7528\u7684\u532F\u51FA"
+          },
+          "unused-dependency": {
+            label: "\u672A\u4F7F\u7528\u4F9D\u8CF4",
+            summary: "depcheck \u627E\u51FA\u6E05\u55AE\u4E2D\u672A\u88AB\u5F15\u7528\u7684\u4F9D\u8CF4"
+          },
+          "duplicate-code": {
+            label: "\u91CD\u8907\u7A0B\u5F0F\u78BC",
+            summary: "\u91CD\u8907\u7A0B\u5F0F\u78BC\u660E\u7D30\u552F\u4E00\u6B78\u91CD\u69CB\u57DF"
+          }
+        },
+        refactor: {
+          "duplicate-code": {
+            label: "\u91CD\u8907\u7A0B\u5F0F\u78BC",
+            summary: "\u8DE8\u6A94\u91CD\u8907\u5340\u584A\u6BD4\u5C0D\u5B9A\u4F4D\u53EF\u5408\u4F75\u7684\u91CD\u8907\u5BE6\u4F5C"
+          },
+          smells: {
+            function: {
+              label: "\u51FD\u5F0F\u7D1A\u7570\u5473",
+              summary: "\u5075\u6E2C\u904E\u9577\u51FD\u5F0F\u3001\u904E\u9577\u53C3\u6578\u8207\u6DF1\u5C64\u5DE2\u72C0"
+            },
+            structure: {
+              label: "\u7D50\u69CB\u7D1A\u7570\u5473",
+              summary: "\u5075\u6E2C\u8D85\u5927\u578B\u985E\u5225\u3001\u4E0A\u5E1D\u7269\u4EF6\u8207\u4F9D\u6200\u60C5\u7D50"
+            }
+          },
+          "auto-fix": {
+            label: "\u4E00\u9375\u5957\u7528\u63A8\u85A6\u91CD\u69CB\u65B9\u6848",
+            summary: "\u9AD8\u4FE1\u8CF4\u554F\u984C\u4E00\u9375\u6539\u5BEB\uFF0C\u5BEB\u5165\u524D\u81EA\u52D5\u5099\u4EFD"
+          }
+        },
+        inspect: {
+          architecture: {
+            label: "\u67B6\u69CB\u898F\u7BC4",
+            summary: "\u5FAA\u74B0\u4F9D\u8CF4 / \u5206\u5C64\u908A\u754C / \u6A21\u7D44\u4F9D\u8CF4\u6383\u63CF\uFF0C\u9632\u6B62\u67B6\u69CB\u8150\u5316"
+          },
+          "type-safety": {
+            label: "\u578B\u5225\u5B89\u5168",
+            summary: "\u771F\u5BE6 tsc \u578B\u5225\u6AA2\u67E5\uFF0C\u758A\u52A0\u7A7A\u503C\u5B89\u5168\u8207\u578B\u5225\u4E00\u81F4\u6027\u6383\u63CF"
+          },
+          "code-style": {
+            label: "\u7A0B\u5F0F\u78BC\u898F\u7BC4",
+            summary: "TS \u56B4\u683C\u6A21\u5F0F\u8A2D\u5B9A\u3001\u5217\u8209\u8207\u5E38\u6578\u4F7F\u7528\u898F\u7BC4"
+          },
+          "module-boundary": {
+            label: "\u6A21\u7D44\u908A\u754C",
+            summary: "\u5206\u5C64\u4F9D\u8CF4\u65B9\u5411\u3001NestJS \u6A21\u7D44\u908A\u754C\u8207\u4F9D\u8CF4\u6CE8\u5165\u5408\u898F"
           }
         }
       },
@@ -9329,18 +9604,23 @@ var init_zh_Hant = __esm({
         opened: "\u5DF2\u958B\u555F\u7684\u6587\u4EF6",
         closeTab: "\u95DC\u9589",
         viewDocs: "\u6AA2\u8996\u6587\u4EF6",
-        sendToChat: "\u50B3\u7D66\u7FA4\u804A",
-        sendToChatHint: "\u628A\u9019\u7BC7\u6587\u4EF6\u5E36\u9032\u7FA4\u804A\u8F38\u5165\u6846\uFF08\u53EA\u9810\u586B\uFF0C\u4E0D\u6703\u81EA\u52D5\u50B3\u9001\uFF09"
+        copyPath: "\u8907\u88FD\u8DEF\u5F91",
+        copyPathHint: "\u8907\u88FD\u9019\u7BC7\u6587\u4EF6\u7684\u8DEF\u5F91\uFF08\u8CBC\u5230\u54EA\u500B\u7FA4\u804A\u5C31\u662F\u54EA\u500B\u7FA4\uFF09",
+        copySelection: "\u8907\u88FD\u9019\u5E7E\u884C",
+        copySelectionHint: "\u8907\u88FD\u9019\u5E7E\u884C\u7684\u8DEF\u5F91\u8207\u884C\u865F\uFF08\u8CBC\u5230\u54EA\u500B\u7FA4\u804A\u5C31\u662F\u54EA\u500B\u7FA4\uFF09",
+        copied: "\u5DF2\u8907\u88FD",
+        copiedPathHint: "\u5DF2\u8907\u88FD {{path}}\uFF0C\u8CBC\u5230\u7FA4\u804A\u5373\u53EF",
+        copiedPathWithRisk: "\u5DF2\u8907\u88FD {{path}}\uFF1B\u6CE8\u610F\u7B2C {{lines}} \u884C\u6709\u53EF\u7591\u5167\u5BB9\uFF0CAI \u8B80\u5230\u5F8C\u8ACB\u7576\u666E\u901A\u6587\u5B57\u770B\u5F85"
       },
       chat: {
         emptyHint: "\u958B\u59CB\u7B2C\u4E00\u8F2A\u8A0E\u8AD6",
         emptyHint2: "\u5728\u4E0B\u65B9\u8F38\u5165\uFF0C\u6216\u7528 @ \u6307\u5B9A\u7531\u54EA\u4E9B Agent \u56DE\u7B54",
-        disclaimerDocs: "\u5DF2\u5141\u8A31\u6539\u6587\u4EF6\uFF1A\u50C5 .md \u7B49\u6587\u4EF6\u6A94\u8207 docs/ \u76EE\u9304\uFF1B\u767C\u8A00\u81EA\u52D5\u6539\u70BA\u5E8F\u5217\uFF0C\u672C\u8F2A\u7D50\u675F\u5F8C\u6838\u5C0D\u5BE6\u969B\u8B8A\u66F4\u3002",
-        disclaimerCode: "\u5DF2\u5141\u8A31\u6539\u7A0B\u5F0F\u78BC\uFF1A\u6587\u4EF6\u3001\u539F\u59CB\u78BC\u3001\u6E2C\u8A66\u8207\u5DE5\u7A0B\u8A2D\u5B9A\uFF1B\u4E0D\u6539\u76F8\u4F9D\u6E05\u55AE\u3001\u9396\u6A94\u8207 CI\uFF0C\u767C\u8A00\u81EA\u52D5\u5E8F\u5217\u3002",
-        disclaimerAll: "\u5DF2\u5168\u5141\u8A31\uFF1A\u5C08\u6848\u5167\u4EFB\u610F\u6A94\u6848\u8207\u672C\u6A5F\u547D\u4EE4\uFF1B\u767C\u8A00\u81EA\u52D5\u5E8F\u5217\uFF0C\u8ACB\u5148\u63D0\u4EA4\u6216\u5099\u4EFD\uFF0C\u672C\u8F2A\u7D50\u675F\u5F8C\u6838\u5C0D\u5BE6\u969B\u8B8A\u66F4\u3002",
+        staffEmptyHint: "\u6211\u662F\u60A8\u7684\u500B\u4EBA\u53C3\u8B00\uFF0C\u6709\u4EC0\u9EBC\u9700\u8981\u53EF\u4EE5\u76F4\u63A5\u548C\u6211\u4EA4\u6D41\u5440\u3002",
         ledgerTitle: "\u672C\u8F2A\u6539\u52D5\u4E86 {count} \u500B\u6A94\u6848\uFF1A",
         ledgerUndo: "\u64A4\u92B7\u672C\u8F2A",
-        ledgerUnavailable: "\u672C\u8F2A\u6539\u52D5\u7121\u6CD5\u64A4\u92B7\uFF1A{reason}\uFF1B\u8ACB\u81EA\u884C\u7528 git \u6838\u5C0D\u3002"
+        ledgerUnavailable: "\u672C\u8F2A\u6539\u52D5\u7121\u6CD5\u64A4\u92B7\uFF1A{reason}\uFF1B\u8ACB\u81EA\u884C\u7528 git \u6838\u5C0D\u3002",
+        disclaimerManual: "\u624B\u52D5\u6A21\u5F0F\uFF1AAgent \u6BCF\u6B21\u8981\u6539\u6A94\u6848\u90FD\u6703\u5148\u554F\u4F60\uFF0C\u4F60\u9EDE\u540C\u610F\u624D\u52D5\u624B\uFF1B\u767C\u8A00\u81EA\u52D5\u5E8F\u5217\uFF0C\u672C\u8F2A\u7D50\u675F\u5F8C\u6838\u5C0D\u5BE6\u969B\u8B8A\u66F4\u3002",
+        disclaimerAuto: "\u81EA\u52D5\u6A21\u5F0F\uFF1A\u7531 Agent \u81EA\u884C\u6C7A\u5B9A\u6539\u54EA\u4E9B\u6A94\u6848\u3001\u8DD1\u54EA\u4E9B\u6307\u4EE4\uFF0C\u62FF\u4E0D\u6E96\u6642\u624D\u56DE\u4F86\u554F\u4F60\uFF1B\u767C\u8A00\u81EA\u52D5\u5E8F\u5217\uFF0C\u8ACB\u5148\u63D0\u4EA4\u6216\u5099\u4EFD\u3002"
       },
       agentVerify: {
         button: "\u591AAgent\u6838\u5BE6",
@@ -9482,6 +9762,138 @@ var init_en = __esm({
             step3: "3. Understand each issue, locate the code, generate and apply a fix",
             step4: '4. After fixing, run `zhshield issue resolve --fingerprint="<fingerprint>"` to mark it resolved (optional)',
             title: "# ZhiHui CodeShield diagnostics fix"
+          }
+        }
+      },
+      capability: {
+        performance: {
+          "build-config": {
+            label: "Build config",
+            summary: "Whether minify / sourcemap / mode enable output optimization"
+          },
+          "bundle-size": {
+            label: "Bundle size",
+            summary: "Oversized single files, unminified assets and bundle size warnings"
+          },
+          "tree-shaking": {
+            label: "Tree-shaking",
+            summary: "Missing sideEffects, full imports and chunk splitting checks"
+          },
+          runtime: {
+            label: "Runtime patterns",
+            summary: "Nested loops, blocking sync IO and ReDoS catastrophic backtracking"
+          },
+          "modern-api": {
+            label: "Modern API",
+            summary: "Suggest .at / spread and other modern APIs instead of legacy patterns"
+          },
+          timer: {
+            label: "Timers",
+            summary: "Detect setTimeout / setInterval misuse and leaks"
+          }
+        },
+        security: {
+          vuln: {
+            "sql-injection": {
+              label: "SQL injection",
+              summary: "semgrep checks concatenated SQL and unparameterized queries"
+            },
+            xss: {
+              label: "XSS",
+              summary: "semgrep checks unescaped output and dangerous DOM writes"
+            },
+            "command-injection": {
+              label: "Command injection",
+              summary: "semgrep checks unvalidated command concatenation and execution"
+            },
+            csrf: {
+              label: "CSRF",
+              summary: "semgrep checks write operations missing CSRF protection"
+            },
+            "path-traversal": {
+              label: "Path traversal",
+              summary: "semgrep checks unvalidated file path concatenation"
+            }
+          },
+          secrets: {
+            label: "Secrets",
+            summary: "gitleaks identifies hardcoded keys and access tokens"
+          },
+          malware: {
+            label: "Malware",
+            summary: "Scans for reverse shells, backdoors and supply-chain poisoning"
+          },
+          compliance: {
+            label: "Compliance",
+            summary: "Rolls up stored results from every domain into an ASVS L1 clause view"
+          },
+          standard: {
+            label: "Coding standard",
+            summary: "Code style checks belong to health check (ESLint / type safety)"
+          },
+          dependency: {
+            label: "Dependency CVE",
+            summary: "Dependency CVE scanning belongs solely to the dependency manager (OSV)"
+          }
+        },
+        garbage: {
+          "unused-file": {
+            label: "Unused files",
+            summary: "Finds unreferenced assets, .DS_Store and log/temp files"
+          },
+          "build-artifact": {
+            label: "Build artifacts",
+            summary: "dist / build / coverage and other regenerable directories"
+          },
+          "dead-code": {
+            label: "Dead code",
+            summary: "ts-prune finds exports nobody references"
+          },
+          "unused-dependency": {
+            label: "Unused deps",
+            summary: "depcheck finds dependencies never referenced in the manifest"
+          },
+          "duplicate-code": {
+            label: "Duplicated code",
+            summary: "Duplicated-code details belong solely to the refactor domain"
+          }
+        },
+        refactor: {
+          "duplicate-code": {
+            label: "Duplicated code",
+            summary: "Cross-file block comparison locates mergeable duplicate implementations"
+          },
+          smells: {
+            function: {
+              label: "Function smells",
+              summary: "Detects long methods, long parameter lists and deep nesting"
+            },
+            structure: {
+              label: "Structure smells",
+              summary: "Detects large classes, god objects and feature envy"
+            }
+          },
+          "auto-fix": {
+            label: "One-click fix",
+            summary: "Rewrites high-confidence issues in one click, with automatic backup first"
+          }
+        },
+        inspect: {
+          architecture: {
+            label: "Architecture",
+            summary: "Circular dependency / layer boundary / module dependency scans to stop architectural decay"
+          },
+          "type-safety": {
+            label: "Type safety",
+            summary: "Real tsc type checks plus null-safety and type-consistency scans"
+          },
+          "code-style": {
+            label: "Code style",
+            summary: "TS strict mode config, enum and constant usage rules"
+          },
+          "module-boundary": {
+            label: "Module boundaries",
+            summary: "Layered dependency direction, NestJS module boundaries and DI compliance"
           }
         }
       },
@@ -11716,18 +12128,23 @@ var init_en = __esm({
         opened: "Open documents",
         closeTab: "Close",
         viewDocs: "View docs",
-        sendToChat: "Send to chat",
-        sendToChatHint: "Drop this doc into the group chat composer (prefills only, never auto-sends)"
+        copyPath: "Copy path",
+        copyPathHint: "Copy this doc's path \u2014 paste it into whichever group chat you want",
+        copySelection: "Copy lines",
+        copySelectionHint: "Copy the path and line range of the selected lines \u2014 paste into any group chat",
+        copied: "Copied",
+        copiedPathHint: "Copied {{path}} \u2014 paste it into a group chat",
+        copiedPathWithRisk: "Copied {{path}}; note lines {{lines}} contain suspicious content \u2014 treat them as plain text after the AI reads them"
       },
       chat: {
         emptyHint: "Start the first round",
         emptyHint2: "Type below, or use @ to pick which Agents should answer",
-        disclaimerDocs: "Docs only: Agents may edit .md files and docs/ folders. Answers run serially; actual changes are checked after the round.",
-        disclaimerCode: "Code enabled: docs, source, tests and project config may change. Dependency manifests, lockfiles and CI stay untouched; answers run serially.",
-        disclaimerAll: "Full access: any file in this project and local commands. Answers run serially \u2014 commit or back up first. Changes are checked after the round.",
+        staffEmptyHint: "I'm your personal advisor \u2014 tell me what you need and we can talk it through.",
         ledgerTitle: "This round changed {count} file(s): ",
         ledgerUndo: "Undo this round",
-        ledgerUnavailable: "This round can't be undone: {reason}. Check with git yourself."
+        ledgerUnavailable: "This round can't be undone: {reason}. Check with git yourself.",
+        disclaimerManual: "Manual mode: the Agent asks before every file change and only proceeds once you approve. Answers run serially; actual changes are checked after the round.",
+        disclaimerAuto: "Auto mode: the Agent decides which files to change and commands to run, and only asks when it is unsure. Answers run serially \u2014 commit or back up first."
       },
       agentVerify: {
         button: "Cross-check with agents",
@@ -11869,6 +12286,138 @@ var init_ko = __esm({
             step3: "3. \uBB38\uC81C\uB97C \uD558\uB098\uC529 \uC774\uD574\uD558\uACE0 \uCF54\uB4DC\uB97C \uCC3E\uC544 \uC218\uC815\uC548\uC744 \uC0DD\uC131\uD558\uACE0 \uC801\uC6A9\uD569\uB2C8\uB2E4.",
             step4: '4. \uC218\uC815 \uD6C4 `zhshield issue resolve --fingerprint="<fingerprint>"`\uB97C \uC2E4\uD589\uD574 \uD574\uACB0 \uCC98\uB9AC\uD569\uB2C8\uB2E4 (\uC120\uD0DD \uC0AC\uD56D).',
             title: "# ZhiYun Shield \uC9C4\uB2E8 \uC218\uC815"
+          }
+        }
+      },
+      capability: {
+        performance: {
+          "build-config": {
+            label: "\uBE4C\uB4DC \uC124\uC815",
+            summary: "minify / sourcemap / mode \uAC00 \uC0B0\uCD9C\uBB3C \uCD5C\uC801\uD654\uB97C \uCF30\uB294\uC9C0"
+          },
+          "bundle-size": {
+            label: "\uC0B0\uCD9C\uBB3C \uD06C\uAE30",
+            summary: "\uB2E8\uC77C \uD30C\uC77C \uACFC\uB300, \uBBF8\uC555\uCD95, \uC0B0\uCD9C\uBB3C \uD06C\uAE30 \uACBD\uACE0"
+          },
+          "tree-shaking": {
+            label: "Tree-shaking",
+            summary: "sideEffects \uB204\uB77D, \uC804\uCCB4 \uC784\uD3EC\uD2B8, chunk \uBD84\uD560 \uC810\uAC80"
+          },
+          runtime: {
+            label: "\uB7F0\uD0C0\uC784 \uD328\uD134",
+            summary: "\uC911\uCCA9 \uB8E8\uD504, \uB3D9\uAE30 \uBE14\uB85C\uD0B9 IO, ReDoS \uCE58\uBA85\uC801 \uC5ED\uCD94\uC801"
+          },
+          "modern-api": {
+            label: "\uBAA8\uB358 API",
+            summary: ".at / spread \uB4F1 \uBAA8\uB358 API \uB85C \uB300\uCCB4 \uAD8C\uC7A5"
+          },
+          timer: {
+            label: "\uD0C0\uC774\uBA38",
+            summary: "setTimeout / setInterval \uB0A8\uC6A9\uACFC \uB204\uC218 \uD0D0\uC9C0"
+          }
+        },
+        security: {
+          vuln: {
+            "sql-injection": {
+              label: "SQL \uC778\uC81D\uC158",
+              summary: "semgrep \uC73C\uB85C \uBB38\uC790\uC5F4 \uACB0\uD569 SQL \uACFC \uBBF8\uD30C\uB77C\uBBF8\uD130\uD654 \uCFFC\uB9AC \uAC80\uC0AC"
+            },
+            xss: {
+              label: "XSS \uD0D0\uC9C0",
+              summary: "semgrep \uC73C\uB85C \uBBF8\uC774\uC2A4\uCF00\uC774\uD504 \uCD9C\uB825\uACFC \uC704\uD5D8\uD55C DOM \uC4F0\uAE30 \uAC80\uC0AC"
+            },
+            "command-injection": {
+              label: "\uBA85\uB839 \uC778\uC81D\uC158",
+              summary: "semgrep \uC73C\uB85C \uAC80\uC99D \uC5C6\uB294 \uBA85\uB839 \uACB0\uD569\uACFC \uC2E4\uD589 \uAC80\uC0AC"
+            },
+            csrf: {
+              label: "CSRF \uD0D0\uC9C0",
+              summary: "semgrep \uC73C\uB85C CSRF \uBCF4\uD638\uAC00 \uC5C6\uB294 \uC4F0\uAE30 \uC791\uC5C5 \uAC80\uC0AC"
+            },
+            "path-traversal": {
+              label: "\uACBD\uB85C \uC21C\uD68C",
+              summary: "semgrep \uC73C\uB85C \uAC80\uC99D \uC5C6\uB294 \uD30C\uC77C \uACBD\uB85C \uACB0\uD569 \uAC80\uC0AC"
+            }
+          },
+          secrets: {
+            label: "\uBE44\uBC00 \uC815\uBCF4",
+            summary: "gitleaks \uB85C \uD558\uB4DC\uCF54\uB529\uB41C \uD0A4\uC640 \uC561\uC138\uC2A4 \uD1A0\uD070 \uC2DD\uBCC4"
+          },
+          malware: {
+            label: "\uC545\uC131 \uCF54\uB4DC",
+            summary: "\uB9AC\uBC84\uC2A4 \uC178, \uBC31\uB3C4\uC5B4, \uACF5\uAE09\uB9DD \uC624\uC5FC \uC9D5\uD6C4\uB97C \uC2A4\uCE94"
+          },
+          compliance: {
+            label: "\uCEF4\uD50C\uB77C\uC774\uC5B8\uC2A4",
+            summary: "\uAC01 \uB3C4\uBA54\uC778\uC758 \uC800\uC7A5\uB41C \uACB0\uB860\uC744 ASVS L1 \uC870\uD56D \uBDF0\uB85C \uC9D1\uACC4"
+          },
+          standard: {
+            label: "\uBCF4\uC548 \uCF54\uB529",
+            summary: "\uCF54\uB4DC \uADDC\uC57D \uC810\uAC80\uC740 \uD504\uB85C\uC81D\uD2B8 \uC9C4\uB2E8(ESLint / \uD0C0\uC785 \uC548\uC804)\uC5D0 \uADC0\uC18D"
+          },
+          dependency: {
+            label: "\uC758\uC874\uC131 CVE",
+            summary: "\uC758\uC874\uC131 CVE \uD0D0\uC9C0\uB294 \uC758\uC874\uC131 \uAD00\uB9AC(OSV)\uC5D0 \uB2E8\uC77C \uADC0\uC18D"
+          }
+        },
+        garbage: {
+          "unused-file": {
+            label: "\uBD88\uD544\uC694 \uD30C\uC77C",
+            summary: "\uBBF8\uCC38\uC870 \uC790\uC6D0, .DS_Store, \uB85C\uADF8\uC640 \uC784\uC2DC \uD30C\uC77C \uC2DD\uBCC4"
+          },
+          "build-artifact": {
+            label: "\uBE4C\uB4DC \uC0B0\uCD9C\uBB3C",
+            summary: "dist / build / coverage \uB4F1 \uC7AC\uC0DD\uC131 \uAC00\uB2A5\uD55C \uB514\uB809\uD130\uB9AC"
+          },
+          "dead-code": {
+            label: "\uB370\uB4DC \uCF54\uB4DC",
+            summary: "ts-prune \uB85C \uC544\uBB34\uB3C4 \uCC38\uC870\uD558\uC9C0 \uC54A\uB294 \uC775\uC2A4\uD3EC\uD2B8 \uD0D0\uC9C0"
+          },
+          "unused-dependency": {
+            label: "\uBBF8\uC0AC\uC6A9 \uC758\uC874\uC131",
+            summary: "depcheck \uB85C \uB9E4\uB2C8\uD398\uC2A4\uD2B8\uC5D0\uC11C \uCC38\uC870\uB418\uC9C0 \uC54A\uB294 \uC758\uC874\uC131 \uD0D0\uC9C0"
+          },
+          "duplicate-code": {
+            label: "\uC911\uBCF5 \uCF54\uB4DC",
+            summary: "\uC911\uBCF5 \uCF54\uB4DC \uBA85\uC138\uB294 \uB9AC\uD329\uD130 \uB3C4\uBA54\uC778\uC5D0 \uB2E8\uC77C \uADC0\uC18D"
+          }
+        },
+        refactor: {
+          "duplicate-code": {
+            label: "\uC911\uBCF5 \uCF54\uB4DC",
+            summary: "\uD30C\uC77C \uAC04 \uBE14\uB85D \uBE44\uAD50\uB85C \uBCD1\uD569 \uAC00\uB2A5\uD55C \uC911\uBCF5 \uAD6C\uD604 \uC2DD\uBCC4"
+          },
+          smells: {
+            function: {
+              label: "\uD568\uC218 \uB0C4\uC0C8",
+              summary: "\uC9C0\uB098\uCE58\uAC8C \uAE34 \uD568\uC218, \uAE34 \uB9E4\uAC1C\uBCC0\uC218 \uBAA9\uB85D, \uAE4A\uC740 \uC911\uCCA9 \uD0D0\uC9C0"
+            },
+            structure: {
+              label: "\uAD6C\uC870 \uB0C4\uC0C8",
+              summary: "\uAC70\uB300 \uD074\uB798\uC2A4, \uC2E0 \uAC1D\uCCB4, \uAE30\uB2A5 \uD3B8\uC560 \uD0D0\uC9C0"
+            }
+          },
+          "auto-fix": {
+            label: "\uC6D0\uD074\uB9AD \uC218\uC815",
+            summary: "\uC2E0\uB8B0\uB3C4 \uB192\uC740 \uBB38\uC81C\uB97C \uC6D0\uD074\uB9AD\uC73C\uB85C \uACE0\uCCD0 \uC4F0\uACE0, \uAE30\uB85D \uC804 \uC790\uB3D9 \uBC31\uC5C5"
+          }
+        },
+        inspect: {
+          architecture: {
+            label: "\uC544\uD0A4\uD14D\uCC98 \uADDC\uC57D",
+            summary: "\uC21C\uD658 \uC758\uC874 / \uACC4\uCE35 \uACBD\uACC4 / \uBAA8\uB4C8 \uC758\uC874 \uC2A4\uCE94\uC73C\uB85C \uC544\uD0A4\uD14D\uCC98 \uBD80\uD328 \uBC29\uC9C0"
+          },
+          "type-safety": {
+            label: "\uD0C0\uC785 \uC548\uC804",
+            summary: "\uC2E4\uC81C tsc \uD0C0\uC785 \uAC80\uC0AC\uC5D0 null \uC548\uC804\uACFC \uD0C0\uC785 \uC77C\uAD00\uC131 \uC2A4\uCE94 \uCD94\uAC00"
+          },
+          "code-style": {
+            label: "\uCF54\uB4DC \uADDC\uC57D",
+            summary: "TS strict \uC124\uC815, enum \uACFC \uC0C1\uC218 \uC0AC\uC6A9 \uADDC\uC57D"
+          },
+          "module-boundary": {
+            label: "\uBAA8\uB4C8 \uACBD\uACC4",
+            summary: "\uACC4\uCE35 \uC758\uC874 \uBC29\uD5A5, NestJS \uBAA8\uB4C8 \uACBD\uACC4\uC640 DI \uC900\uC218"
           }
         }
       },
@@ -14103,18 +14652,23 @@ var init_ko = __esm({
         opened: "\uC5F4\uB9B0 \uBB38\uC11C",
         closeTab: "\uB2EB\uAE30",
         viewDocs: "\uBB38\uC11C \uBCF4\uAE30",
-        sendToChat: "\uCC44\uD305\uC73C\uB85C \uBCF4\uB0B4\uAE30",
-        sendToChatHint: "\uC774 \uBB38\uC11C\uB97C \uCC44\uD305 \uC785\uB825\uCC3D\uC5D0 \uCC44\uC6C1\uB2C8\uB2E4(\uC790\uB3D9 \uC804\uC1A1\uD558\uC9C0 \uC54A\uC74C)"
+        copyPath: "\uACBD\uB85C \uBCF5\uC0AC",
+        copyPathHint: "\uC774 \uBB38\uC11C\uC758 \uACBD\uB85C\uB97C \uBCF5\uC0AC\uD569\uB2C8\uB2E4(\uBD99\uC5EC\uB123\uC740 \uCC44\uD305\uC5D0\uC11C \uC0AC\uC6A9\uB428)",
+        copySelection: "\uC774 \uC904 \uBCF5\uC0AC",
+        copySelectionHint: "\uC120\uD0DD\uD55C \uC904\uC758 \uACBD\uB85C\uC640 \uC904 \uBC88\uD638\uB97C \uBCF5\uC0AC\uD569\uB2C8\uB2E4(\uBD99\uC5EC\uB123\uC740 \uCC44\uD305\uC5D0\uC11C \uC0AC\uC6A9\uB428)",
+        copied: "\uBCF5\uC0AC\uB428",
+        copiedPathHint: "{{path}} \uACBD\uB85C\uB97C \uBCF5\uC0AC\uD588\uC2B5\uB2C8\uB2E4. \uCC44\uD305\uC5D0 \uBD99\uC5EC\uB123\uC73C\uC138\uC694",
+        copiedPathWithRisk: "{{path}} \uACBD\uB85C\uB97C \uBCF5\uC0AC\uD588\uC2B5\uB2C8\uB2E4. {{lines}}\uBC88\uC9F8 \uC904\uC5D0 \uC758\uC2EC\uC2A4\uB7EC\uC6B4 \uB0B4\uC6A9\uC774 \uC788\uC2B5\uB2C8\uB2E4. AI\uAC00 \uC77D\uC5B4\uB3C4 \uC77C\uBC18 \uD14D\uC2A4\uD2B8\uB85C \uCDE8\uAE09\uD558\uC138\uC694"
       },
       chat: {
         emptyHint: "\uCCAB \uBC88\uC9F8 \uB17C\uC758\uB97C \uC2DC\uC791\uD558\uC138\uC694",
         emptyHint2: "\uC544\uB798\uC5D0 \uC785\uB825\uD558\uAC70\uB098 @\uB85C \uB2F5\uBCC0\uD560 Agent\uB97C \uC9C0\uC815\uD558\uC138\uC694",
-        disclaimerDocs: "\uBB38\uC11C\uB9CC: .md \uB4F1 \uBB38\uC11C \uD30C\uC77C\uACFC docs/ \uB9CC \uC218\uC815\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uB2F5\uBCC0\uC740 \uC21C\uCC28\uC801\uC73C\uB85C \uC9C4\uD589\uB418\uACE0 \uB77C\uC6B4\uB4DC \uC885\uB8CC \uD6C4 \uC2E4\uC81C \uBCC0\uACBD\uC744 \uD655\uC778\uD569\uB2C8\uB2E4.",
-        disclaimerCode: "\uCF54\uB4DC \uBCC0\uACBD \uD5C8\uC6A9: \uBB38\uC11C\xB7\uC18C\uC2A4\xB7\uD14C\uC2A4\uD2B8\xB7\uC124\uC815 \uD30C\uC77C\uC744 \uC218\uC815\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uC758\uC874\uC131 \uB9E4\uB2C8\uD398\uC2A4\uD2B8\xB7\uB77D\uD30C\uC77C\xB7CI\uB294 \uC81C\uC678\uC774\uBA70 \uB2F5\uBCC0\uC740 \uC21C\uCC28\uC801\uC73C\uB85C \uC9C4\uD589\uB429\uB2C8\uB2E4.",
-        disclaimerAll: "\uC804\uCCB4 \uD5C8\uC6A9: \uD504\uB85C\uC81D\uD2B8 \uB0B4 \uBAA8\uB4E0 \uD30C\uC77C\uACFC \uB85C\uCEEC \uBA85\uB839\uC744 \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uB2F5\uBCC0\uC740 \uC21C\uCC28\uC801\uC73C\uB85C \uC9C4\uD589\uB418\uB2C8 \uBA3C\uC800 \uCEE4\uBC0B\uD558\uAC70\uB098 \uBC31\uC5C5\uD558\uC138\uC694. \uB77C\uC6B4\uB4DC \uC885\uB8CC \uD6C4 \uBCC0\uACBD\uC744 \uD655\uC778\uD569\uB2C8\uB2E4.",
+        staffEmptyHint: "\uC800\uB294 \uB2F9\uC2E0\uC758 \uAC1C\uC778 \uCC38\uBAA8\uC785\uB2C8\uB2E4. \uD544\uC694\uD55C \uAC8C \uC788\uC73C\uBA74 \uD3B8\uD558\uAC8C \uC774\uC57C\uAE30\uD574 \uC8FC\uC138\uC694.",
         ledgerTitle: "\uC774\uBC88 \uB77C\uC6B4\uB4DC\uC5D0\uC11C {count}\uAC1C \uD30C\uC77C\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4: ",
         ledgerUndo: "\uC774 \uB77C\uC6B4\uB4DC \uB418\uB3CC\uB9AC\uAE30",
-        ledgerUnavailable: "\uC774 \uB77C\uC6B4\uB4DC\uB294 \uB418\uB3CC\uB9B4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: {reason}. git\uC73C\uB85C \uC9C1\uC811 \uD655\uC778\uD558\uC138\uC694."
+        ledgerUnavailable: "\uC774 \uB77C\uC6B4\uB4DC\uB294 \uB418\uB3CC\uB9B4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: {reason}. git\uC73C\uB85C \uC9C1\uC811 \uD655\uC778\uD558\uC138\uC694.",
+        disclaimerManual: "\uC218\uB3D9 \uBAA8\uB4DC: \uD30C\uC77C\uC744 \uC218\uC815\uD558\uAE30 \uC804\uC5D0 \uD56D\uC0C1 \uBA3C\uC800 \uBB3C\uC5B4\uBCF4\uACE0, \uC2B9\uC778\uD55C \uB4A4\uC5D0\uB9CC \uC2E4\uD589\uD569\uB2C8\uB2E4. \uB2F5\uBCC0\uC740 \uC21C\uCC28\uC801\uC73C\uB85C \uC9C4\uD589\uB418\uACE0 \uB77C\uC6B4\uB4DC \uC885\uB8CC \uD6C4 \uC2E4\uC81C \uBCC0\uACBD\uC744 \uD655\uC778\uD569\uB2C8\uB2E4.",
+        disclaimerAuto: "\uC790\uB3D9 \uBAA8\uB4DC: Agent\uAC00 \uC218\uC815\uD560 \uD30C\uC77C\uACFC \uC2E4\uD589\uD560 \uBA85\uB839\uC744 \uC2A4\uC2A4\uB85C \uD310\uB2E8\uD558\uBA70, \uD655\uC2E0\uC774 \uC5C6\uC744 \uB54C\uB9CC \uD655\uC778\uD569\uB2C8\uB2E4. \uB2F5\uBCC0\uC740 \uC21C\uCC28\uC801\uC73C\uB85C \uC9C4\uD589\uB418\uB2C8 \uBA3C\uC800 \uCEE4\uBC0B\uD558\uAC70\uB098 \uBC31\uC5C5\uD558\uC138\uC694."
       },
       agentVerify: {
         button: "\uBA40\uD2F0 Agent \uAC80\uC99D",
@@ -14256,6 +14810,138 @@ var init_ja = __esm({
             step3: "3. \u554F\u984C\u3092\u4E00\u3064\u305A\u3064\u7406\u89E3\u3057\u3001\u30B3\u30FC\u30C9\u3092\u7279\u5B9A\u3057\u3066\u3001\u4FEE\u6B63\u3092\u751F\u6210\u30FB\u9069\u7528\u3059\u308B",
             step4: '4. \u4FEE\u6B63\u5F8C\u3001`zhshield issue resolve --fingerprint="<fingerprint>"` \u3092\u5B9F\u884C\u3057\u3066\u89E3\u6C7A\u6E08\u307F\u3068\u3057\u3066\u30DE\u30FC\u30AF\u3059\u308B\uFF08\u4EFB\u610F\uFF09',
             title: "# CodeShield \u8A3A\u65AD\u4FEE\u6B63"
+          }
+        }
+      },
+      capability: {
+        performance: {
+          "build-config": {
+            label: "\u30D3\u30EB\u30C9\u8A2D\u5B9A",
+            summary: "minify / sourcemap / mode \u304C\u6210\u679C\u7269\u306E\u6700\u9069\u5316\u3092\u6709\u52B9\u306B\u3057\u3066\u3044\u308B\u304B"
+          },
+          "bundle-size": {
+            label: "\u6210\u679C\u7269\u30B5\u30A4\u30BA",
+            summary: "\u5358\u4E00\u30D5\u30A1\u30A4\u30EB\u306E\u80A5\u5927\u5316\u3001\u672A\u5727\u7E2E\u3001\u30B5\u30A4\u30BA\u8D85\u904E\u306E\u8B66\u544A"
+          },
+          "tree-shaking": {
+            label: "Tree-shaking",
+            summary: "sideEffects \u306E\u6B20\u843D\u3001\u4E00\u62EC\u30A4\u30F3\u30DD\u30FC\u30C8\u3001chunk \u5206\u5272\u306E\u691C\u67FB"
+          },
+          runtime: {
+            label: "\u5B9F\u884C\u6642\u53CD\u30D1\u30BF\u30FC\u30F3",
+            summary: "\u30CD\u30B9\u30C8\u30EB\u30FC\u30D7\u3001\u540C\u671F\u7684\u306A\u30D6\u30ED\u30C3\u30AD\u30F3\u30B0 IO\u3001ReDoS \u306E\u58CA\u6EC5\u7684\u306A\u5F8C\u623B\u308A"
+          },
+          "modern-api": {
+            label: "\u30E2\u30C0\u30F3 API",
+            summary: ".at / spread \u306A\u3069\u73FE\u4EE3\u7684 API \u3078\u306E\u7F6E\u304D\u63DB\u3048\u3092\u63D0\u6848"
+          },
+          timer: {
+            label: "\u30BF\u30A4\u30DE\u30FC",
+            summary: "setTimeout / setInterval \u306E\u4E71\u7528\u3068\u30EA\u30FC\u30AF\u3092\u691C\u51FA"
+          }
+        },
+        security: {
+          vuln: {
+            "sql-injection": {
+              label: "SQL \u30A4\u30F3\u30B8\u30A7\u30AF\u30B7\u30E7\u30F3",
+              summary: "semgrep \u3067\u9023\u7D50 SQL \u3068\u975E\u30D1\u30E9\u30E1\u30FC\u30BF\u5316\u30AF\u30A8\u30EA\u3092\u691C\u67FB"
+            },
+            xss: {
+              label: "XSS \u691C\u51FA",
+              summary: "semgrep \u3067\u672A\u30A8\u30B9\u30B1\u30FC\u30D7\u306E\u51FA\u529B\u3068\u5371\u967A\u306A DOM \u66F8\u304D\u8FBC\u307F\u3092\u691C\u67FB"
+            },
+            "command-injection": {
+              label: "\u30B3\u30DE\u30F3\u30C9\u30A4\u30F3\u30B8\u30A7\u30AF\u30B7\u30E7\u30F3",
+              summary: "semgrep \u3067\u672A\u691C\u8A3C\u306E\u30B3\u30DE\u30F3\u30C9\u9023\u7D50\u3068\u305D\u306E\u5B9F\u884C\u3092\u691C\u67FB"
+            },
+            csrf: {
+              label: "CSRF \u691C\u51FA",
+              summary: "semgrep \u3067 CSRF \u5BFE\u7B56\u306E\u306A\u3044\u66F8\u304D\u8FBC\u307F\u64CD\u4F5C\u3092\u691C\u67FB"
+            },
+            "path-traversal": {
+              label: "\u30D1\u30B9\u30C8\u30E9\u30D0\u30FC\u30B5\u30EB",
+              summary: "semgrep \u3067\u672A\u691C\u8A3C\u306E\u30D5\u30A1\u30A4\u30EB\u30D1\u30B9\u9023\u7D50\u3092\u691C\u67FB"
+            }
+          },
+          secrets: {
+            label: "\u79D8\u5BC6\u60C5\u5831",
+            summary: "gitleaks \u3067\u30CF\u30FC\u30C9\u30B3\u30FC\u30C9\u3055\u308C\u305F\u9375\u3068\u30A2\u30AF\u30BB\u30B9\u30C8\u30FC\u30AF\u30F3\u3092\u7279\u5B9A"
+          },
+          malware: {
+            label: "\u60AA\u6027\u30B3\u30FC\u30C9",
+            summary: "\u30EA\u30D0\u30FC\u30B9\u30B7\u30A7\u30EB\u3001\u30D0\u30C3\u30AF\u30C9\u30A2\u3001\u30B5\u30D7\u30E9\u30A4\u30C1\u30A7\u30FC\u30F3\u653B\u6483\u306E\u7279\u5FB4\u3092\u8D70\u67FB"
+          },
+          compliance: {
+            label: "\u30B3\u30F3\u30D7\u30E9\u30A4\u30A2\u30F3\u30B9",
+            summary: "\u5404\u30C9\u30E1\u30A4\u30F3\u306E\u4FDD\u5B58\u6E08\u307F\u7D50\u8AD6\u3092 ASVS L1 \u6761\u9805\u30D3\u30E5\u30FC\u306B\u96C6\u7D04"
+          },
+          standard: {
+            label: "\u30BB\u30AD\u30E5\u30A2\u30B3\u30FC\u30C7\u30A3\u30F3\u30B0",
+            summary: "\u30B3\u30FC\u30C9\u898F\u7D04\u306E\u691C\u67FB\u306F\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u5065\u8A3A\uFF08ESLint / \u578B\u5B89\u5168\uFF09\u306B\u96C6\u7D04"
+          },
+          dependency: {
+            label: "\u4F9D\u5B58 CVE",
+            summary: "\u4F9D\u5B58 CVE \u306E\u691C\u51FA\u306F\u4F9D\u5B58\u7BA1\u7406\uFF08OSV\uFF09\u306B\u4E00\u672C\u5316"
+          }
+        },
+        garbage: {
+          "unused-file": {
+            label: "\u4E0D\u8981\u30D5\u30A1\u30A4\u30EB",
+            summary: "\u672A\u53C2\u7167\u306E\u8CC7\u6750\u3001.DS_Store\u3001\u30ED\u30B0\u3084\u4E00\u6642\u30D5\u30A1\u30A4\u30EB\u3092\u7279\u5B9A"
+          },
+          "build-artifact": {
+            label: "\u30D3\u30EB\u30C9\u6210\u679C\u7269",
+            summary: "dist / build / coverage \u306A\u3069\u518D\u751F\u6210\u3067\u304D\u308B\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA"
+          },
+          "dead-code": {
+            label: "\u30C7\u30C3\u30C9\u30B3\u30FC\u30C9",
+            summary: "ts-prune \u3067\u8AB0\u3082\u53C2\u7167\u3057\u3066\u3044\u306A\u3044\u30A8\u30AF\u30B9\u30DD\u30FC\u30C8\u3092\u691C\u51FA"
+          },
+          "unused-dependency": {
+            label: "\u672A\u4F7F\u7528\u4F9D\u5B58",
+            summary: "depcheck \u3067\u30DE\u30CB\u30D5\u30A7\u30B9\u30C8\u5185\u306E\u672A\u53C2\u7167\u4F9D\u5B58\u3092\u691C\u51FA"
+          },
+          "duplicate-code": {
+            label: "\u91CD\u8907\u30B3\u30FC\u30C9",
+            summary: "\u91CD\u8907\u30B3\u30FC\u30C9\u306E\u660E\u7D30\u306F\u30EA\u30D5\u30A1\u30AF\u30BF\u9818\u57DF\u306B\u4E00\u672C\u5316"
+          }
+        },
+        refactor: {
+          "duplicate-code": {
+            label: "\u91CD\u8907\u30B3\u30FC\u30C9",
+            summary: "\u30D5\u30A1\u30A4\u30EB\u6A2A\u65AD\u306E\u30D6\u30ED\u30C3\u30AF\u6BD4\u8F03\u3067\u7D71\u5408\u53EF\u80FD\u306A\u91CD\u8907\u5B9F\u88C5\u3092\u7279\u5B9A"
+          },
+          smells: {
+            function: {
+              label: "\u95A2\u6570\u306E\u60AA\u81ED",
+              summary: "\u9577\u3059\u304E\u308B\u95A2\u6570\u3001\u5F15\u6570\u306E\u904E\u591A\u3001\u6DF1\u3044\u30CD\u30B9\u30C8\u3092\u691C\u51FA"
+            },
+            structure: {
+              label: "\u69CB\u9020\u306E\u60AA\u81ED",
+              summary: "\u5DE8\u5927\u30AF\u30E9\u30B9\u3001\u795E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3001\u4F9D\u5B58\u306E\u504F\u308A\u3092\u691C\u51FA"
+            }
+          },
+          "auto-fix": {
+            label: "\u30EF\u30F3\u30AF\u30EA\u30C3\u30AF\u4FEE\u6B63",
+            summary: "\u4FE1\u983C\u5EA6\u306E\u9AD8\u3044\u554F\u984C\u3092\u30EF\u30F3\u30AF\u30EA\u30C3\u30AF\u3067\u66F8\u304D\u63DB\u3048\u3001\u66F8\u304D\u8FBC\u307F\u524D\u306B\u81EA\u52D5\u30D0\u30C3\u30AF\u30A2\u30C3\u30D7"
+          }
+        },
+        inspect: {
+          architecture: {
+            label: "\u30A2\u30FC\u30AD\u30C6\u30AF\u30C1\u30E3\u898F\u7D04",
+            summary: "\u5FAA\u74B0\u4F9D\u5B58 / \u5C64\u5883\u754C / \u30E2\u30B8\u30E5\u30FC\u30EB\u4F9D\u5B58\u3092\u8D70\u67FB\u3057\u3001\u30A2\u30FC\u30AD\u30C6\u30AF\u30C1\u30E3\u306E\u8150\u6557\u3092\u9632\u3050"
+          },
+          "type-safety": {
+            label: "\u578B\u5B89\u5168",
+            summary: "\u5B9F\u969B\u306E tsc \u578B\u691C\u67FB\u306B\u3001null \u5B89\u5168\u3068\u578B\u6574\u5408\u6027\u306E\u8D70\u67FB\u3092\u8FFD\u52A0"
+          },
+          "code-style": {
+            label: "\u30B3\u30FC\u30C9\u898F\u7D04",
+            summary: "TS strict \u8A2D\u5B9A\u3001enum \u3068\u5B9A\u6570\u306E\u5229\u7528\u898F\u7D04"
+          },
+          "module-boundary": {
+            label: "\u30E2\u30B8\u30E5\u30FC\u30EB\u5883\u754C",
+            summary: "\u5C64\u306E\u4F9D\u5B58\u65B9\u5411\u3001NestJS \u30E2\u30B8\u30E5\u30FC\u30EB\u5883\u754C\u3001DI \u6E96\u62E0"
           }
         }
       },
@@ -16490,18 +17176,23 @@ var init_ja = __esm({
         opened: "\u958B\u3044\u3066\u3044\u308B\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8",
         closeTab: "\u9589\u3058\u308B",
         viewDocs: "\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u3092\u8868\u793A",
-        sendToChat: "\u30C1\u30E3\u30C3\u30C8\u306B\u9001\u308B",
-        sendToChatHint: "\u3053\u306E\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u3092\u30C1\u30E3\u30C3\u30C8\u5165\u529B\u6B04\u306B\u8AAD\u307F\u8FBC\u307F\u307E\u3059\uFF08\u81EA\u52D5\u9001\u4FE1\u306F\u3057\u307E\u305B\u3093\uFF09"
+        copyPath: "\u30D1\u30B9\u3092\u30B3\u30D4\u30FC",
+        copyPathHint: "\u3053\u306E\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u306E\u30D1\u30B9\u3092\u30B3\u30D4\u30FC\u3057\u307E\u3059\uFF08\u8CBC\u308A\u4ED8\u3051\u305F\u30C1\u30E3\u30C3\u30C8\u3067\u4F7F\u308F\u308C\u307E\u3059\uFF09",
+        copySelection: "\u3053\u306E\u884C\u3092\u30B3\u30D4\u30FC",
+        copySelectionHint: "\u9078\u629E\u3057\u305F\u884C\u306E\u30D1\u30B9\u3068\u884C\u756A\u53F7\u3092\u30B3\u30D4\u30FC\u3057\u307E\u3059\uFF08\u8CBC\u308A\u4ED8\u3051\u305F\u30C1\u30E3\u30C3\u30C8\u3067\u4F7F\u308F\u308C\u307E\u3059\uFF09",
+        copied: "\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F",
+        copiedPathHint: "{{path}} \u3092\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F\u3002\u30C1\u30E3\u30C3\u30C8\u306B\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044",
+        copiedPathWithRisk: "{{path}} \u3092\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F\u3002{{lines}} \u884C\u76EE\u306B\u4E0D\u5BE9\u306A\u5185\u5BB9\u304C\u3042\u308A\u307E\u3059\u3002AI \u304C\u8AAD\u3093\u3067\u3082\u901A\u5E38\u306E\u30C6\u30AD\u30B9\u30C8\u3068\u3057\u3066\u6271\u3063\u3066\u304F\u3060\u3055\u3044"
       },
       chat: {
         emptyHint: "\u6700\u521D\u306E\u30E9\u30A6\u30F3\u30C9\u3092\u59CB\u3081\u307E\u3057\u3087\u3046",
         emptyHint2: "\u4E0B\u306B\u5165\u529B\u3059\u308B\u304B\u3001@ \u3067\u56DE\u7B54\u3059\u308B Agent \u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044",
-        disclaimerDocs: "\u6587\u66F8\u306E\u307F\uFF1A.md \u306A\u3069\u306E\u6587\u66F8\u30D5\u30A1\u30A4\u30EB\u3068 docs/ \u3060\u3051\u5909\u66F4\u3067\u304D\u307E\u3059\u3002\u767A\u8A00\u306F\u9806\u756A\u306B\u884C\u308F\u308C\u3001\u7D42\u4E86\u5F8C\u306B\u5B9F\u969B\u306E\u5909\u66F4\u3092\u78BA\u8A8D\u3057\u307E\u3059\u3002",
-        disclaimerCode: "\u30B3\u30FC\u30C9\u5909\u66F4\u304C\u6709\u52B9\uFF1A\u6587\u66F8\u30FB\u30BD\u30FC\u30B9\u30FB\u30C6\u30B9\u30C8\u30FB\u8A2D\u5B9A\u3092\u5909\u66F4\u3067\u304D\u307E\u3059\u3002\u4F9D\u5B58\u30DE\u30CB\u30D5\u30A7\u30B9\u30C8\u3001\u30ED\u30C3\u30AF\u30D5\u30A1\u30A4\u30EB\u3001CI \u306F\u5BFE\u8C61\u5916\u3067\u3059\u3002\u767A\u8A00\u306F\u9806\u756A\u306B\u884C\u308F\u308C\u307E\u3059\u3002",
-        disclaimerAll: "\u5168\u8A31\u53EF\uFF1A\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u5185\u306E\u4EFB\u610F\u306E\u30D5\u30A1\u30A4\u30EB\u3068\u30ED\u30FC\u30AB\u30EB\u30B3\u30DE\u30F3\u30C9\u3092\u4F7F\u7528\u3067\u304D\u307E\u3059\u3002\u767A\u8A00\u306F\u9806\u756A\u306B\u884C\u308F\u308C\u307E\u3059\u3002\u5148\u306B\u30B3\u30DF\u30C3\u30C8\u307E\u305F\u306F\u30D0\u30C3\u30AF\u30A2\u30C3\u30D7\u3092\u3002\u7D42\u4E86\u5F8C\u306B\u5909\u66F4\u3092\u78BA\u8A8D\u3057\u307E\u3059\u3002",
+        staffEmptyHint: "\u79C1\u306F\u3042\u306A\u305F\u306E\u500B\u4EBA\u53C2\u8B00\u3067\u3059\u3002\u4F55\u304B\u3042\u308C\u3070\u76F4\u63A5\u3054\u76F8\u8AC7\u304F\u3060\u3055\u3044\u306D\u3002",
         ledgerTitle: "\u3053\u306E\u30E9\u30A6\u30F3\u30C9\u3067 {count} \u500B\u306E\u30D5\u30A1\u30A4\u30EB\u3092\u5909\u66F4\u3057\u307E\u3057\u305F\uFF1A",
         ledgerUndo: "\u3053\u306E\u30E9\u30A6\u30F3\u30C9\u3092\u5143\u306B\u623B\u3059",
-        ledgerUnavailable: "\u3053\u306E\u30E9\u30A6\u30F3\u30C9\u306F\u5143\u306B\u623B\u305B\u307E\u305B\u3093\uFF1A{reason}\u3002git \u3067\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
+        ledgerUnavailable: "\u3053\u306E\u30E9\u30A6\u30F3\u30C9\u306F\u5143\u306B\u623B\u305B\u307E\u305B\u3093\uFF1A{reason}\u3002git \u3067\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+        disclaimerManual: "\u624B\u52D5\u30E2\u30FC\u30C9\uFF1A\u30D5\u30A1\u30A4\u30EB\u3092\u5909\u66F4\u3059\u308B\u524D\u306B\u5FC5\u305A\u78BA\u8A8D\u3092\u6C42\u3081\u3001\u627F\u8A8D\u5F8C\u306B\u5B9F\u884C\u3057\u307E\u3059\u3002\u767A\u8A00\u306F\u9806\u756A\u306B\u884C\u308F\u308C\u3001\u7D42\u4E86\u5F8C\u306B\u5B9F\u969B\u306E\u5909\u66F4\u3092\u78BA\u8A8D\u3057\u307E\u3059\u3002",
+        disclaimerAuto: "\u81EA\u52D5\u30E2\u30FC\u30C9\uFF1AAgent \u304C\u5909\u66F4\u3059\u308B\u30D5\u30A1\u30A4\u30EB\u3068\u5B9F\u884C\u3059\u308B\u30B3\u30DE\u30F3\u30C9\u3092\u81EA\u5206\u3067\u5224\u65AD\u3057\u3001\u5224\u65AD\u306B\u8FF7\u3046\u3068\u304D\u3060\u3051\u78BA\u8A8D\u3057\u307E\u3059\u3002\u767A\u8A00\u306F\u9806\u756A\u306B\u884C\u308F\u308C\u307E\u3059\u3002\u5148\u306B\u30B3\u30DF\u30C3\u30C8\u307E\u305F\u306F\u30D0\u30C3\u30AF\u30A2\u30C3\u30D7\u3092\u3002"
       },
       agentVerify: {
         button: "\u30DE\u30EB\u30C1 Agent \u691C\u8A3C",
@@ -18401,6 +19092,8 @@ __export(src_exports, {
   baselineEntryKey: () => baselineEntryKey,
   baselineKeySet: () => baselineKeySet,
   baselinePath: () => baselinePath,
+  capabilityLabelKey: () => capabilityLabelKey,
+  capabilitySummaryKey: () => capabilitySummaryKey,
   clearBaseline: () => clearBaseline,
   clearRefactorBaseline: () => clearRefactorBaseline,
   computeOverallScore: () => computeOverallScore,

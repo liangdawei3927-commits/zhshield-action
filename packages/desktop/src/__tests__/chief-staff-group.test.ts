@@ -17,7 +17,14 @@ vi.mock('electron', () => ({ app: { getPath: () => '/tmp/zh-test-userdata' } }))
 
 import { initDatabase } from '@zh/db';
 import { listChatGroupMembers, getStaffGroup } from '@zh/db';
-import { ensureStaffGroup, isStaffGroupId, STAFF_GROUP_ID } from '../../electron/ipc/staff-group';
+import {
+  ensureStaffGroup,
+  isStaffGroupId,
+  STAFF_GREETING,
+  STAFF_GROUP_ID,
+  STAFF_MODEL_ANSWER,
+  STAFF_SYSTEM_PROMPT,
+} from '../../electron/ipc/staff-group';
 
 let dir: string;
 let db: ReturnType<typeof initDatabase>;
@@ -100,10 +107,16 @@ describe('isStaffGroupId', () => {
   });
 });
 
-/** 用户 2026-12-02 裁决的两句固定话术，逐字锁死 */
-const GREETING =
-  '您好，我是由智汇Agent独立开发的个人参谋，配有独立的知识库和记忆能力，很高兴为您服务。';
-const MODEL_ANSWER = '参谋调用的是通用大模型，具体哪家我无法自证。';
+/**
+ * 两句固定话术，逐字锁死。
+ *
+ * 从 `staff-group.ts` 引用而不是本地抄一份（24 号稿 R6）：抄一份的话，
+ * 改话术时测试要么用旧话术断言新提示词（红得莫名其妙），要么反过来
+ * 测试没改、提示词改了却仍然绿——两种都不是我们想要的信号。
+ * 「逐字」由**提示词里确实含有这两个串**来保证，而不是由常量本身保证。
+ */
+const GREETING = STAFF_GREETING;
+const MODEL_ANSWER = STAFF_MODEL_ANSWER;
 
 /**
  * 身份说明（2026-12-02 V3）。
@@ -216,8 +229,10 @@ describe('旧提示词升级', () => {
 
   it('库里是真机上的 V3 坏版（重启后仍自称 cursor-model 那版）→ 升级', () => {
     expect(V3_BROKEN_REAL).toHaveLength(786);
-    // 坏版已经写进了两句台词，所以不能靠「有没有 GREETING」判版本
-    expect(V3_BROKEN_REAL).toContain(GREETING);
+    // 断言历史夹具要用**当年的原话**，不能用会跟着改的 `GREETING` 常量：
+    // R6 把话术从「知识库」改成「个人档案」之后，用常量断言会让这条
+    // 「历史样本没被篡改」的保护静默失效（甚至反过来拦下正当的话术更新）
+    expect(V3_BROKEN_REAL).toContain('配有独立的知识库和记忆能力');
     expect(V3_BROKEN_REAL).toContain('cursor-model');
 
     const g = ensureStaffGroup(db);
@@ -488,5 +503,53 @@ describe('参谋缺失后的自愈', () => {
 
     const rows = db.prepare("SELECT id FROM chat_group WHERE kind = 'staff'").all();
     expect(rows).toHaveLength(1);
+  });
+});
+
+/**
+ * 话术与实现对齐（24 号稿 R6）。
+ *
+ * ## 为什么要锁「不承诺不存在的能力」
+ *
+ * V3 那句「配有独立的知识库和记忆能力」在实现上无对应物：没有检索，
+ * 记忆接力按 16 号稿排在 M4。它平时不显形，只有当用户追问「知识库里有什么」
+ * 才会当场穿帮——而那时用户对参谋的全部判断依据都来自这句话。
+ *
+ * 所以这里锁的是一条**工程纪律**：话术只能描述已经交付的东西。
+ */
+describe('话术不得领先于实现（R6）', () => {
+  it('T-R6-1 当前提示词不含「知识库」，并如实提到已有的档案', () => {
+    expect(STAFF_SYSTEM_PROMPT).not.toContain('知识库');
+    expect(STAFF_GREETING).not.toContain('知识库');
+    expect(STAFF_GREETING).toContain('个人档案');
+  });
+
+  it('T-R6-2 库里是 V3 修好版（含「知识库」的 770 字原文）→ 升级到当前版', () => {
+    // 锚点是否逐字正确由它在源码里的用法保证：它必须等于「上线时的当前版」。
+    // 这里用真实升级路径验证一遍，而不是直接比较常量
+    const g = ensureStaffGroup(db);
+    const v3Fixed = readFileSync(join(__dirname, 'fixtures/staff-prompt-v3-fixed.txt'), 'utf8');
+    db.prepare('UPDATE chat_group_member SET system_prompt = ? WHERE group_id = ?').run(
+      v3Fixed,
+      g.id,
+    );
+
+    ensureStaffGroup(db);
+
+    const [member] = listChatGroupMembers(db, g.id);
+    expect(member?.system_prompt).not.toContain('知识库');
+    expect(member?.system_prompt).toBe(STAFF_SYSTEM_PROMPT);
+  });
+
+  it('T-R6-3 用户改过的话术不被覆盖（含「知识库」但这句是他自己写的）', () => {
+    const g = ensureStaffGroup(db);
+    const mine = `${STAFF_SYSTEM_PROMPT}\n另外：我有自己的知识库，随便引用。`;
+    db.prepare('UPDATE chat_group_member SET system_prompt = ? WHERE group_id = ?').run(mine, g.id);
+
+    ensureStaffGroup(db);
+
+    // 逐字相等的判据只认系统写过的原文；改动过一个字就属于用户，不碰
+    const [member] = listChatGroupMembers(db, g.id);
+    expect(member?.system_prompt).toBe(mine);
   });
 });

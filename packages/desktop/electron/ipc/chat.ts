@@ -29,9 +29,7 @@
  * 参与者种子逻辑在 `chat-agents.ts`，本文件只管会话与发送的 IPC 注册与入参校验。
  */
 import { ipcMain, BrowserWindow, app } from 'electron';
-import { join } from 'node:path';
 import {
-  appendChatMessage,
   deleteChatAgent,
   getChatGroup,
   getChatSession,
@@ -44,10 +42,10 @@ import {
 import {
   BUILTIN_AGENTS,
   canWriteFiles,
-  deriveTitle,
   normalizeChatPermission,
   parseMentions,
   pickSpeakersForMode,
+  type ChatAgent,
   type ChatMessage,
   type ChatPermission,
 } from '../../src/agent-chat/chat-core';
@@ -62,11 +60,9 @@ import {
   effectiveRoundCap,
   normalizeSessionMode,
   roundBudgetRejection,
+  type ChatSessionMode,
 } from '../../src/agent-chat/chat-session-mode';
-import {
-  attachmentOnlyText,
-  normalizeIncomingAttachments,
-} from '../../src/agent-chat/chat-attachments';
+import { normalizeIncomingAttachments } from '../../src/agent-chat/chat-attachments';
 import type { ChatAttachmentRef } from '@zh/db';
 import { importAttachments } from '../chat-attachment-store';
 import { registerChatAttachmentIpc } from './chat-attachments';
@@ -87,7 +83,12 @@ import { registerChatLedgerIpc } from './chat-ledger';
 import { registerCreateSession, registerSessionRead } from './chat-session-ipc';
 import { registerRoundCapIpc } from './chat-round-cap';
 import { STAFF_AGENT_KEY, ensureStaffGroup, isStaffGroupId } from './staff-group';
-import { staffModeRejection, staffRoundOpts } from './staff-session-opts';
+import {
+  staffModeRejection,
+  staffRoundOpts,
+  type StaffMemory,
+} from './staff-session-opts';
+import { ensureStaffArchive, migrateStaffArchiveOnce } from './staff-archive';
 import { recordUserMessage } from './chat-user-message';
 import type { ChatEvent } from './chat-events-type';
 import { RunningRegistry, registerConcludeHandler, registerStopHandler } from './running-registry';
@@ -246,12 +247,23 @@ interface SendContext {
    */
   roundCap: number;
   /**
+   * 本会话是否属于参谋群（`prepareSend` 算定，**全流程唯一判据**）。
+   *
+   * 24 号稿 R3：原先 `handleSend` 自己再查一次库，与 `prepareSend` 里的
+   * 那次各算一遍；两处将来任一处改判据就会出现「MCP 跳过了但轮次参数没跳过」
+   * 这类半截状态。现在只算一次，往下传。
+   */
+  staffSession: boolean;
+  /**
    * 本轮已落盘的码盾 MCP 配置。
    *
    * 由 handler 层准备（这里才有 `app.getPath('temp')`），业务主体只负责往下传 ——
    * 与 `chat-round.ts` 不碰 Electron API 的理由相同：那个模块被单测直接 import。
+   *
+   * 参谋会话为 `undefined`：参谋只谈判断（17 号稿 §C.6），不该看到码盾的扫描工具，
+   * 也就不该为它落一份配置。见 24 号稿 R3。
    */
-  mcp: { prepared: PreparedMcp; tier: McpTier };
+  mcp: { prepared: PreparedMcp; tier: McpTier } | undefined;
 }
 
 /**
@@ -264,6 +276,65 @@ interface SendContext {
  * 早期根本没有这条读取：公告只被渲染成界面横幅，主进程开轮时手里没有它，
  * 于是六个 Agent 一致回答「群公告我这边没看到，贴一下原文」（2026-11-29 实测）。
  */
+/** `staffRoundOpts` 的返回形状：只取提示需要的那一项，其余原样透传 */
+interface StaffRoundParams {
+  staffMemory?: StaffMemory;
+}
+
+/** 上一次已经提示过的档案状态：按会话记，只记「需要提示」的那两类 */
+const lastMemoryNotice = new Map<string, 'missing' | 'truncated'>();
+
+/**
+ * 档案降级时说一声（24 号稿 R2 / 21 号稿缺口 2a）。
+ *
+ * ## 为什么必须提示
+ *
+ * 读不到档案时参谋照样正常回复，只是每句判断都会退化成「档案里没有依据」。
+ * 这句话本身是真话，但它同时也是「功能坏了」的唯一表现 —— 用户无从分辨
+ * 「档案里确实没这条」与「档案压根没读到」，因为界面完全一样。
+ *
+ * ## 为什么要去重
+ *
+ * 档案缺失会持续很多轮。每轮弹一条提示，用户三分钟就学会无视它，
+ * 那时连「档案恢复了吗」也没人看（与 `emitDone` 里失忆提示「一次只发一条」
+ * 是同一条理由）。故只在**状态变化**时提示：缺失首次出现提示一次，
+ * 截断首次出现提示一次，恢复正常则清掉记录，下次再缺失会重新提示。
+ *
+ * ## 为什么这函数只做副作用、原样返回入参
+ *
+ * 它插在 `runAutoDiscussion(...)` 的展开位置：保持「群聊返回空对象」的语义
+ * 不变，同时把「要不要提示」的判断留在发送路径上 —— 轮次层不知道
+ * UI 长什么样，也不该知道。
+ */
+function announceStaffMemory<T extends StaffRoundParams>(
+  win: BrowserWindow,
+  sessionId: string,
+  params: T,
+): T {
+  const memory = params.staffMemory;
+  if (!memory) return params; // 群聊：什么都不做
+
+  const current = memory.missing ? 'missing' : memory.truncated ? 'truncated' : null;
+  if (current === null) {
+    lastMemoryNotice.delete(sessionId);
+    return params;
+  }
+  if (lastMemoryNotice.get(sessionId) === current) return params;
+  lastMemoryNotice.set(sessionId, current);
+
+  emit(win, {
+    type: 'notice',
+    level: 'info',
+    message:
+      current === 'missing'
+        ? '参谋的档案没读到（目录不存在或索引为空），这一轮起它只能凭通用常识判断，' +
+          '结论的可靠性会下降。档案恢复后这条提示会消失。'
+        : `参谋的档案索引超过 ${memory.maxLines} 行上限，本轮只注入了前 ${memory.maxLines} 行。` +
+          '要点在完整依据里的话，先在档案里把索引精简一下。',
+  });
+  return params;
+}
+
 function groupAnnouncementOf(
   db: SendContext['db'],
   groupId: string | null | undefined,
@@ -278,15 +349,56 @@ function groupAnnouncementOf(
  * 独立成函数是为了让 `handleSend` 只保留「判定与调度」：落库这三步在
  * 任何分支之前都必须完成，混进主流程会让「哪些是失败前必须做的」看不清。
  */
+/**
+ * 本轮「按哪个模式、谁发言」的判据（从 `handleSend` 提取，守住 80 行门禁）。
+ *
+ * ## 三条判据的顺序是刻意的
+ *
+ * 1. **归一化**：脏值在 IPC 边界收口，缺省保持 `undefined`，让旧调用方的
+ *    提示词逐字不变。
+ * 2. **档位拒绝看的是「用户请求的模式」**：提前兜底成 `undefined` 会让
+ *    「参谋 + 执行档」被静默放行 —— 这是安全边界，不能打折。
+ * 3. **回落发生在拒绝之后**：参谋把 debate/rebut 落回无模式（24 号稿 R4），
+ *    但 execute/pipeline 已经在第 2 步被拒掉了，走不到这里。
+ *
+ * ## 为什么「模式」与「发言人」必须一起算
+ *
+ * `pickSpeakersForMode` 的行为完全由模式决定（执行档只取一人）。分开算的话，
+ * 两处各自归一化一次，迟早在某个档位上给出不一致的结论，而症状是
+ * 「界面说辩论、实际只有一个在说话」这类不报错的错。
+ */
+function planSpeakers(input: {
+  agents: readonly ChatAgent[];
+  staffSession: boolean;
+  text: string;
+  mode: string | undefined;
+  mention: readonly string[] | undefined;
+}): { ok: true; mode: ChatSessionMode | undefined; speakers: ChatAgent[] } | { ok: false; error: string } {
+  const requested = input.mode === undefined ? undefined : normalizeSessionMode(input.mode);
+  const rejection = staffModeRejection(input.staffSession, requested);
+  if (rejection) return { ok: false, error: rejection };
+
+  // 参谋回落成「无模式」：轮次上限 / 自动续跑 / 收敛判定 / 收束轮都是为多模型
+  // 辩论设计的，而模式是应用级偏好，用户上次在项目群选的「辩论」会被渲染层带上来
+  const mode = input.staffSession ? undefined : requested;
+  // @ 提及既可能来自输入框的显式选择，也可能来自正文里的 @名字
+  const mention = [...new Set([...(input.mention ?? []), ...parseMentions(input.text, input.agents)])];
+  // 执行档只允许一个执行者：多人同时改同一工作区会互相覆盖
+  const speakers = pickSpeakersForMode(mode, input.agents, mention);
+  if (speakers.length === 0) return { ok: false, error: '没有可发言的参与者' };
+  return { ok: true, mode, speakers };
+}
+
 async function handleSend(
   ctx: SendContext,
 ): Promise<{ ok: true; userMessage: ChatMessage } | { ok: false; error: string }> {
   const { db, win, payload, attachments, permission, controller, mcp, startingRound, roundCap } = ctx;
   const { text } = ctx;
   const session = getChatSession(db, payload.sessionId);
-  // 参谋会话不属于任何项目，参数与群聊不同（17 号稿 §C.6）。判定只做一次，
+  // 参谋会话不属于任何项目，参数与群聊不同（17 号稿 §C.6）。判定**只做一次**，
   // 后续各分支共用——分散判定迟早有一处漏掉，症状是参谋能读到项目源码。
-  const staffSession = isStaffGroupId(db, session?.group_id);
+  // 24 号稿 R3 起由 `prepareSend` 带下来：MCP 跳过与轮次参数用的是同一个判据。
+  const staffSession = ctx.staffSession;
   // 用户亲自发新消息 = 新任务：上一场的交接链到此为止
   resetHandoffChain(db, payload.sessionId);
   const agents = await ensureAgents(db, payload.sessionId, session?.group_id ?? null);
@@ -300,19 +412,13 @@ async function handleSend(
     attachments,
     session,
   });
-  // 脏值在 IPC 边界归一化；缺省保持 undefined，让旧调用方的提示词逐字不变
-  const requestedMode = payload.mode === undefined ? undefined : normalizeSessionMode(payload.mode);
-  // 档位校验必须看到**用户请求的**模式：提前兜底成 undefined 会让「参谋 + 执行档」被静默放行
-  const modeRejection = staffModeRejection(staffSession, requestedMode);
-  if (modeRejection) return { ok: false, error: modeRejection };
-  // 参谋回落成「无模式」：轮次上限 / 自动续跑 / 收敛判定 / 收束轮都是为多模型辩论设计的，
-  // 而模式是应用级偏好，用户上次在项目群选的「辩论」会被渲染层一并带上来
-  const mode = staffSession ? undefined : requestedMode;
-  // @ 提及既可能来自输入框的显式选择，也可能来自正文里的 @名字
-  const mention = [...new Set([...(payload.mention ?? []), ...parseMentions(text, agents)])];
-  // 执行档只允许一个执行者：多人同时改同一工作区会互相覆盖
-  const speakers = pickSpeakersForMode(mode, agents, mention);
-  if (speakers.length === 0) return { ok: false, error: '没有可发言的参与者' };
+  // 参谋参数（17 号稿 §C.4–§C.6）；群聊侧返回空对象，提示词逐字不变。
+  // 早于 `runAutoDiscussion` 求值：读档案是异步的，而开轮参数是同步展开的。
+  // 「这些参数归谁」也一并传下去：轮次层按发言人过滤，别家 Agent 拿不到。
+  const staffOpts = await staffRoundOpts(db, staffSession);
+  const plan = planSpeakers({ agents, staffSession, text, mode: payload.mode, mention: payload.mention });
+  if (!plan.ok) return { ok: false, error: plan.error };
+  const { mode, speakers } = plan;
 
   void runAutoDiscussion({
     startingRound,
@@ -336,9 +442,7 @@ async function handleSend(
     // 群公告：开轮时现读，之后每一轮（含自动续跑与收束轮）都由 RoundOpts 带下去。
     // 不在建会话时快照 —— 群主改了公告，现存话题也必须立刻按新约定办事。
     announcement: groupAnnouncementOf(db, session?.group_id),
-    // 参谋参数（17 号稿 §C.4–§C.6）；群聊侧返回空对象，提示词逐字不变。
-    // 连同「这些参数归谁」一起传下去：轮次层按发言人过滤，别家 Agent 拿不到。
-    ...staffRoundOpts(db, staffSession),
+    ...announceStaffMemory(win, payload.sessionId, staffOpts),
     staffAgentKey: staffSession ? STAFF_AGENT_KEY : undefined,
     signal: controller.signal,
     mode,
@@ -380,6 +484,11 @@ type PreparedSend =
       attachments: ChatAttachmentRef[];
       startingRound: number;
       roundCap: number;
+      /**
+       * 本会话是否属于参谋群。在这里算定并往下传（R3）：
+       * MCP 是否准备、参谋参数是否注入、是否发档案降级提示，全部用它。
+       */
+      staffSession: boolean;
     }
   | {
       ok: false;
@@ -462,6 +571,7 @@ async function prepareSend(
     attachments: imported.attachments,
     startingRound,
     roundCap,
+    staffSession,
   };
 }
 
@@ -474,7 +584,9 @@ async function prepareSend(
  * 返回类型直接取 `SendContext['mcp']`：档位与准备好的配置是同一份定义，
  * 不另立一个同名类型，免得日后两边字段漂移。
  */
-async function prepareRoundMcp(permission: ChatPermission): Promise<SendContext['mcp']> {
+async function prepareRoundMcp(
+  permission: ChatPermission,
+): Promise<NonNullable<SendContext['mcp']>> {
   return {
     prepared: await prepareMcpConfigs({
       tempRoot: app.getPath('temp'),
@@ -499,14 +611,17 @@ function registerSendIpc(): void {
         ? { ok: false, error: prepared.error, capReached: true, cap: prepared.cap }
         : { ok: false, error: prepared.error };
     }
-    const { text, permission, attachments, startingRound, roundCap } = prepared;
+    const { text, permission, attachments, startingRound, roundCap, staffSession } = prepared;
 
     // 校验全部通过后才占槽位：拒绝若发生在登记之后，槽位会漏掉。
     // 顺手登记会话 id：中止时要按它作废交接链（需求稿六）
     const controller = running.start(win.id, payload.sessionId);
     if (!controller) return { ok: false, error: '上一轮还在进行，请稍候或先停止' };
 
-    const mcp = await prepareRoundMcp(permission);
+    // 参谋不需要码盾的扫描工具，也就不为它落一份临时配置（24 号稿 R3）。
+    // 准备 MCP 有真实副作用（写 `app.getPath('temp')`），给用不上的会话做，
+    // 既浪费一次写盘，也会让参谋的提示词里出现一段它不该看到的工具说明。
+    const mcp = staffSession ? undefined : await prepareRoundMcp(permission);
 
     try {
       return await handleSend({
@@ -519,6 +634,7 @@ function registerSendIpc(): void {
         controller,
         startingRound,
         roundCap,
+        staffSession,
         mcp,
       });
     } catch (err) {
@@ -541,6 +657,16 @@ function registerSendIpc(): void {
 
 export function registerChatIpc(): void {
   registerChatGroupIpc();
+  // 参谋档案冷启动（24 号稿 R5）：**先迁移再补骨架**。
+  // 顺序不能反：先补骨架会写出一份空 `index.md`，而迁移的判据正是
+  // 「当前位置没有 index.md」——反过来做，旧档案就永远搬不过来了。
+  //
+  // 两件事都幂等且失败不阻断启动：档案是用户的长期数据，
+  // 一次复制异常不该把应用挡在门外。异步链式：先迁移，再补骨架。
+  void migrateStaffArchiveOnce()
+    .catch(() => ({ migrated: false }))
+    .then(() => ensureStaffArchive())
+    .catch(() => ({ created: false }));
   // 参谋群冷启动：幂等，已存在则原样返回（17 号稿 §C.2）。
   // 放在注册阶段而不是 `handleSend` 里，是为了让用户在**第一次打开聊天页**
   // 就能看到参谋入口，而不是等到发出第一条消息之后。

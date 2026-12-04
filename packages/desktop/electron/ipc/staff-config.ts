@@ -44,16 +44,18 @@ export interface StaffConfig {
 /**
  * 尚未被任何代码消费的字段（**登记在案，不是遗漏**）。
  *
- * - `injection.maxEntries` / `maxTokens` / `order` / `hardExclusions`：M3 检索排序
- * - `intervention.*`：M3 主动干预
- * - `provider.reviewer` / `sameOriginCheck`：验收前沙盘的二审，尚未接
- * - `output.tiers`：档位切换，尚未由代码读取
+ * | 字段 | 归属条款 | 计划 |
+ * |---|---|---|
+ * | `injection.maxEntries` / `maxTokens` / `order` / `hardExclusions` | M3 检索排序 | 检索接入时移入 `StaffConfig` 并补测试 |
+ * | `intervention.*` | M3 矛盾提示 | 与矛盾自动化同批 |
+ * | `provider.reviewer` / `sameOriginCheck` | C1/C4 | 二审通道接入时移入；未接前不得对外宣称 |
+ * | `output.tiers` | 待产品裁决 | 接线或从 config 删除，二选一，不允许长期悬空 |
  *
- * 本模块**刻意不读取**它们：读了却不生效，比不读更难排查。
+ * 本模块**刻意不读取**它们：读了却不生效，比不读更难排查（T-R1-4）。
  * 上线任何一项时，把它从本注释移进 `StaffConfig` 并补测试。
  */
 export const UNCONSUMED_FIELDS =
-  'injection.* / intervention.* / provider.* / output.tiers 尚未消费；接入时须同步移入 StaffConfig 并补测试';
+  'injection.*→M3 检索；intervention.*→M3 矛盾提示；provider.reviewer/sameOriginCheck→C1/C4；output.tiers→待产品裁决；均未消费，接入时移入 StaffConfig 并补测试';
 
 /**
  * 路径是否存在；异常一律当「不存在」。

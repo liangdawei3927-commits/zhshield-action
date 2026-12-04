@@ -82,6 +82,8 @@ import { registerChatGroupIpc } from './chat-groups';
 import { registerChatLedgerIpc } from './chat-ledger';
 import { registerCreateSession, registerSessionRead } from './chat-session-ipc';
 import { registerRoundCapIpc } from './chat-round-cap';
+import { registerProfileProposalIpc } from './chat-profile-ipc';
+import { auditProfileProposal } from './staff-profile-write';
 import { STAFF_AGENT_KEY, ensureStaffGroup, isStaffGroupId } from './staff-group';
 import { staffModeRejection, staffRoundOpts } from './staff-session-opts';
 import { announceStaffMemory, announceStaffSameOrigin } from './staff-notices';
@@ -95,7 +97,6 @@ const EVENT_CHANNEL = 'chat:event';
 
 /** 进行中的群聊：按窗口 id 记录，用于中断与防并发 */
 const running = new RunningRegistry();
-
 
 function emit(win: BrowserWindow, event: ChatEvent): void {
   if (win.isDestroyed()) return;
@@ -129,10 +130,7 @@ function upsertAgentFromPayload(
    * 参数里的组 id 可以被传错，而"这个会话属于谁"是库里的既成事实。
    */
   const sessionGroupId = getChatSession(db, payload.sessionId)?.group_id;
-  if (
-    isStaffGroupId(db, sessionGroupId) &&
-    payload.agentKey !== STAFF_AGENT_KEY
-  ) {
+  if (isStaffGroupId(db, sessionGroupId) && payload.agentKey !== STAFF_AGENT_KEY) {
     return { ok: false, error: '参谋是一对一对话，不能添加其他参与者' };
   }
 
@@ -273,10 +271,7 @@ interface SendContext {
  * 早期根本没有这条读取：公告只被渲染成界面横幅，主进程开轮时手里没有它，
  * 于是六个 Agent 一致回答「群公告我这边没看到，贴一下原文」（2026-11-29 实测）。
  */
-function groupAnnouncementOf(
-  db: SendContext['db'],
-  groupId: string | null | undefined,
-): string {
+function groupAnnouncementOf(db: SendContext['db'], groupId: string | null | undefined): string {
   if (!groupId) return '';
   return getChatGroup(db, groupId)?.announcement ?? '';
 }
@@ -311,7 +306,9 @@ function planSpeakers(input: {
   text: string;
   mode: string | undefined;
   mention: readonly string[] | undefined;
-}): { ok: true; mode: ChatSessionMode | undefined; speakers: ChatAgent[] } | { ok: false; error: string } {
+}):
+  | { ok: true; mode: ChatSessionMode | undefined; speakers: ChatAgent[] }
+  | { ok: false; error: string } {
   const requested = input.mode === undefined ? undefined : normalizeSessionMode(input.mode);
   const rejection = staffModeRejection(input.staffSession, requested);
   if (rejection) return { ok: false, error: rejection };
@@ -320,17 +317,54 @@ function planSpeakers(input: {
   // 辩论设计的，而模式是应用级偏好，用户上次在项目群选的「辩论」会被渲染层带上来
   const mode = input.staffSession ? undefined : requested;
   // @ 提及既可能来自输入框的显式选择，也可能来自正文里的 @名字
-  const mention = [...new Set([...(input.mention ?? []), ...parseMentions(input.text, input.agents)])];
+  const mention = [
+    ...new Set([...(input.mention ?? []), ...parseMentions(input.text, input.agents)]),
+  ];
   // 执行档只允许一个执行者：多人同时改同一工作区会互相覆盖
   const speakers = pickSpeakersForMode(mode, input.agents, mention);
   if (speakers.length === 0) return { ok: false, error: '没有可发言的参与者' };
   return { ok: true, mode, speakers };
 }
 
+type StaffSendPlan =
+  | {
+      ok: true;
+      mode: ChatSessionMode | undefined;
+      speakers: ChatAgent[];
+      staffOpts: Awaited<ReturnType<typeof staffRoundOpts>>;
+    }
+  | { ok: false; error: string };
+
+/**
+ * 参谋参数与发言人规划。
+ *
+ * 从 `handleSend` 抽出：这一段既读档案（异步）又决定本轮谁发言，和“落库、
+ * 开轮”是两件事。抽出来之后 `handleSend` 只剩调度顺序，不再因几行注释
+ * 顶到 80 行门禁。群聊侧 `staffRoundOpts` 返回空对象，行为与旧路径逐字相同。
+ */
+async function planStaffSend(
+  ctx: SendContext,
+  agents: readonly ChatAgent[],
+): Promise<StaffSendPlan> {
+  const { db, win, payload, staffSession, text } = ctx;
+  const staffOpts = await staffRoundOpts(db, staffSession, payload.sessionId);
+  announceStaffSameOrigin({ emit, win, db, sessionId: payload.sessionId, isStaff: staffSession });
+  const plan = planSpeakers({
+    agents,
+    staffSession,
+    text,
+    mode: payload.mode,
+    mention: payload.mention,
+  });
+  if (!plan.ok) return plan;
+  return { ...plan, staffOpts };
+}
+
 async function handleSend(
   ctx: SendContext,
 ): Promise<{ ok: true; userMessage: ChatMessage } | { ok: false; error: string }> {
-  const { db, win, payload, attachments, permission, controller, mcp, startingRound, roundCap } = ctx;
+  const { db, win, payload, attachments, permission, controller, mcp, startingRound, roundCap } =
+    ctx;
   const { text } = ctx;
   const session = getChatSession(db, payload.sessionId);
   // 参谋会话不属于任何项目，参数与群聊不同（17 号稿 §C.6）。判定**只做一次**，
@@ -350,14 +384,9 @@ async function handleSend(
     attachments,
     session,
   });
-  // 参谋参数（17 号稿 §C.4–§C.6）；群聊侧返回空对象，提示词逐字不变。
-  // 早于 `runAutoDiscussion` 求值：读档案是异步的，而开轮参数是同步展开的。
-  // 「这些参数归谁」也一并传下去：轮次层按发言人过滤，别家 Agent 拿不到。
-  const staffOpts = await staffRoundOpts(db, staffSession, payload.sessionId);
-  announceStaffSameOrigin({ emit, win, db, sessionId: payload.sessionId, isStaff: staffSession });
-  const plan = planSpeakers({ agents, staffSession, text, mode: payload.mode, mention: payload.mention });
-  if (!plan.ok) return { ok: false, error: plan.error };
-  const { mode, speakers } = plan;
+  const planned = await planStaffSend(ctx, agents);
+  if (!planned.ok) return { ok: false, error: planned.error };
+  const { mode, speakers, staffOpts } = planned;
 
   void runAutoDiscussion({
     startingRound,
@@ -383,6 +412,9 @@ async function handleSend(
     announcement: groupAnnouncementOf(db, session?.group_id),
     ...announceStaffMemory(emit, win, payload.sessionId, staffOpts),
     staffAgentKey: staffSession ? STAFF_AGENT_KEY : undefined,
+    onProfileProposal: (proposal) => {
+      void auditProfileProposal(proposal);
+    },
     signal: controller.signal,
     mode,
     permission,
@@ -595,6 +627,7 @@ function registerSendIpc(): void {
   // 收束：不打断当前轮，跑完补一轮只出三项结论（与「停止」是两条路）
   registerConcludeHandler('chat:conclude', running, '当前没有进行中的讨论');
   registerRoundCapIpc();
+  registerProfileProposalIpc();
 }
 
 export function registerChatIpc(): void {

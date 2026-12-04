@@ -12,6 +12,7 @@ import type {
   ChannelProbeInfo,
   ChatGroupSummary,
   ConfirmHandoffPayload,
+  ConfirmProfileProposalPayload,
   GroupMember,
   LedgerRoundView,
   RemoveAgentPayload,
@@ -81,6 +82,13 @@ export interface ChatBridge {
   }>;
   /** 确认交接：只唤醒目标，按目标角色的权限开一轮（主进程会再校验一次） */
   confirmHandoff: (p: ConfirmHandoffPayload) => Promise<{ ok: boolean; error?: string }>;
+  /** 确认档案提案：主进程按消息 id 重新解析并写入 judgment-log / index */
+  confirmProfileProposal: (p: ConfirmProfileProposalPayload) => Promise<{
+    ok: boolean;
+    kind?: 'profile' | 'result';
+    entryId?: string;
+    error?: string;
+  }>;
   /**
    * 撤回自己发起的一轮（用户气泡下方的「撤回」按钮）。
    *

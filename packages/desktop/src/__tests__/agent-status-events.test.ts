@@ -11,9 +11,20 @@ import type { ChatEventPayload } from '../agent-chat/chat-contract';
 import type { AgentStatusMap } from '../agent-chat/agent-status';
 import { AGENT_STALL_MS, demoteStalled, initialAgentStatus } from '../agent-chat/agent-status';
 
-function harness(): { sink: EventSink; status: () => AgentStatusMap; fire: (e: ChatEventPayload) => void } {
+function harness(): {
+  sink: EventSink;
+  status: () => AgentStatusMap;
+  fire: (e: ChatEventPayload) => void;
+} {
   let map: AgentStatusMap = initialAgentStatus([
-    { key: 'claude', name: 'Claude', provider: 'claude', duty: '', systemPrompt: '', sessionId: null },
+    {
+      key: 'claude',
+      name: 'Claude',
+      provider: 'claude',
+      duty: '',
+      systemPrompt: '',
+      sessionId: null,
+    },
   ]);
   const sink: EventSink = {
     setStreaming: vi.fn(),
@@ -28,6 +39,7 @@ function harness(): { sink: EventSink; status: () => AgentStatusMap; fire: (e: C
     setToolProgress: vi.fn(),
     setTodos: vi.fn(),
     setHandoff: vi.fn(),
+    setProfileProposal: vi.fn(),
     setAgentStatus: (fn) => {
       map = fn(map);
     },
@@ -94,7 +106,13 @@ describe('事件驱动的五态迁移', () => {
       const h = harness();
       h.fire({ type: 'agent-start', agentKey: 'claude', name: 'Claude' });
       vi.setSystemTime(AGENT_STALL_MS - 5_000);
-      h.fire({ type: 'tool-progress', agentKey: 'claude', name: 'Claude', kind: 'read', detail: 'src/a.ts' });
+      h.fire({
+        type: 'tool-progress',
+        agentKey: 'claude',
+        name: 'Claude',
+        kind: 'read',
+        detail: 'src/a.ts',
+      });
       vi.setSystemTime(AGENT_STALL_MS + 5_000);
       expect(demoteStalled(h.status(), Date.now()).claude?.state).toBe('working');
     } finally {

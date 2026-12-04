@@ -14,6 +14,7 @@ import type {
   WriteLedgerState,
 } from './chat-contract';
 import type { HandoffProposal } from './chat-handoff';
+import type { ProfileProposal } from './chat-profile';
 import type { StreamingMap } from './chat-logic';
 import { CHAT_MAX_ROUNDS } from './chat-session-mode';
 import {
@@ -53,6 +54,8 @@ export interface EventSink {
   setTodos: (fn: (prev: TodoMap) => TodoMap) => void;
   /** 待确认的交接提案；null 表示没有 */
   setHandoff: (v: HandoffProposal | null) => void;
+  /** 待确认的档案提案；null 表示没有 */
+  setProfileProposal: (v: ProfileProposal | null) => void;
   /**
    * 参与者运行状态（13 号稿五态）。
    *
@@ -136,6 +139,10 @@ export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
     case 'handoff-proposed':
       // 只落提案，不自动开轮：确认动作在用户点按钮之后（见 chat:confirmHandoff）
       sink.setHandoff(e.proposal ?? null);
+      return;
+    case 'profile-proposal':
+      // 只挂提案：确认后主进程才写档案；自动续跑不为它停下
+      sink.setProfileProposal(e.profileProposal ?? null);
       return;
     case 'notice':
       // 不碰 running / streaming / agentStatus：降级提示只是告知，

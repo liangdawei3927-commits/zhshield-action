@@ -13,6 +13,7 @@
  * 在 IPC 边界（any）上编译器抓不到。
  */
 import type { WriteLedgerFile } from '../../src/agent-chat/chat-contract';
+import type { ProfileProposal } from '../../src/agent-chat/chat-profile';
 
 export interface AgentEventBase {
   agentKey: string;
@@ -128,6 +129,15 @@ export type ChatEvent =
         next: string;
         requiresConfirm: boolean;
       };
+    }
+  | {
+      /**
+       * 合法档案提案：等用户确认后才写盘。
+       *
+       * 它不是暂停点：自动续跑不必为它停下，提案只是挂在会话上的一条待办。
+       */
+      type: 'profile-proposal';
+      profileProposal: ProfileProposal;
     }
   | {
       /**

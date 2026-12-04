@@ -130,6 +130,7 @@ describe('事件分发：核对告警要真的显示出来', () => {
     setToolProgress: vi.fn(),
     setTodos: vi.fn(),
     setHandoff: vi.fn(),
+    setProfileProposal: vi.fn(),
     setAgentStatus: vi.fn(),
     reloadSessions: vi.fn(),
   });

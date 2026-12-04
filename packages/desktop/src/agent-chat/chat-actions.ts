@@ -10,9 +10,16 @@
  */
 import { useCallback } from 'react';
 import type { ChatAgent, ChatMessage, ChatPermission } from './chat-core';
-import type { TodoItemView, RoundCapBlock, ToolProgressItem, UndoRoundReply, WriteLedgerState } from './chat-contract';
+import type {
+  TodoItemView,
+  RoundCapBlock,
+  ToolProgressItem,
+  UndoRoundReply,
+  WriteLedgerState,
+} from './chat-contract';
 import type { PendingAttachment } from './chat-attachments';
 import type { ChatSessionMode } from './chat-session-mode';
+import type { ProfileProposal } from './chat-profile';
 import type { StreamingMap } from './chat-logic';
 import { upsertAgentList } from './chat-events';
 import { leaveWorking, type AgentStatusMap } from './agent-status';
@@ -61,6 +68,10 @@ interface ChatActionsOpts {
   setTodos: (v: Record<string, TodoItemView[]>) => void;
   /** 清除待确认交接（发出新消息 / 交接已确认或忽略） */
   setHandoff: (v: null) => void;
+  /** 清除待确认档案提案（发出新消息 / 已确认或忽略） */
+  setProfileProposal: (v: ProfileProposal | null) => void;
+  /** 写入成功后的过程提示（与错误条分开） */
+  setNotice: (v: string | null) => void;
   /** 参与者运行状态：中止时把仍在工作的退回 idle */
   setAgentStatus: (fn: (prev: AgentStatusMap) => AgentStatusMap) => void;
 }
@@ -304,6 +315,8 @@ async function dispatchStop(opts: ChatActionsOpts): Promise<void> {
  */
 function sendResettingHandoff(opts: ChatActionsOpts, args: SendArgs): Promise<unknown> {
   opts.setHandoff(null);
+  // 用户亲自说了新要求：上一份档案提案不该继续挂在新任务上
+  opts.setProfileProposal(null);
   return dispatchSend(opts, args);
 }
 
@@ -338,17 +351,48 @@ async function persistConfirmHandoff(
   opts.setHandoff(null);
 }
 
+/**
+ * 确认档案提案：主进程按消息 id 重新读库、重新解析，再写档案。
+ *
+ * 不在渲染层缓存提案内容：缓存一份“当时看到的”再传回去，等于把权威来源
+ * 交给界面。失败不重试——原因（重复 ID / 条目已有结果 / 档案不存在）重试也
+ * 是同一结果，把话说明白让用户自己判断。
+ */
+async function persistConfirmProfileProposal(
+  opts: ChatActionsOpts,
+  activeIdRef: React.MutableRefObject<string | null>,
+  messageId: string,
+): Promise<void> {
+  const live = currentSession({ activeIdRef });
+  if (!live) {
+    opts.setError('当前版本未启用档案提案接口，请重启应用。');
+    return;
+  }
+  const res = await live.bridge.confirmProfileProposal({
+    sessionId: live.sessionId,
+    messageId,
+  });
+  if (!res.ok) {
+    opts.setError(res.error ?? '写入档案失败');
+    return;
+  }
+  opts.setProfileProposal(null);
+  opts.setNotice(`已写入档案：${res.entryId ?? ''}`);
+}
+
 export function useChatActions(opts: ChatActionsOpts) {
   // 这三个都通过 `opts` 传给下面的辅助函数，本函数体里不再单取
   const { activeIdRef, agentsRef } = opts;
 
-  const send = useCallback(
-    async (args: SendArgs) => sendResettingHandoff(opts, args),
-    [opts],
-  );
+  const send = useCallback(async (args: SendArgs) => sendResettingHandoff(opts, args), [opts]);
 
   const confirmHandoff = useCallback(
     async (targetKey: string) => persistConfirmHandoff(opts, activeIdRef, targetKey),
+    [activeIdRef, opts],
+  );
+
+  const confirmProfileProposal = useCallback(
+    async (messageId: string) => persistConfirmProfileProposal(opts, activeIdRef, messageId),
     [activeIdRef, opts],
   );
 
@@ -411,6 +455,7 @@ export function useChatActions(opts: ChatActionsOpts) {
     undoRound,
     retractMessage,
     confirmHandoff,
+    confirmProfileProposal,
     releaseRoundCap,
   };
 }

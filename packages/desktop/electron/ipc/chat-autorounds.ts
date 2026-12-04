@@ -60,10 +60,17 @@ import {
 } from '../../src/agent-chat/chat-pipeline';
 import { parseTaskSignal, type TaskSignal } from '../../src/agent-chat/chat-task';
 import type { ChatAgent, ChatMessage } from '../../src/agent-chat/chat-core';
+import {
+  profileProposalFromMessages,
+  profilePromptBlock,
+  type ProfileProposal,
+} from '../../src/agent-chat/chat-profile';
 import { runVerdict } from './chat-judge';
 import { runRound, type RoundOpts, type RoundSummary } from './chat-round';
 
 export type AutoDiscussionOpts = Omit<RoundOpts, 'round' | 'autoTurn' | 'closing'> & {
+  /** 检测到档案提案时回调（主进程用它落审计；测试可不传） */
+  onProfileProposal?: (proposal: ProfileProposal) => void;
   /**
    * 用户触发轮的序号：取「已落库轮次」与「用户发言条数」的大者 + 1。
    *
@@ -232,10 +239,7 @@ async function checkConvergence(
   summary: RoundSummary,
   prior?: RoundSummary,
 ): Promise<{ noNew: boolean; note?: string; costUsd: number }> {
-  if (
-    !needsConvergenceJudge(opts.mode) ||
-    round >= (opts.roundCap ?? CHAT_MAX_ROUNDS)
-  ) {
+  if (!needsConvergenceJudge(opts.mode) || round >= (opts.roundCap ?? CHAT_MAX_ROUNDS)) {
     return { noNew: false, costUsd: 0 };
   }
   // needsConvergenceJudge 只接受 string，这里再显式收窄一次，避免 as 断言
@@ -273,7 +277,9 @@ async function checkConvergence(
     noNew: !verdict.hasNewEvidence,
     // 判定确实花了钱；预算硬限必须把它算进去，否则每轮都判定的会话会低估成本
     costUsd: verdict.costUsd ?? 0,
-    note: verdict.hasNewEvidence ? `本轮有新增：${verdict.reason}` : `本轮无新增：${verdict.reason}`,
+    note: verdict.hasNewEvidence
+      ? `本轮有新增：${verdict.reason}`
+      : `本轮无新增：${verdict.reason}`,
   };
 }
 
@@ -331,6 +337,42 @@ function terminalAction(
   return undefined;
 }
 
+/**
+ * 本轮若有合法档案提案，挂给界面等用户确认。
+ *
+ * 它不是暂停点：自动续跑不为它停下，提案只是挂在会话上的一条待办。
+ * 只认参谋的发言（`staffAgentKey` 缺省 = 项目群，不产生档案提案）。
+ */
+function announceProfileProposal(opts: AutoDiscussionOpts, summary: RoundSummary): void {
+  if (!opts.staffAgentKey) return;
+  const proposal = profileProposalFromMessages(summary.messages, {
+    staffAgentKey: opts.staffAgentKey,
+  });
+  if (proposal) {
+    opts.emit(opts.win, { type: 'profile-proposal', profileProposal: proposal });
+    opts.onProfileProposal?.(proposal);
+  }
+}
+
+/**
+ * 给参谋追加提案/冷启动指令。
+ *
+ * 放在轮次层而不是发送层：`handleSend` 已经贴近 80 行门禁，而这里本来就
+ * 持有 `staffAgentKey` 与 `memoryBlock`。指令只进本轮 system prompt，
+ * 不写 DB 快照，因此不会覆盖用户自己改过的人格。
+ */
+function withStaffProfilePrompt(opts: AutoDiscussionOpts): readonly ChatAgent[] {
+  if (!opts.staffAgentKey) return opts.speakers;
+  const block = profilePromptBlock({
+    emptyArchive: (opts.memoryBlock ?? '').trim() === '',
+  });
+  return opts.speakers.map((agent) =>
+    agent.key === opts.staffAgentKey
+      ? { ...agent, systemPrompt: `${agent.systemPrompt}\n\n${block}` }
+      : agent,
+  );
+}
+
 /** 再跑一轮并返回新状态；被中止时返回 undefined（半截轮次不写库） */
 async function advanceOneRound(
   opts: AutoDiscussionOpts,
@@ -354,6 +396,7 @@ async function advanceOneRound(
     taskNextStep: state.task.nextStep,
   });
   if (opts.signal.aborted) return undefined;
+  announceProfileProposal(opts, summary);
   setChatSessionRound(opts.db, opts.sessionId, round);
   const task = taskOf(summary);
   // 只有执行档用这个刹车：讨论档一轮没产出可能是正常的一问一答
@@ -466,7 +509,11 @@ async function handleTerminal(
 }
 
 export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void> {
-  const { startingRound, limits: limitsIn, clock, ...roundOpts } = opts;
+  const { startingRound, limits: limitsIn, clock, ...roundOptsBase } = opts;
+  const roundOpts: RoundOpts = {
+    ...roundOptsBase,
+    speakers: withStaffProfilePrompt(opts),
+  };
   const { db, sessionId, signal } = opts;
   const limits = limitsIn ?? DEFAULT_CHAT_BUDGET;
   const now = clock ?? Date.now;
@@ -477,6 +524,7 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
   // 被用户中止的轮次不算完成：它可能只落了几家的发言，记进去会让
   // 「10 轮封顶」提前耗尽，用户少看几轮
   if (!signal.aborted) setChatSessionRound(db, sessionId, startingRound);
+  if (!signal.aborted) announceProfileProposal(opts, opening);
 
   const handoff = proposeHandoff(opts, startingRound, opening);
   const firstCheck = handoff

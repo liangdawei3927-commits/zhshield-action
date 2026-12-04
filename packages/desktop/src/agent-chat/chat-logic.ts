@@ -191,6 +191,7 @@ function useChatEffects(
     setToolProgress,
     setTodos,
     setHandoff,
+    setProfileProposal,
     setAgentStatus,
   } = store;
 
@@ -218,6 +219,7 @@ function useChatEffects(
     setToolProgress,
     setTodos,
     setHandoff,
+    setProfileProposal,
     setAgentStatus,
     loadSessions,
   });
@@ -254,6 +256,8 @@ function pickChatView(store: ChatStore) {
     roundInfo: store.roundInfo,
     handoff: store.handoff,
     setHandoff: store.setHandoff,
+    profileProposal: store.profileProposal,
+    setProfileProposal: store.setProfileProposal,
     agentStatus: store.agentStatus,
     toolProgress: store.toolProgress,
     todos: store.todos,
@@ -291,6 +295,8 @@ function useChatActionBindings(store: ChatStore, projectPath: string) {
     setToolProgress,
     setTodos,
     setHandoff,
+    setProfileProposal,
+    setNotice,
     setAgentStatus,
   } = store;
 
@@ -311,20 +317,15 @@ function useChatActionBindings(store: ChatStore, projectPath: string) {
     setToolProgress,
     setTodos,
     setHandoff,
+    setProfileProposal,
+    setNotice,
     setAgentStatus,
   });
 }
 
 export function useChat(projectPath: string) {
   const store = useChatStore();
-  const {
-    setSessions,
-    setError,
-    setLoading,
-    activeIdRef,
-    resetSession,
-    loadSessionData,
-  } = store;
+  const { setSessions, setError, setLoading, activeIdRef, resetSession, loadSessionData } = store;
 
   const { loadSessions, openSession } = useSessionLoad({
     projectPath,

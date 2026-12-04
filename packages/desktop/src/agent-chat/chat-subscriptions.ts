@@ -13,6 +13,7 @@ import type {
 } from './chat-contract';
 import type { ChatMessage } from './chat-core';
 import type { HandoffProposal } from './chat-handoff';
+import type { ProfileProposal } from './chat-profile';
 import { applyChatEvent, type ProgressMap, type TodoMap } from './chat-events';
 import type { AgentStatusMap } from './agent-status';
 
@@ -55,6 +56,8 @@ export interface ChatSubscriptionDeps {
   setTodos: (fn: (prev: TodoMap) => TodoMap) => void;
   /** 待确认的交接提案；null 表示没有 */
   setHandoff: (v: HandoffProposal | null) => void;
+  /** 待确认的档案提案；null 表示没有 */
+  setProfileProposal: (v: ProfileProposal | null) => void;
   /** 参与者运行状态（13 号稿五态） */
   setAgentStatus: (fn: (prev: AgentStatusMap) => AgentStatusMap) => void;
   loadSessions: () => Promise<void>;
@@ -128,7 +131,9 @@ function mergeProbeResults(
 function bindProbeEffects(opts: {
   probe: (payload?: { providers?: string[]; force?: boolean }) => ProbeReply;
   merge: (next: readonly ChannelProbeInfo[]) => void;
-  setReprobe: (fn: (ro?: ReprobeOptions) => Promise<void>) => void;  /** 每次探测（自动 / 手动）成功后回写冷却时钟 */
+  setReprobe: (
+    fn: (ro?: ReprobeOptions) => Promise<void>,
+  ) => void; /** 每次探测（自动 / 手动）成功后回写冷却时钟 */
   markProbed: () => void;
   /** 读冷却起点（毫秒时间戳） */
   probedAt: () => number;
@@ -240,6 +245,7 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
     setToolProgress,
     setTodos,
     setHandoff,
+    setProfileProposal,
     setAgentStatus,
     loadSessions,
   } = deps;
@@ -263,6 +269,7 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
         setToolProgress,
         setTodos,
         setHandoff,
+        setProfileProposal,
         setAgentStatus,
         reloadSessions: () => void loadSessions(),
       });

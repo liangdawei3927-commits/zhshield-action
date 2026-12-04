@@ -19,6 +19,7 @@ import type { ChatPermission } from './chat-core';
 import type { ChatSessionMode } from './chat-session-mode';
 import type { ChatAgentRole } from './chat-role';
 import type { HandoffProposal } from './chat-handoff';
+import type { ProfileProposal } from './chat-profile';
 
 /** 会话摘要（列表用）：直接取 DB 行形状，避免两处字段漂移 */
 export type SessionSummary = Pick<
@@ -141,6 +142,17 @@ export interface ConfirmHandoffPayload {
   permission?: ChatPermission;
   mode?: ChatSessionMode;
   projectPath?: string | null;
+}
+
+/**
+ * 确认档案提案的入参。
+ *
+ * 只传消息 id，不传提案内容：主进程按 id 重新读库、重新解析，避免渲染层
+ * 伪造一条能写用户档案的提案。
+ */
+export interface ConfirmProfileProposalPayload {
+  sessionId: string;
+  messageId: string;
 }
 
 /** 发送发言的入参 */
@@ -270,6 +282,8 @@ export interface ChatEventPayload {
   todos?: Array<{ content: string; status: TodoStatus }>;
   /** `handoff-proposed` 专用：合法交接提案，等待用户确认 */
   proposal?: HandoffProposal;
+  /** `profile-proposal` 专用：待确认的档案提案 */
+  profileProposal?: ProfileProposal;
 }
 
 /**

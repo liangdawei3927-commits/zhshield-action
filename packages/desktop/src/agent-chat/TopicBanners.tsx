@@ -10,6 +10,7 @@ import type { RoundCapBlock, WriteLedgerState } from './chat-contract';
 import { CHAT_ROUND_EXTEND_STEP } from './chat-session-mode';
 import type { useChat } from './chat-logic';
 import { HandoffBanner } from './HandoffBanner';
+import { ProfileProposalBanner } from './ProfileProposalBanner';
 import type { useT } from '../i18n';
 
 type T = ReturnType<typeof useT>;
@@ -43,13 +44,7 @@ export function ChatErrorBanner({ text }: { text: string }) {
  * 提示是**一次性的告知**，不是常驻状态。用户读完之后它继续占着顶部，
  * 会把本该属于正文的空间挤掉。
  */
-export function ChatNoticeBanner({
-  text,
-  onDismiss,
-}: {
-  text: string;
-  onDismiss: () => void;
-}) {
+export function ChatNoticeBanner({ text, onDismiss }: { text: string; onDismiss: () => void }) {
   return (
     <div
       className="px-4 py-2 text-[12px] shrink-0 flex items-start gap-3"
@@ -199,6 +194,7 @@ export function TopicBanners({
   onRestoreDraft?: (text: string) => void;
 }) {
   const handoff = chat.handoff;
+  const profileProposal = chat.profileProposal;
   return (
     <>
       {/* 账本横幅在错误条之上：它比「某家报错」更需要被看见 —— 撤销窗口只有这一轮 */}
@@ -207,6 +203,15 @@ export function TopicBanners({
           ledger={ledger}
           onUndo={() => void chat.undoRound(ledger.roundId)}
           t={t}
+        />
+      )}
+      {/* 档案提案需要用户点头才写盘：与交接一样是“等确认”的动作，
+          但不必暂停自动续跑，所以放在交接之上、错误条之下 */}
+      {profileProposal && (
+        <ProfileProposalBanner
+          proposal={profileProposal}
+          onConfirm={() => void chat.confirmProfileProposal(profileProposal.messageId)}
+          onDismiss={() => chat.setProfileProposal(null)}
         />
       )}
       {/* 交接提案需要用户点头才开下一轮：放在错误条之上，不让它被报错淹没 */}

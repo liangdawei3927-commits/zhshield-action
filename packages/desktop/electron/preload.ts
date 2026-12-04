@@ -8,6 +8,7 @@ import type { SentinelEventQuery, DomainReportSource } from '../src/types/electr
 import type {
   GroupMember,
   ConfirmHandoffPayload,
+  ConfirmProfileProposalPayload,
   RemoveAgentPayload,
   SendPayload,
   UpsertAgentPayload,
@@ -306,8 +307,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // ─── 多 Agent 群聊 ─────────────────────────────────────────
   chat: {
-    createSession: (payload?: { projectPath?: string | null; groupId?: string | null; title?: string }) =>
-      ipcRenderer.invoke('chat:createSession', payload),
+    createSession: (payload?: {
+      projectPath?: string | null;
+      groupId?: string | null;
+      title?: string;
+    }) => ipcRenderer.invoke('chat:createSession', payload),
     listSessions: (projectPath?: string | null) =>
       ipcRenderer.invoke('chat:listSessions', projectPath),
     getSession: (sessionId: string) => ipcRenderer.invoke('chat:getSession', sessionId),
@@ -322,6 +326,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('chat:extendRoundCap', payload),
     confirmHandoff: (payload: ConfirmHandoffPayload) =>
       ipcRenderer.invoke('chat:confirmHandoff', payload),
+    confirmProfileProposal: (payload: ConfirmProfileProposalPayload) =>
+      ipcRenderer.invoke('chat:confirmProfileProposal', payload),
     stop: () => ipcRenderer.invoke('chat:stop'),
     conclude: () => ipcRenderer.invoke('chat:conclude'),
     // 撤回自己的一条发言（用户气泡下方的「返回」按钮）
@@ -343,8 +349,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // 本机模型清单（各家配置文件 + opencode models；读不到时返回空表）
     listModels: () => ipcRenderer.invoke('chat:listModels'),
     // 改动账本：列出可撤销的轮次 / 整轮撤销（撤销是真的写盘，主进程会先复核磁盘现状）
-    listWriteRounds: (sessionId: string) =>
-      ipcRenderer.invoke('chat:listWriteRounds', sessionId),
+    listWriteRounds: (sessionId: string) => ipcRenderer.invoke('chat:listWriteRounds', sessionId),
     undoWriteRound: (roundId: string) => ipcRenderer.invoke('chat:undoWriteRound', roundId),
     // 增量按段推送：单角色首个 token 约 20 秒才到，不推增量界面会像卡死
     onEvent: (callback: (event: unknown) => void) => {

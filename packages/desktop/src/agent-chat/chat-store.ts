@@ -31,6 +31,7 @@ import type {
   WriteLedgerState,
 } from './chat-contract';
 import type { HandoffProposal } from './chat-handoff';
+import type { ProfileProposal } from './chat-profile';
 import { DEFAULT_CHAT_SESSION_MODE, type ChatSessionMode } from './chat-session-mode';
 import { initialAgentStatus, type AgentStatusMap } from './agent-status';
 import { loadChatMode, loadChatPermission, saveChatMode, saveChatPermission } from './chat-prefs';
@@ -90,6 +91,13 @@ export interface ChatStore {
   handoff: HandoffProposal | null;
   setHandoff: React.Dispatch<React.SetStateAction<HandoffProposal | null>>;
   /**
+   * 待确认的档案提案；null = 当前没有。
+   *
+   * 不是暂停点：自动续跑继续，用户点确认后才写档案；忽略则只留在会话里。
+   */
+  profileProposal: ProfileProposal | null;
+  setProfileProposal: React.Dispatch<React.SetStateAction<ProfileProposal | null>>;
+  /**
    * 执行者自报的待办清单（按 agentKey 分组、全量覆盖）。
    *
    * 与工具进度不同，它**不跟着轮次清空**：一个任务的清单跨步骤还在，
@@ -113,9 +121,7 @@ export interface ChatStore {
    * 跨轮拼接才是他关心的时间线；按轮次分组会把一条任务切碎成十段。
    */
   toolProgress: Record<string, ToolProgressItem[]>;
-  setToolProgress: React.Dispatch<
-    React.SetStateAction<Record<string, ToolProgressItem[]>>
-  >;
+  setToolProgress: React.Dispatch<React.SetStateAction<Record<string, ToolProgressItem[]>>>;
   totalCost: number;
   setTotalCost: React.Dispatch<React.SetStateAction<number>>;
   totalTokens: number;
@@ -170,14 +176,13 @@ function useStateBundle() {
   const [writeLedger, setWriteLedger] = useState<WriteLedgerState | null>(null);
   const [roundInfo, setRoundInfo] = useState<RoundInfo | null>(null);
   const [handoff, setHandoff] = useState<HandoffProposal | null>(null);
+  const [profileProposal, setProfileProposal] = useState<ProfileProposal | null>(null);
   const [agentStatus, setAgentStatus] = useState<AgentStatusMap>({});
   const [toolProgress, setToolProgress] = useState<Record<string, ToolProgressItem[]>>({});
   const [todos, setTodos] = useState<Record<string, TodoItemView[]>>({});
   const [totalCost, setTotalCost] = useState(0);
   const [totalTokens, setTotalTokens] = useState(0);
-  const [mode, setMode] = useState<ChatSessionMode>(() =>
-    loadChatMode(DEFAULT_CHAT_SESSION_MODE),
-  );
+  const [mode, setMode] = useState<ChatSessionMode>(() => loadChatMode(DEFAULT_CHAT_SESSION_MODE));
   const [permission, setPermission] = useState<ChatPermission>(() =>
     loadChatPermission(DEFAULT_CHAT_PERMISSION),
   );
@@ -213,6 +218,8 @@ function useStateBundle() {
     setRoundInfo,
     handoff,
     setHandoff,
+    profileProposal,
+    setProfileProposal,
     agentStatus,
     setAgentStatus,
     toolProgress,
@@ -263,6 +270,8 @@ export function useChatStore(): ChatStore {
     s.setRoundInfo(null);
     // 交接提案属于上一个话题：留着会让用户确认一个已经不存在的交接
     s.setHandoff(null);
+    // 档案提案同样属于上一个话题：留着会让用户确认一条已经不在眼前的提案
+    s.setProfileProposal(null);
     // 「已达上限」属于上一个话题的额度：留着会让新话题一打开就挂着一颗
     // 「再续 10 轮」的按钮，而它对应的会话已经不在了
     s.setCapBlock(null);
@@ -291,6 +300,8 @@ export function useChatStore(): ChatStore {
       s.setTotalCost(0);
       s.setRoundInfo(null);
       s.setHandoff(null);
+      // 档案提案同样属于上一个话题：留着会让用户确认一条已经不在眼前的提案
+      s.setProfileProposal(null);
       // 换话题时这条必须清：「已达上限」对应的是**上一个话题**的额度，
       // 留着会让新话题一打开就挂着一颗指向别人的「再续 10 轮」
       s.setCapBlock(null);

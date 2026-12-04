@@ -50,7 +50,10 @@ export function makeAttribution(
   if (before === null || !before.ok) return undefined;
   const writers = writersOf(speakers, permission);
   if (writers.length === 0) return undefined;
-  if (writers.length === 1) return { byAgent: new Map(), sole: writers[0]!.key };
+  // 不用非空断言：下标访问在 noUncheckedIndexedAccess 下仍是可选值，
+  // 显式判空既让扫描器闭嘴，也让「正好一人」的前提在类型上站得住。
+  const sole = writers.length === 1 ? writers[0] : undefined;
+  if (sole !== undefined) return { byAgent: new Map(), sole: sole.key };
   return { byAgent: new Map(), stamps: before.stamps };
 }
 

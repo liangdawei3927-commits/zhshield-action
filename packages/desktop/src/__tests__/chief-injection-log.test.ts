@@ -27,6 +27,7 @@ vi.mock('electron', () => ({
 
 import {
   logInjection,
+  staffRoundOpts,
   chiefOfStaffDir,
   archivePaths,
 } from '../../electron/ipc/staff-session-opts';
@@ -92,6 +93,22 @@ describe('logInjection', () => {
     // 异步的「不抛错」断言必须 await：否则 reject 会逃逸成未处理拒绝，
     // 测试绿着而运行时报错
     await expect(logInjection('任意内容')).resolves.toBeUndefined();
+  });
+});
+
+describe('staffRoundOpts：留痕与会话关联', () => {
+  // 2026-12-04 复核：调用点曾只传正文，日志每行 `session=-`，事后无法
+  // 回答「这条注入属于哪次会话」。留痕的价值一半在内容，一半在归属。
+  it('参谋轮次把 sessionId 写进 injection.log', async () => {
+    const opts = await staffRoundOpts(null as never, true, 'session-42');
+    expect(opts.memoryBlock).toBe('');
+    expect(readFileSync(await logPath(), 'utf8')).toContain('session=session-42');
+  });
+
+  it('群聊轮次返回空对象且不写档案日志', async () => {
+    const opts = await staffRoundOpts(null as never, false, 'session-42');
+    expect(opts).toEqual({});
+    expect(existsSync(await logPath())).toBe(false);
   });
 });
 

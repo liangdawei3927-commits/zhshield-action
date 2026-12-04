@@ -415,7 +415,7 @@ async function handleSend(
   // 参谋参数（17 号稿 §C.4–§C.6）；群聊侧返回空对象，提示词逐字不变。
   // 早于 `runAutoDiscussion` 求值：读档案是异步的，而开轮参数是同步展开的。
   // 「这些参数归谁」也一并传下去：轮次层按发言人过滤，别家 Agent 拿不到。
-  const staffOpts = await staffRoundOpts(db, staffSession);
+  const staffOpts = await staffRoundOpts(db, staffSession, payload.sessionId);
   const plan = planSpeakers({ agents, staffSession, text, mode: payload.mode, mention: payload.mention });
   if (!plan.ok) return { ok: false, error: plan.error };
   const { mode, speakers } = plan;

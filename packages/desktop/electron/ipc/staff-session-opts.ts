@@ -248,10 +248,15 @@ export function staffModeRejection(
  *
  * `staffMemory` 是只读的状态回执，**不进提示词**：它给 `chat.ts` 判断要不要
  * 发降级提示用（24 号稿 R2）。群聊侧仍然只有空对象，语义不变。
+ *
+ * `sessionId` 只进留痕、不进返回值：没有它，`injection.log` 每行都是
+ * `session=-`，事后只能凭时间猜「这条注入属于哪次会话」（17 号稿 §C.5
+ * 要求留痕能回答「参谋当时为什么这么判」）。群聊侧不写日志，故无此项。
  */
 export async function staffRoundOpts(
   db: Db,
   isStaff: boolean,
+  sessionId?: string,
 ): Promise<{
   workDir?: string;
   memoryBlock?: string;
@@ -260,7 +265,8 @@ export async function staffRoundOpts(
   if (!isStaff) return {};
   const memory = await readStaffMemory();
   // 留痕只写不读，返回值与不写日志时**完全一致**——群聊侧的空对象语义
-  // 也不能被这条副作用改变。
-  logInjection(memory.content);
+  // 也不能被这条副作用改变。await 是让「本轮已开始」与「留痕已落盘」同序；
+  // 写失败已在 logInjection 内部吞掉，不会打断业务。
+  await logInjection(memory.content, { sessionId });
   return { workDir: await chiefOfStaffDir(), memoryBlock: memory.content, staffMemory: memory };
 }

@@ -50,3 +50,26 @@ export function channelAvailabilityNote(state: ChannelAvailability): string {
       return '';
   }
 }
+
+/**
+ * 探测给的原话（`probe.error`）；可用或没探过时为 null。
+ *
+ * ## 为什么界面需要它
+ *
+ * 状态只有「未装 / 未探准」两句话，而这两句话背后的成因完全不同：
+ * 真没装、装了但壳脚本指向一个已删除的文件（2026-12-04 的 gemini-proxy
+ * 就是这么坏的）、没登录、缺产物。前者的动作是「去装」，后者是「去修配置」，
+ * 说成同一句会把人引到错误的方向，白折腾一轮。
+ *
+ * 主进程的 `probeByVersion` 已经把 stderr 首行塞进 `error`（见
+ * `describeProbeFailure`），所以这里只要把它透出来，不必再猜。
+ */
+export function channelProbeReason(
+  channels: readonly ChannelProbeInfo[],
+  provider: string,
+): string | null {
+  const found = channels.find((c) => c.provider === provider);
+  if (!found || found.available) return null;
+  const reason = found.error?.trim() ?? '';
+  return reason === '' ? null : reason;
+}

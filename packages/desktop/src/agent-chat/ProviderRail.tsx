@@ -35,9 +35,9 @@
  * `.zh-bounce-pressed > *` 会重写直接子级的 transform。分属不同元素后
  * 是叠加关系：入场照旧弹、按压照旧缩、hover 照旧放大，互不干扰。
  */
-import type { DragEvent as ReactDragEvent } from 'react';
+import type { CSSProperties, DragEvent as ReactDragEvent } from 'react';
 import type { ChannelProbeInfo } from './chat-contract';
-import { channelAvailability, type ChannelAvailability } from './channel-availability';
+import { channelAvailability, channelProbeReason, type ChannelAvailability } from './channel-availability';
 import { useProviderOrder } from './provider-order-context';
 import { ProviderLogo } from './ProviderLogo';
 import { PROVIDER_LOGO_SPECS, providerBrandColors } from './provider-logos';
@@ -133,6 +133,8 @@ function cellTitle(
     availability: ChannelAvailability;
     /** 「为什么点不动」的前半句；缺省是「还没选群」 */
     disabledHint?: string;
+    /** 探测给的原话（stderr 首行）：不可用时带上，别让用户去猜 */
+    reason?: string | null;
   },
 ): string {
   const why = status.disabled
@@ -148,13 +150,35 @@ function cellTitle(
       : status.availability === 'unknown'
         ? ' · 探测超时，未确认是否已装（可重开本页重试）'
         : '';
-  return `${label} — ${duty}\n${why}${install}\n按住拖动可调整顺序`;
+  // 原话排在结论之后：先说「不能用」，再说「为什么不能用」。
+  // 缺了后半句，「壳脚本指向已删除的适配器」与「真没装」在界面上没有区别。
+  const reason =
+    status.availability !== 'available' && status.reason ? `\n${status.reason}` : '';
+  return `${label} — ${duty}\n${why}${install}${reason}\n按住拖动可调整顺序`;
+}
+
+/**
+ * 格子的内联样式。
+ *
+ * 抽出来是为了让 `ProviderCell` 守住 long-method 门禁（80 行）——
+ * 这段只讲「拖拽状态怎么表现」，与格子的语义（点它=加入群）无关。
+ * 落点高亮用内联样式而不是 ring-*：不依赖那套令牌是否存在，深浅色主题都可读。
+ */
+function cellStyle(dragging: boolean, dropTarget: boolean, inert: boolean): CSSProperties {
+  return {
+    width: 64,
+    height: 62,
+    cursor: dragging ? 'grabbing' : inert ? 'default' : 'grab',
+    boxShadow: dropTarget ? '0 0 0 2px rgb(var(--zh-brand))' : undefined,
+    borderRadius: dropTarget ? 10 : undefined,
+  };
 }
 
 function ProviderCell({
   data,
   inGroup,
   availability,
+  probeReason,
   disabled,
   disabledHint,
   dragging,
@@ -166,6 +190,8 @@ function ProviderCell({
   inGroup: boolean;
   /** `unprobed` = 还没探测完（不显示「未装」以免闪烁误导） */
   availability: ChannelAvailability;
+  /** 探测给的原话；仅在不可用时用得上（进 title） */
+  probeReason?: string | null;
   /** 没有选中群：仍常亮，只是点击不生效并在提示里说明原因 */
   disabled: boolean;
   /** 同上，但把「为什么点不动」说成当前场景的那一句（参谋单聊与未选群不同） */
@@ -194,20 +220,13 @@ function ProviderCell({
       onDragLeave={onDragLeave}
       onDrop={onDrop}
       onClick={onClick}
-      title={cellTitle(label, duty, { disabled, inGroup, availability, disabledHint })}
+      title={cellTitle(label, duty, { disabled, inGroup, availability, disabledHint, reason: probeReason })}
       aria-label={`${label}${disabled ? '（当前不可加入）' : inGroup ? '（已在群）' : '（点击加入）'}`}
       aria-disabled={disabled || inGroup}
       className={`relative flex flex-col items-center justify-center border-none bg-transparent select-none ${
         dragging ? 'opacity-40' : ''
       }`}
-      style={{
-        width: 64,
-        height: 62,
-        cursor: dragging ? 'grabbing' : disabled || inGroup ? 'default' : 'grab',
-        // 落点高亮用内联样式：不依赖 ring-* 令牌是否存在，深浅色主题都可读
-        boxShadow: dropTarget ? '0 0 0 2px rgb(var(--zh-brand))' : undefined,
-        borderRadius: dropTarget ? 10 : undefined,
-      }}
+      style={cellStyle(dragging, dropTarget, disabled || inGroup)}
     >
       <CellIcon
         provider={provider}
@@ -237,6 +256,7 @@ function ProviderList({
   disabled,
   disabledHint,
   availabilityOf,
+  reasonOf,
   onAddProvider,
   drag,
   dock,
@@ -246,6 +266,8 @@ function ProviderList({
   disabled: boolean;
   disabledHint?: string;
   availabilityOf: (id: string) => ChannelAvailability;
+  /** 探测原话（不可用时才有值），进 title */
+  reasonOf: (id: string) => string | null;
   onAddProvider: (provider: string) => void;
   drag: ReturnType<typeof useDragReorder>;
   dock: ReturnType<typeof useDockMagnify>;
@@ -277,6 +299,7 @@ function ProviderList({
           }}
           inGroup={providersInGroup.includes(p.id)}
           availability={availabilityOf(p.id)}
+          probeReason={reasonOf(p.id)}
           disabled={disabled}
           disabledHint={disabledHint}
           dragging={drag.dragId === p.id}
@@ -344,6 +367,7 @@ export function ProviderRail({
         disabled={disabled}
         disabledHint={disabledHint}
         availabilityOf={availabilityOf}
+        reasonOf={(id) => channelProbeReason(channels, id)}
         onAddProvider={onAddProvider}
         drag={drag}
         dock={dock}

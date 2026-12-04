@@ -32,6 +32,8 @@
     "check:ci": "node scripts/zhcheck.mjs --all --ci",
     "verify": "bash scripts/verify-env.sh",
     "verify:fix": "bash scripts/verify-env.sh --fix",
+    "shims:install": "node scripts/install-agent-shims.mjs",
+    "shims:check": "node scripts/install-agent-shims.mjs --check",
     "check:copies": "node scripts/check-injected-copies.mjs",
     "check:staged": "node scripts/zhcheck.mjs --refactor --inspect --staged --baseline --ci",
     "check:refactor": "node scripts/zhcheck.mjs --refactor",

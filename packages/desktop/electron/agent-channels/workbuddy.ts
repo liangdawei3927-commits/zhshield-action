@@ -44,7 +44,7 @@ import {
   type ParsedStreamLine,
   type StreamingChannelState,
 } from './streaming-protocol';
-import { runChild } from '../agent-spawn';
+import { probeVersion } from './probe-version';
 import { constants as fsConstants, promises as fsp } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -357,19 +357,16 @@ export const workbuddyChannel = defineAgentChannel<WorkBuddyState>({
     // 这里用「只作用于本子进程」的 env 而不是临时改 process.env ——
     // 后者在 probeAll() 并发探测时会串到别的通道上。
     const bin = await pickBin();
-    const raw = await runChild({
-      bin,
-      args: ['--version'],
+    // 分流与 Cursor 共用一份（判据见 `probe-version.ts`）：
+    // 「超时 ≠ 没装」「退出码非 0 要带 stderr」这两条两家必须字面一致
+    const verdict = await probeVersion(bin, {
       timeoutMs: PROBE_TIMEOUT_MS,
       env: LITE_BUNDLE_ENV,
+      binMissing: (spawnMessage) => `找不到 WorkBuddy CLI：${spawnMessage}`,
+      // 这份 CLI 的 --version 实测 33–43s
+      timedOut: 'WorkBuddy 探测超时',
     });
-    if (raw.spawnError) {
-      return { available: false, error: `找不到 WorkBuddy CLI：${raw.spawnError.message}` };
-    }
-    // 超时 = 没测出来，不是没装：这份 CLI 的 --version 实测 33–43s
-    if (raw.timedOut) {
-      return { available: false, indeterminate: true, error: 'WorkBuddy 探测超时' };
-    }
-    return { available: raw.code === 0, detail: probeDetail(raw.stdout) };
+    if (verdict.failed) return verdict.failed;
+    return { available: true, detail: probeDetail(verdict.raw.stdout) };
   },
 });

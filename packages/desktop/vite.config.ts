@@ -1,7 +1,7 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import electron from 'vite-plugin-electron';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'path';
 
 /**
@@ -56,12 +56,51 @@ function buildEntry() {
   };
 }
 
+/**
+ * 把自带适配器脚本搬进 `dist-electron/`。
+ *
+ * ## 为什么必须有这一步（2026-12-04 实测：GLM / Gemini 全线不出声）
+ *
+ * 运行态的 `__dirname` 指向 `dist-electron/`（五个入口共用它，`main.js` 也
+ * require 那里的 `main2.js`），而 `resolveInstructAgentPath` 按「非打包态就在
+ * `__dirname` 同目录」推导。[`electron/agent-channels/glm-agent.mjs`] 是源码，
+ * `tsc` 与 rollup 都**不会**搬它 —— 于是开发态的每一次发言都是：
+ *
+ *     Error: Cannot find module '…/dist-electron/glm-agent.mjs'
+ *
+ * 它不会在启动时报出来：探测（`probeInstructAgent`）走的是同一条路径，探到
+ * 失败也只把成员标成橙点；用户发出消息后才收到「所有参与者均未返回结果」，
+ * 而那句提示与「模型没登录」「额度用完」完全同形，真因被彻底藏住。
+ *
+ * ## 为什么不是改推导函数
+ *
+ * 推导函数刻意不读盘（`no-fs-sync` 门禁 + 「存亡交给 spawn 来判」），
+ * 加一次 `existsSync` 试错就把这条纪律破了。构建期搬文件是纯配置行为，
+ * 不碰主进程，也不改变运行时语义。
+ *
+ * 打包态另有 `extraResources` 把适配器放到 `Contents/Resources/`，与本拷贝
+ * 不冲突：`resolveInstructAgentPath` 命中 `app.asar` 前缀时走的是那条分支。
+ */
+function copyInstructAgent(): Plugin {
+  return {
+    name: 'copy-instruct-agent',
+    buildStart() {
+      const from = path.resolve(__dirname, 'electron/agent-channels/glm-agent.mjs');
+      const to = path.resolve(__dirname, 'dist-electron/glm-agent.mjs');
+      mkdirSync(path.dirname(to), { recursive: true });
+      copyFileSync(from, to);
+    },
+  };
+}
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
   },
   plugins: [
     react(),
+    // 与 electron 入口无关的纯拷贝：放在顶层，任何一次构建都先落地适配器
+    copyInstructAgent(),
     electron([
       {
         entry: 'electron/main.ts',

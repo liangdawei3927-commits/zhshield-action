@@ -380,12 +380,58 @@ export function buildPromptStyleArgs(opts: PromptStyleArgsOpts): string[] {
   return args;
 }
 
+/** 探测失败原因的截断长度：首行通常就是结论，堆栈没必要整段塞进界面 */
+const PROBE_ERROR_MAX = 300;
+
+/** 取第一条非空行；整段为空返回空串 */
+export function firstNonEmptyLine(text: string): string {
+  for (const line of text.split('\n')) {
+    const t = line.trim();
+    if (t !== '') return t;
+  }
+  return '';
+}
+
+/**
+ * 「进程起来了但退出码非 0」时说清它到底报了哪句话。
+ *
+ * ## 为什么必须带上 stderr（2026-12-04 实测踩坑）
+ *
+ * 原先退出码非 0 时只回 `available: false`，`detail` 取的是 **stdout** 首行。
+ * 而 CLI 的失败原因几乎都写 stderr，于是界面上只剩一个橙点写「未装」，
+ * 原因全被丢掉。
+ *
+ * 真实案例：`~/.local/bin/gemini-proxy` 这个壳脚本指向了一个已删除的适配器，
+ * spawn 是**成功**的（不是 ENOENT），进程随后自己抛 `MODULE_NOT_FOUND` 退出 1。
+ * 界面上表现为「Gemini 未装」—— 用户会跑去重装一个本来就装好的 CLI。
+ *
+ * stderr 优先、stdout 兜底：spawn 成功但退出非 0 的情形里，写结论的那一侧
+ * 可能是任一者（有的壳把错误 echo 到 stdout）。
+ */
+export function describeProbeFailure(
+  bin: string,
+  code: number | null,
+  stderr: string,
+  stdout: string,
+): string {
+  const reason = firstNonEmptyLine(stderr) || firstNonEmptyLine(stdout);
+  const how = code === null ? '被信号中止' : `退出码 ${code}`;
+  if (reason === '') return `${bin} 探测失败（${how}），没有任何输出`;
+  const head = reason.length > PROBE_ERROR_MAX ? `${reason.slice(0, PROBE_ERROR_MAX)}…` : reason;
+  return `${bin} 探测失败（${how}）：${head}`;
+}
+
 /**
  * 通用的通道探测：跑 `<bin> --version` 判断装了没。
  *
  * 三家一致，故提取。**注意**：`--version` 不需要认证，
  * 所以「available: true」只说明装了，不说明登录了 ——
  * 登录状态只有真实调用时才暴露（Gemini 会打印明确的认证提示）。
+ *
+ * 三种失败必须分开说（见文件头的四态口径）：
+ * - spawn 失败 ⇒ 真的没装 / 没权限；
+ * - 超时 ⇒ 没测准（`indeterminate`），不许下「未装」的结论；
+ * - 退出码非 0 ⇒ 装是装了，但**它自己说跑不起来**，把它的原话带出来。
  */
 export async function probeByVersion(bin: string, label: string): Promise<ChannelProbe> {
   const raw = await runChild({ bin, args: ['--version'], timeoutMs: PROBE_TIMEOUT_MS });
@@ -394,10 +440,13 @@ export async function probeByVersion(bin: string, label: string): Promise<Channe
   }
   // 超时是「没测出来」，不是「没装」—— 见 ChannelProbeResult.indeterminate
   if (raw.timedOut) return { available: false, indeterminate: true, error: `${label} 探测超时` };
-  return {
-    available: raw.code === 0,
-    detail: raw.stdout.trim().split('\n')[0],
-  };
+  if (raw.code !== 0) {
+    return {
+      available: false,
+      error: describeProbeFailure(bin, raw.code, raw.stderr, raw.stdout),
+    };
+  }
+  return { available: true, detail: firstNonEmptyLine(raw.stdout) };
 }
 
 /**

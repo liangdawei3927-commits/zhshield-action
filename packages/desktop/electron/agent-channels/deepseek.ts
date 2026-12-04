@@ -73,6 +73,7 @@ import { runChild } from '../agent-spawn';
 import {
   canWriteFiles,
   defineAgentChannel,
+  describeProbeFailure,
   PROBE_TIMEOUT_MS,
   tryParseJsonObject,
   type AgentChannel,
@@ -299,7 +300,13 @@ async function probeDeepseek(): Promise<ChannelProbe> {
   }
   // 超时意味着「没测出来」，不能当成没装（见 ChannelProbeResult.indeterminate）
   if (raw.timedOut) return { available: false, indeterminate: true, error: 'DeepSeek 探测超时' };
-  if (raw.code !== 0) return { available: false, error: `dsh 退出码 ${raw.code}` };
+  // 退出码非 0：把它自己的话带出来（旧 Node 下 dsh 的报错就在 stderr）
+  if (raw.code !== 0) {
+    return {
+      available: false,
+      error: describeProbeFailure(deepseekBin(), raw.code, raw.stderr, raw.stdout),
+    };
+  }
 
   const version = raw.stdout.trim().split('\n')[0] ?? '';
   if (version === '') return { available: false, error: SILENT_EXIT_REASON };

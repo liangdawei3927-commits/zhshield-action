@@ -19,12 +19,12 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
 const hoisted = vi.hoisted(() => ({
-  calls: [] as Array<{ bin: string; args: string[] }>,
+  calls: [] as Array<{ bin: string; args: string[]; env?: Record<string, string> }>,
 }));
 
 vi.mock('../../electron/agent-spawn', () => ({
-  runChild: async (opts: { bin: string; args: string[] }) => {
-    hoisted.calls.push({ bin: opts.bin, args: opts.args });
+  runChild: async (opts: { bin: string; args: string[]; env?: Record<string, string> }) => {
+    hoisted.calls.push({ bin: opts.bin, args: opts.args, env: opts.env });
     // 一行 init + 一行 result：够工厂读出「说完了、没报错」
     return {
       code: 0,
@@ -109,6 +109,13 @@ describe('真正交给子进程的命令（拦 runChild 断言）', () => {
     expect(call.args[call.args.indexOf('-p') + 1]).toBe('你好');
   });
 
+  it('自带模式必须带 ELECTRON_RUN_AS_NODE：缺了进程跑完不退出，每轮发言挂到超时', async () => {
+    // 实测（2026-12-04）：Electron 拿到 .mjs 会当「要跑的应用」，版本号照打，
+    // 但主进程停在事件循环里。stdout 看起来完全正常，只有 close 事件永远不来。
+    await glmChannel.run({ ...runOpts });
+    expect(hoisted.calls.at(-1)!.env).toMatchObject({ ELECTRON_RUN_AS_NODE: '1' });
+  });
+
   it('覆盖模式：bin 是用户给的 CLI，且不前置脚本路径', async () => {
     process.env.ZH_GLM_BIN = '/opt/glm/bin/glm';
     await glmChannel.run({ ...runOpts });
@@ -137,12 +144,17 @@ describe('真正交给子进程的命令（拦 runChild 断言）', () => {
   });
 });
 
-describe('binTargets：指纹要指向实际被起的那条命令', () => {
-  it('默认指向 Electron 自己（适配器随包发布，缺的只可能是凭据）', async () => {
-    expect(await glmChannel.binTargets?.()).toEqual([process.execPath]);
+describe('binTargets：指纹要覆盖实际被起的每一个文件', () => {
+  it('默认指向 Electron + 适配器脚本（两者缺一都不算「装好了」）', async () => {
+    // 为什么不能只算 Electron：适配器缺失时结论是「不可用」，而明确的结论
+    // 不随 TTL 失效（见 registry.ts）。只算 Electron 的话，用户补回适配器
+    // 之后界面永远停在红灯 —— 只能重启应用。把脚本也算进指纹才能自愈。
+    const targets = await glmChannel.binTargets?.();
+    expect(targets?.[0]).toBe(process.execPath);
+    expect(targets?.[1]).toContain('glm-agent.mjs');
   });
 
-  it('覆盖时指向用户给的 CLI', async () => {
+  it('覆盖时只指向用户给的 CLI（那时适配器根本不参与）', async () => {
     process.env.ZH_GLM_BIN = '/opt/glm/bin/glm';
     expect(await glmChannel.binTargets?.()).toEqual(['/opt/glm/bin/glm']);
   });

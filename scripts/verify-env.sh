@@ -75,6 +75,20 @@ step "校验 dist/sop 与 kernel 源同步 ..."
 pnpm --filter zhshield-cli verify:sop
 ok "SOP 同步"
 
+# ── 4.5 终端壳与仓库适配器路径一致 ────────────────
+# 2026-12-04 事故：适配器随包迁进仓库后，~/.local/bin/gemini-proxy 里的绝对路径
+# 留在了已删除的 tools/zh-glm-agent/ 上。于是每次探测都是 MODULE_NOT_FOUND →
+# 退出码 1，界面上显示「Gemini 未装」，用户去重装了一个本来就装好的 CLI。
+# 应用内现在已不走这些壳，但它们仍可能在终端里被使用；更重要的是这条检查把
+# 「仓库里的事实源」与「机器上实际存在的东西」对齐成一件可断言的事。
+# 未装（不存在）只警告不失败：干净机器上本来就没有，不该挡住全量验证。
+step "检查终端壳（glm / gemini-proxy）是否与仓库模板一致 ..."
+if node scripts/install-agent-shims.mjs --check; then
+  ok "终端壳一致"
+else
+  warn "终端壳缺失或已漂移 —— 运行 pnpm shims:install 重新生成（不阻断本次验证）"
+fi
+
 # ── 5. 全量 typecheck ─────────────────────────────
 step "全量 typecheck (15 packages) ..."
 pnpm typecheck

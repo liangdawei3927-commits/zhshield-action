@@ -41,7 +41,6 @@
  */
 import { promises as fsp } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { runChild } from '../agent-spawn';
 import {
   canWriteFiles,
   defineAgentChannel,
@@ -51,6 +50,7 @@ import {
   type ChannelArgsOpts,
   type ChannelProbe,
 } from './types';
+import { probeVersion } from './probe-version';
 import { pushModelAndPrompt } from './arg-tail';
 
 /** 解析中的 Cursor 会话状态 */
@@ -264,14 +264,17 @@ export async function resolveExecutableRealPath(bin: string): Promise<string | n
 
 /** 试一个候选名能否跑起来 */
 async function probeCandidate(bin: string): Promise<ChannelProbe> {
-  const raw = await runChild({ bin, args: ['--version'], timeoutMs: PROBE_TIMEOUT_MS });
-  if (raw.spawnError) return { available: false, error: `找不到 ${bin}` };
-  // 超时 = 没测出来，不是没装：这份 CLI 的 --version 实测 15–22s，
-  // 用它来判「未装」会让已装好的机器随机变红（见 PROBE_TIMEOUT_MS 注释）
-  if (raw.timedOut) return { available: false, indeterminate: true, error: `${bin} 探测超时` };
-  if (raw.code !== 0) return { available: false, error: `${bin} 退出码 ${raw.code}` };
+  // 分流交给 `probe-version.ts`：三类失败结论两家通道必须完全一致，
+  // 各写一遍就会出现「这家带 stderr、那家不带」的静默差异
+  const verdict = await probeVersion(bin, {
+    timeoutMs: PROBE_TIMEOUT_MS,
+    binMissing: () => `找不到 ${bin}`,
+    // 这份 CLI 的 --version 实测 15–22s，超时判「未装」会让已装好的机器随机变红
+    timedOut: `${bin} 探测超时`,
+  });
+  if (verdict.failed) return verdict.failed;
 
-  const out = raw.stdout.trim();
+  const out = verdict.raw.stdout.trim();
   // `agent` 这个名字太通用：必须自证是 Cursor，否则任何叫 agent 的程序都会误判可用。
   // 两条判据命中其一即可：版本输出含 cursor（旧版 CLI），或真实路径含 cursor（官方装法）。
   if (bin === 'agent' && !/cursor/i.test(out)) {

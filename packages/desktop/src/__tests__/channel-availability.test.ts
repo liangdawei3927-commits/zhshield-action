@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import {
   channelAvailability,
   channelAvailabilityNote,
+  channelProbeReason,
 } from '../agent-chat/channel-availability';
 import type { ChannelProbeInfo } from '../agent-chat/chat-contract';
 
@@ -76,5 +77,45 @@ describe('通道可用性：文案', () => {
   it('可用与未探过都不显示角标文案', () => {
     expect(channelAvailabilityNote('available')).toBe('');
     expect(channelAvailabilityNote('unprobed')).toBe('');
+  });
+});
+
+/**
+ * 探测原话的透出（2026-12-04）。
+ *
+ * 「未装 / 未探准」只是结论，成因全在 `probe.error` 里。真实事故：Gemini 的
+ * 代理壳指向了一个已删除的适配器，进程起来了却以 `MODULE_NOT_FOUND` 退出 1，
+ * 而当时这条 error 根本没被生成 —— 界面只剩一个橙点，用户跑去重装了一个
+ * 本来就装好的 CLI。
+ *
+ * 所以这里锁两件事：不可用时原话必须拿得到；可用时不许拿（否则界面会挂上
+ * 一条早已过期的失败原因）。
+ */
+describe('通道可用性：探测原话', () => {
+  it('不可用时把 error 原话透出来（这是「为什么用不了」的唯一来源）', () => {
+    const reason = channelProbeReason(
+      [info({ error: 'spawn /x/gemini-proxy ENOENT：Cannot find module' })],
+      'gemini',
+    );
+    expect(reason).toContain('Cannot find module');
+  });
+
+  it('可用时不给原话：过期的失败原因会误导人', () => {
+    expect(
+      channelProbeReason([info({ available: true, error: '上次探测的旧错误' })], 'gemini'),
+    ).toBeNull();
+  });
+
+  it('没有记录 / error 为空串时给 null（界面据此不渲染那一行）', () => {
+    expect(channelProbeReason([], 'gemini')).toBeNull();
+    expect(channelProbeReason([info({ error: '   ' })], 'gemini')).toBeNull();
+  });
+
+  it('只认自己那一家：别家的失败原因不能串过来', () => {
+    const channels = [
+      info({ provider: 'claude', error: 'claude 挂了' }),
+      info({ provider: 'gemini', error: 'gemini 挂了' }),
+    ];
+    expect(channelProbeReason(channels, 'gemini')).toBe('gemini 挂了');
   });
 });

@@ -55,9 +55,18 @@ import {
   buildPromptStyleArgs,
   type PromptStyleArgsOpts,
   defineAgentChannel,
+  probeByVersion,
   tryParseJsonObject,
   type AgentChannel,
 } from './types';
+import {
+  adapterArgs,
+  adapterBinTargets,
+  instructAgentEnv,
+  instructProfileEnv,
+  probeInstructAgent,
+  resolveInstructAgentPath,
+} from './instruct-agent';
 
 /** 认证缺失的特征串：命中时给出可操作提示而非「装坏了」 */
 const AUTH_HINTS = [
@@ -109,27 +118,64 @@ export function buildGeminiArgs(opts: PromptStyleArgsOpts): string[] {
 const TRUST_ENV = { GEMINI_CLI_TRUST_WORKSPACE: 'true' } as const;
 
 /**
- * 本次该用哪个可执行文件。
+ * 本次这一轮该起什么进程。
  *
- * 默认走**本地代理**（`gemini-proxy` 壳 → 9182 OpenAI 兼容端点），这样免 VPN 也能用。
+ * 默认走**本地代理**（适配器直连 9182 OpenAI 兼容端点），这样免 VPN 也能用。
  * 但官方 Gemini CLI 的那套配置与命令**原样保留**，随时可切回：
  *
  * | 设置 | 效果 |
  * |---|---|
- * | （默认） | `gemini-proxy`：走本地代理，免 VPN |
+ * | （默认） | 自带适配器（`gemini` 档）：走本地代理，免 VPN |
  * | `ZH_GEMINI_USE_PROXY=0` | 原版 `gemini` CLI（需要 VPN / 官方登录） |
  * | `ZH_GEMINI_BIN=<路径>` | 显式指定任意可执行文件（优先级最高） |
  *
- * `ZH_GEMINI_BIN` 放最前：它是用户的显式意图，无论想指代理壳还是原版都该生效。
+ * ## 2026-12-04：默认路径不再是 PATH 里的 `gemini-proxy` 壳
+ *
+ * 那个壳把适配器路径硬编码成仓库外层的绝对路径。适配器随包迁进仓库之后，
+ * 壳指向的 `tools/zh-glm-agent/zh-glm-agent.mjs` 已不存在，于是**每次探测都是
+ * 「进程起来了 → MODULE_NOT_FOUND → 退出码 1」**，界面上显示「Gemini 未装」。
+ *
+ * 用户会因此去重装一个本来就装好的 CLI —— 这类「装得对却报未装」比报错更糟。
+ * 现在默认与 GLM 走同一条路：由应用自己定位适配器、用自带的 node 起，
+ * 完全不经 PATH。壳只剩「终端里手动排查」的用途，由 `scripts/install-agent-shims.mjs`
+ * 从仓库模板生成，不再手写路径。
  */
 export function resolveGeminiBin(): string {
   const override = process.env.ZH_GEMINI_BIN?.trim();
   if (override) return override;
+  // 走代理时不再是 PATH 里的壳，而是应用自带的 node（与 GLM 同一套）
   if (process.env.ZH_GEMINI_USE_PROXY === '0') return 'gemini';
-  return 'gemini-proxy';
+  return process.execPath;
 }
 
-/** 当前是否在走代理（供错误提示区分「代理没起」与「官方 CLI 未登录」） */
+/** 本机适配器脚本的绝对路径（`gemini` 档） */
+export function geminiAgentPath(): string {
+  return resolveInstructAgentPath(__dirname, 'ZH_GEMINI_AGENT_PATH');
+}
+
+/**
+ * 是否「由应用自己起适配器」。
+ *
+ * 判据只有一条：**用户没给 `ZH_GEMINI_BIN`，且没关代理档**。
+ *
+ * 为什么 override 一律算「不是自带」：覆盖的语义是「换掉整条命令」。
+ * 用户指的可能是一个壳、一个包装脚本、或者将来官方的代理 CLI —— 三者都自己
+ * 知道该跑什么，我们再前置一个脚本路径就会把参数塞给不该收它的进程。
+ * 也正是这条判据决定了「要不要带 ELECTRON_RUN_AS_NODE」「指纹算几个文件」
+ * 「探测走哪条路」，四处必须同源，所以只在这个函数里判一次。
+ */
+function usingBundledAgent(): boolean {
+  if (process.env.ZH_GEMINI_BIN?.trim()) return false;
+  return process.env.ZH_GEMINI_USE_PROXY !== '0';
+}
+
+/**
+ * 当前是否在走代理档（自带适配器 / 指向代理壳的覆盖值）。
+ *
+ * 与 {@link usingBundledAgent} 不同：这条只用来选**错误文案**。用户把
+ * `ZH_GEMINI_BIN` 指到旧的 `gemini-proxy` 壳时，成因仍是「代理连不上」，
+ * 不该劝他去登录官方 CLI。
+ */
 function usingProxy(): boolean {
   const override = process.env.ZH_GEMINI_BIN?.trim();
   if (override) return /gemini-proxy/.test(override);
@@ -144,6 +190,22 @@ function looksLikeProxyDown(hay: string): boolean {
 /** 单测用：把「必须显式信任工作区」这条纪律固化成可断言的值 */
 export function geminiChannelEnv(): Record<string, string> {
   return { ...TRUST_ENV };
+}
+
+/**
+ * 每一轮子进程要带的环境。
+ *
+ * 走代理档（自带适配器）时必须带 `ELECTRON_RUN_AS_NODE=1`：否则 Electron
+ * 把适配器当成「要跑的应用」，输出照打、进程却不退出，每轮发言都挂到超时
+ * （实测见 `instruct-agent.ts` 文件头那张表）。端点/模型缺省值也在这里给 ——
+ * 它们原先住在那个手写壳里，壳一坏就整档不可用。
+ *
+ * 信任工作区两种档位都带：官方 CLI 认它（不认会 Fatal 并把 plan 降级成
+ * default），适配器则直接无视未知变量。
+ */
+export function geminiRunEnv(): Record<string, string> {
+  if (!usingBundledAgent()) return { ...TRUST_ENV };
+  return { ...TRUST_ENV, ...instructAgentEnv(), ...instructProfileEnv('gemini') };
 }
 
 /** 解析中的 Gemini 会话状态（导出供单测直接喂事件，不必起子进程） */
@@ -290,14 +352,27 @@ export const geminiChannel: AgentChannel = defineAgentChannel<GeminiState>({
   label: 'Gemini',
   envVar: 'ZH_GEMINI_BIN',
   fallbackBin: 'gemini',
-  // 默认走本地代理免 VPN；原版 CLI 通过 ZH_GEMINI_USE_PROXY=0 / ZH_GEMINI_BIN 保活
+  // 代理档由应用自己起适配器；原版 CLI 通过 ZH_GEMINI_USE_PROXY=0 / ZH_GEMINI_BIN 保活
   resolveBin: async () => resolveGeminiBin(),
-  // 指纹要跟着实际用的可执行文件走：否则探测缓存会去 stat 原版 gemini，判错装没装
-  binTargets: () => [resolveGeminiBin()],
-  env: TRUST_ENV,
+  // 指纹要覆盖「实际被起的两个文件」：走代理档时是 Electron + 适配器脚本，
+  // 只算 Electron 的话，「适配器缺失 → 判红」会永久固化（明确结论不随 TTL 失效），
+  // 补回适配器后界面不会自愈。原版 CLI 档只需算它自己。
+  binTargets: () =>
+    adapterBinTargets(usingBundledAgent(), resolveGeminiBin(), geminiAgentPath(), [
+      resolveGeminiBin(),
+    ]),
+  // 自定义探测：走代理档必须真跑一次适配器（见 probeInstructAgent 文件头），
+  // 原版 CLI 仍走通用的 `--version` 口径。
+  probe: async () =>
+    usingBundledAgent()
+      ? probeInstructAgent(geminiAgentPath(), 'Gemini')
+      : probeByVersion(resolveGeminiBin(), 'Gemini'),
+  // 信任工作区 + （代理档）ELECTRON_RUN_AS_NODE / 端点缺省值
+  env: geminiRunEnv(),
   // 与 Claude 同构：id 由工厂预生成，首轮超时也能落库续聊
   presetSessionId: true,
-  buildArgs: (o) => buildGeminiArgs(o),
+  // 代理档由 Electron 起脚本：脚本路径必须排在首位（见 adapterArgs 的注释）
+  buildArgs: (o) => adapterArgs(usingBundledAgent(), geminiAgentPath(), buildGeminiArgs(o)),
   initState: emptyGeminiState,
   consumeLine: consumeGeminiLine,
   readText: geminiReadText,

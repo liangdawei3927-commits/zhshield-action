@@ -125,12 +125,16 @@ function seedGroup(groupId: string, announcement: string): string {
 /** 发一条用户发言并等主进程把整轮跑完（`chat:send` 不 await 整轮，故这里等一轮） */
 async function send(sessionId: string, text = '大家好，具体看群公告'): Promise<void> {
   const handler = hoisted.handlers.get('chat:send')!;
+  const before = hoisted.rounds.length;
   const res = await handler({}, { sessionId, text, mode: 'exchange' });
   expect(res.ok, `发送失败：${String(res.error)}`).toBe(true);
-  // 整轮在 `void runAutoDiscussion(...)` 里跑；让它至少走到 runRound
-  for (let i = 0; i < 50 && hoisted.rounds.length === 0; i += 1) {
+  // 整轮在 `void runAutoDiscussion(...)` 里跑；先等它真的开了新的一轮。
+  for (let i = 0; i < 50 && hoisted.rounds.length === before; i += 1) {
     await new Promise((r) => setTimeout(r, 5));
   }
+  // runRound 被调用 ≠ 整轮已收尾：再让出一次事件循环，等 `.finally` 释放 running，
+  // 否则下一条发送会被“上一轮还在进行”挡住（2026-12-05 全量回归实测）。
+  await new Promise((r) => setTimeout(r, 10));
 }
 
 describe('群公告进入开轮参数', () => {

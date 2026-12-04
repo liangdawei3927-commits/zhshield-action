@@ -38,7 +38,22 @@ import { registerDocsIpc } from './ipc/docs-files';
 import { preheatPipelineWorker, disposePipelineWorker } from './pipeline-host';
 import { setupAutoUpdater } from './auto-updater';
 import { enforceTrustedIpcSender } from './ipc-security';
+import { shouldUseMockKeychain } from './startup-keychain';
 import { FEATURE_AI_TOOL_ENABLED, FEATURE_EVOLVE_ENABLED } from '../src/feature-flags';
+
+// ad-hoc / 未签名打包版无法稳定访问 macOS 钥匙串，启动早期切到 mock keychain，
+// 否则 Chromium 会在主进程之外卡在 SecItemCopyMatching，窗口永远不出现。
+// 正式 Developer ID 签名后此判断为 false，仍使用真实钥匙串。
+if (
+  shouldUseMockKeychain({
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    execPath: process.execPath,
+  })
+) {
+  app.commandLine.appendSwitch('use-mock-keychain');
+  console.warn('[startup] ad-hoc/未签名构建：使用 mock keychain 避免启动阻塞');
+}
 
 // ─── 安全：IPC sender 来源校验（须在注册任何 handler 之前调用）────
 enforceTrustedIpcSender();

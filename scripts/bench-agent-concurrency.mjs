@@ -85,9 +85,7 @@ let alivePeak = 0;
 while (Date.now() - started < opts.timeoutMs && children.some((c) => !c.exited)) {
   let alive = 0;
   let sum = 0;
-  const readings = await Promise.all(
-    children.map((c) => (c.exited ? null : rssOf(c.child.pid))),
-  );
+  const readings = await Promise.all(children.map((c) => (c.exited ? null : rssOf(c.child.pid))));
   for (let i = 0; i < children.length; i += 1) {
     const kb = readings[i];
     if (kb === null) continue;

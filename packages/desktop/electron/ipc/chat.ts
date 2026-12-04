@@ -83,11 +83,8 @@ import { registerChatLedgerIpc } from './chat-ledger';
 import { registerCreateSession, registerSessionRead } from './chat-session-ipc';
 import { registerRoundCapIpc } from './chat-round-cap';
 import { STAFF_AGENT_KEY, ensureStaffGroup, isStaffGroupId } from './staff-group';
-import {
-  staffModeRejection,
-  staffRoundOpts,
-  type StaffMemory,
-} from './staff-session-opts';
+import { staffModeRejection, staffRoundOpts } from './staff-session-opts';
+import { announceStaffMemory, announceStaffSameOrigin } from './staff-notices';
 import { ensureStaffArchive, migrateStaffArchiveOnce } from './staff-archive';
 import { recordUserMessage } from './chat-user-message';
 import type { ChatEvent } from './chat-events-type';
@@ -276,65 +273,6 @@ interface SendContext {
  * 早期根本没有这条读取：公告只被渲染成界面横幅，主进程开轮时手里没有它，
  * 于是六个 Agent 一致回答「群公告我这边没看到，贴一下原文」（2026-11-29 实测）。
  */
-/** `staffRoundOpts` 的返回形状：只取提示需要的那一项，其余原样透传 */
-interface StaffRoundParams {
-  staffMemory?: StaffMemory;
-}
-
-/** 上一次已经提示过的档案状态：按会话记，只记「需要提示」的那两类 */
-const lastMemoryNotice = new Map<string, 'missing' | 'truncated'>();
-
-/**
- * 档案降级时说一声（24 号稿 R2 / 21 号稿缺口 2a）。
- *
- * ## 为什么必须提示
- *
- * 读不到档案时参谋照样正常回复，只是每句判断都会退化成「档案里没有依据」。
- * 这句话本身是真话，但它同时也是「功能坏了」的唯一表现 —— 用户无从分辨
- * 「档案里确实没这条」与「档案压根没读到」，因为界面完全一样。
- *
- * ## 为什么要去重
- *
- * 档案缺失会持续很多轮。每轮弹一条提示，用户三分钟就学会无视它，
- * 那时连「档案恢复了吗」也没人看（与 `emitDone` 里失忆提示「一次只发一条」
- * 是同一条理由）。故只在**状态变化**时提示：缺失首次出现提示一次，
- * 截断首次出现提示一次，恢复正常则清掉记录，下次再缺失会重新提示。
- *
- * ## 为什么这函数只做副作用、原样返回入参
- *
- * 它插在 `runAutoDiscussion(...)` 的展开位置：保持「群聊返回空对象」的语义
- * 不变，同时把「要不要提示」的判断留在发送路径上 —— 轮次层不知道
- * UI 长什么样，也不该知道。
- */
-function announceStaffMemory<T extends StaffRoundParams>(
-  win: BrowserWindow,
-  sessionId: string,
-  params: T,
-): T {
-  const memory = params.staffMemory;
-  if (!memory) return params; // 群聊：什么都不做
-
-  const current = memory.missing ? 'missing' : memory.truncated ? 'truncated' : null;
-  if (current === null) {
-    lastMemoryNotice.delete(sessionId);
-    return params;
-  }
-  if (lastMemoryNotice.get(sessionId) === current) return params;
-  lastMemoryNotice.set(sessionId, current);
-
-  emit(win, {
-    type: 'notice',
-    level: 'info',
-    message:
-      current === 'missing'
-        ? '参谋的档案没读到（目录不存在或索引为空），这一轮起它只能凭通用常识判断，' +
-          '结论的可靠性会下降。档案恢复后这条提示会消失。'
-        : `参谋的档案索引超过 ${memory.maxLines} 行上限，本轮只注入了前 ${memory.maxLines} 行。` +
-          '要点在完整依据里的话，先在档案里把索引精简一下。',
-  });
-  return params;
-}
-
 function groupAnnouncementOf(
   db: SendContext['db'],
   groupId: string | null | undefined,
@@ -416,6 +354,7 @@ async function handleSend(
   // 早于 `runAutoDiscussion` 求值：读档案是异步的，而开轮参数是同步展开的。
   // 「这些参数归谁」也一并传下去：轮次层按发言人过滤，别家 Agent 拿不到。
   const staffOpts = await staffRoundOpts(db, staffSession, payload.sessionId);
+  announceStaffSameOrigin({ emit, win, db, sessionId: payload.sessionId, isStaff: staffSession });
   const plan = planSpeakers({ agents, staffSession, text, mode: payload.mode, mention: payload.mention });
   if (!plan.ok) return { ok: false, error: plan.error };
   const { mode, speakers } = plan;
@@ -442,7 +381,7 @@ async function handleSend(
     // 群公告：开轮时现读，之后每一轮（含自动续跑与收束轮）都由 RoundOpts 带下去。
     // 不在建会话时快照 —— 群主改了公告，现存话题也必须立刻按新约定办事。
     announcement: groupAnnouncementOf(db, session?.group_id),
-    ...announceStaffMemory(win, payload.sessionId, staffOpts),
+    ...announceStaffMemory(emit, win, payload.sessionId, staffOpts),
     staffAgentKey: staffSession ? STAFF_AGENT_KEY : undefined,
     signal: controller.signal,
     mode,

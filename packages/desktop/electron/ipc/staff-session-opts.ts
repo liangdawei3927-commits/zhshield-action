@@ -22,6 +22,31 @@ import { loadStaffConfig, pathExists } from './staff-config';
 type Db = NonNullable<Parameters<typeof getStaffGroup>[0]>;
 
 /**
+ * 参谋与专家同源检测（16 号稿 §8.1 的代码校验）。
+ *
+ * ## 为什么只比 provider，不比 model
+ *
+ * 设计规则定的是「不同厂商」：同厂的两个模型仍共享同一批训练习性与盲区，
+ * 换一个模型名不等于换了一双眼睛。大小写与空白归一，避免 `DeepSeek`
+ * 与 `deepseek` 被当成两家，让提示永远不出现。
+ *
+ * 返回命中的 provider（去重、小写）；空数组表示不同源。
+ */
+export function sameOriginProviders(
+  staffProvider: string,
+  memberProviders: readonly string[],
+): string[] {
+  const staff = staffProvider.trim().toLowerCase();
+  if (staff === '') return [];
+  const hits = new Set<string>();
+  for (const raw of memberProviders) {
+    const provider = raw.trim().toLowerCase();
+    if (provider !== '' && provider === staff) hits.add(provider);
+  }
+  return [...hits];
+}
+
+/**
  * 参谋档案目录。
  *
  * 与项目库、数据库**完全分开**：不进 git、不进 `zh-codeshield.db`，

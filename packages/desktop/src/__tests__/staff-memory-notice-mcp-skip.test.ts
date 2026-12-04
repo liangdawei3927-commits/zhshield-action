@@ -82,8 +82,15 @@ vi.mock('../../electron/ipc/chat-round', () => ({
 }));
 
 import { registerChatIpc } from '../../electron/ipc/chat';
-import { createChatGroup, createChatSession, initDatabase } from '@zh/db';
+import {
+  createChatGroup,
+  createChatSession,
+  deleteChatGroupMember,
+  initDatabase,
+  upsertChatGroupMember,
+} from '@zh/db';
 import { ensureStaffGroup } from '../../electron/ipc/staff-group';
+import { sameOriginProviders } from '../../electron/ipc/staff-session-opts';
 
 let dir: string;
 let nextWinId = 1;
@@ -96,6 +103,29 @@ function archiveRoot(): string {
 function seedIndex(content: string): void {
   mkdirSync(archiveRoot(), { recursive: true });
   writeFileSync(join(archiveRoot(), 'index.md'), content, 'utf8');
+}
+
+/** 造一个项目群与一位专家；provider 决定它与参谋是否同源 */
+function seedProjectGroup(provider: string): { groupId: string; agentKey: string } {
+  const groupId = `chat_group_c1_${hoisted.winId}_${provider}`;
+  const agentKey = `expert_${hoisted.winId}_${provider}`;
+  createChatGroup(hoisted.db!, { id: groupId, projectId: null, name: '项目群' });
+  addExpert(groupId, agentKey, provider);
+  return { groupId, agentKey };
+}
+
+function addExpert(groupId: string, agentKey: string, provider: string): void {
+  upsertChatGroupMember(hoisted.db!, {
+    groupId,
+    agentKey,
+    provider,
+    model: null,
+    name: '专家',
+    duty: '执行',
+    systemPrompt: '你是专家',
+    role: 'executor',
+    sortOrder: 0,
+  });
 }
 
 beforeEach(() => {
@@ -225,6 +255,79 @@ describe('R2：档案状态对用户可见', () => {
     await send(first);
     expect(notices()).toHaveLength(1);
     expect(hoisted.rounds.at(-1)?.memoryBlock).toContain('恢复后的第一条');
+  });
+});
+
+describe('R8 C1：参谋与专家同源', () => {
+  it('T-C1-1 纯函数归一大小写并去重', () => {
+    expect(sameOriginProviders('DeepSeek', ['deepseek', 'deepseek', 'claude'])).toEqual([
+      'deepseek',
+    ]);
+    expect(sameOriginProviders('deepseek', ['claude', 'gemini'])).toEqual([]);
+    expect(sameOriginProviders('', ['deepseek'])).toEqual([]);
+  });
+
+  it('T-C1-2 同源时第一轮提示一次，含 provider 与「同源」', async () => {
+    seedIndex('- 某条判断\n');
+    seedProjectGroup('deepseek');
+    const sessionId = seedStaffSession();
+
+    await send(sessionId);
+
+    const list = notices();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toContain('同源');
+    expect(list[0]).toContain('deepseek');
+  });
+
+  it('T-C1-3 不同源时不发提示', async () => {
+    seedIndex('- 某条判断\n');
+    seedProjectGroup('claude');
+    const sessionId = seedStaffSession();
+
+    await send(sessionId);
+
+    expect(notices()).toHaveLength(0);
+  });
+
+  it('T-C1-4 同一冲突连续两轮只提示一次（避免每轮一条噪音）', async () => {
+    seedIndex('- 某条判断\n');
+    seedProjectGroup('deepseek');
+    const sessionId = seedStaffSession();
+
+    await send(sessionId);
+    await send(sessionId);
+
+    expect(notices()).toHaveLength(1);
+  });
+
+  it('T-C1-5 冲突解除后再出现，会重新提示', async () => {
+    seedIndex('- 某条判断\n');
+    const { groupId, agentKey } = seedProjectGroup('deepseek');
+    const sessionId = seedStaffSession();
+
+    await send(sessionId);
+    expect(notices()).toHaveLength(1);
+
+    deleteChatGroupMember(hoisted.db!, groupId, agentKey);
+    await send(sessionId);
+    expect(notices()).toHaveLength(1);
+
+    addExpert(groupId, agentKey, 'deepseek');
+    await send(sessionId);
+    expect(notices()).toHaveLength(2);
+  });
+
+  it('T-C1-6 群聊会话不提示同源', async () => {
+    const groupId = `chat_group_plain_${hoisted.winId}`;
+    createChatGroup(hoisted.db!, { id: groupId, projectId: null, name: '普通群' });
+    addExpert(groupId, `expert_plain_${hoisted.winId}`, 'deepseek');
+    const sessionId = `chat_plain_${hoisted.winId}`;
+    createChatSession(hoisted.db!, { id: sessionId, groupId, title: '聊聊' });
+
+    await send(sessionId);
+
+    expect(notices()).toHaveLength(0);
   });
 });
 

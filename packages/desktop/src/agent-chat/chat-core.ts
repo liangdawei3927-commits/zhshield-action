@@ -528,6 +528,40 @@ function handoffPromptHead(handoff: BuildPromptOpts['handoff']): string {
   );
 }
 
+/**
+ * 首次发言重放群聊历史的字符预算（约 10k tokens）。
+ *
+ * 续聊时各家 CLI 会话自己持有上下文，只有首次发言（新成员加入、死会话
+ * 重开）才需要整段历史。没有上限时，长会话一次能灌进几千条消息——token、
+ * 费用与上下文窗口同时失控，而用户看不出发生了什么。
+ */
+export const HISTORY_REPLAY_MAX_CHARS = 20_000;
+
+/**
+ * 从最近往远取历史，直到字符预算用完。
+ *
+ * 至少保留最近一条：单条就超预算时丢掉它，等于告诉模型「什么都没发生过」，
+ * 比截断更糟。省略条数交给调用方写进提示词，不静默截断。
+ */
+export function replayHistoryText(
+  history: readonly ChatMessage[],
+): { text: string; omitted: number } {
+  const lines = history
+    .filter((m) => !m.failed)
+    .map(messageLine);
+  const kept: string[] = [];
+  let used = 0;
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i]!;
+    // 段间两个换行；第一条没有前置分隔符
+    const cost = line.length + (kept.length === 0 ? 0 : 2);
+    if (kept.length > 0 && used + cost > HISTORY_REPLAY_MAX_CHARS) break;
+    kept.push(line);
+    used += cost;
+  }
+  return { text: kept.reverse().join('\n\n'), omitted: lines.length - kept.length };
+}
+
 export function buildChatPrompt(opts: BuildPromptOpts): string {
   const { agent, history, roundSoFar, firstTime, peers } = opts;
   const modeHead = modePromptHead(opts);
@@ -568,14 +602,16 @@ export function buildChatPrompt(opts: BuildPromptOpts): string {
     return parts.join('');
   }
 
-  // 首次发言：给出会话背景，让它知道自己加入的是什么讨论
-  const prior = history
-    .filter((m) => !m.failed)
-    .map(messageLine)
-    .join('\n\n');
+  // 首次发言：给出会话背景，让它知道自己加入的是什么讨论；超预算时只保留
+  // 最近部分，并在提示词里说明省略了多少条（静默截断会让模型把缺失当成没发生）
+  const replay = replayHistoryText(history);
+  const omittedNote =
+    replay.omitted > 0
+      ? `（更早的 ${replay.omitted} 条已省略，仅保留最近部分）\n\n`
+      : '';
 
   const parts = [modeHead, announceHead, handoffHead, memoryHead, roleBlock];
-  if (prior) parts.push(`群聊此前的记录：\n\n${prior}\n\n`);
+  if (replay.text) parts.push(`群聊此前的记录：\n\n${omittedNote}${replay.text}\n\n`);
   if (incoming) parts.push(`本轮其他人的发言：\n\n${incoming}\n\n`);
   parts.push(openingAsk(opts, peerHint, autoMode));
   if (attachBlock) parts.push(`\n\n${attachBlock}\n\n`);

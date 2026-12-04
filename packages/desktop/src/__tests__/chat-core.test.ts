@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUILTIN_AGENTS,
+  HISTORY_REPLAY_MAX_CHARS,
   buildChatPrompt,
   deriveTitle,
   isCrossProvider,
@@ -18,6 +19,7 @@ import {
   pickSpeakers,
   pickSpeakersForMode,
   providerUsage,
+  replayHistoryText,
   type ChatAgent,
   type ChatMessage,
 } from '../agent-chat/chat-core';
@@ -302,5 +304,44 @@ describe('providerUsage / isCrossProvider', () => {
 
   it('空群不算跨厂商', () => {
     expect(isCrossProvider([])).toBe(false);
+  });
+});
+
+describe('replayHistoryText：首次发言历史重放上限', () => {
+  it('预算内与现有拼接逐字一致', () => {
+    const history = [msg('user', '你', '第一句'), msg('agent', 'Claude', '第二句')];
+    const { text, omitted } = replayHistoryText(history);
+    expect(text).toBe('【你（人类）】第一句\n\n【Claude】第二句');
+    expect(omitted).toBe(0);
+  });
+
+  it('超预算时只保留最近消息并给出省略条数', () => {
+    const big = 'x'.repeat(10_000);
+    const history = Array.from({ length: 5 }, (_, i) => msg('agent', 'Claude', `${i}:${big}`));
+    const { text, omitted } = replayHistoryText(history);
+    expect(text.length).toBeLessThanOrEqual(HISTORY_REPLAY_MAX_CHARS);
+    // 保留的是最近一条，最早一条被省略：顺序不能反
+    expect(text).toContain('4:');
+    expect(text).not.toContain('0:');
+    expect(omitted).toBeGreaterThan(0);
+  });
+
+  it('单条超预算仍保留：丢掉它等于假装没发生过', () => {
+    const { text, omitted } = replayHistoryText([msg('user', '你', 'y'.repeat(30_000))]);
+    expect(text).toContain('y');
+    expect(omitted).toBe(0);
+  });
+
+  it('首次发言提示词在超限时显式说明省略条数', () => {
+    const big = 'z'.repeat(10_000);
+    const history = Array.from({ length: 5 }, (_, i) => msg('agent', 'Claude', `${i}:${big}`));
+    const prompt = buildChatPrompt({
+      agent: agent('claude', 'claude', 'Claude'),
+      history,
+      roundSoFar: [],
+      userInput: '现在怎么办',
+      firstTime: true,
+    });
+    expect(prompt).toContain('已省略');
   });
 });

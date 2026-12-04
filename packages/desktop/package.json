@@ -172,7 +172,6 @@
         "to": "db/migrations"
       },
       {
-        "//": "GLM 通道的自带适配器。`glm.ts` 用 process.execPath 起它，路径由 resolveGlmAgentPath 按 app.asar 前缀推导到 Contents/Resources/。放 extraResources 而不是 asarUnpack：它是独立 node 脚本，不需要被 asar 打包，也不参与 app 自己的 integrity 校验。",
         "from": "electron/agent-channels/glm-agent.mjs",
         "to": "glm-agent.mjs"
       }

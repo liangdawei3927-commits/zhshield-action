@@ -15,6 +15,7 @@ import {
 } from 'react';
 import { t } from '@zh/i18n';
 import type { AiToolConfigData } from './types/electron';
+import { FEATURE_AI_TOOL_ENABLED } from './feature-flags';
 import { installGuardHooks, startSentinelMonitoring } from './services/engineApi';
 import type { ToastVariant } from './components/ui/toast-logic';
 import { ONBOARDED_KEY, STORAGE_KEY, type Page, type ProjectInfo } from './app-logic-types';
@@ -201,12 +202,16 @@ export function useLoadInitialState(handlers: {
     load();
 
     let cancelledAi = false;
-    window.electronAPI?.ai
-      ?.loadConfig()
-      .then((cfg) => {
-        if (!cancelledAi) setAiTool(cfg);
-      })
-      .catch(() => {});
+    // 功能暂下线时主进程不注册 `ai:loadConfig`；渲染层再调用只会刷一条
+    // “No handler registered” 错误。开关关闭就不发，重新开放时自动恢复。
+    if (FEATURE_AI_TOOL_ENABLED) {
+      window.electronAPI?.ai
+        ?.loadConfig()
+        .then((cfg) => {
+          if (!cancelledAi) setAiTool(cfg);
+        })
+        .catch(() => {});
+    }
 
     return () => {
       cancelled = true;

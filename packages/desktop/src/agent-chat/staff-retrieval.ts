@@ -87,6 +87,33 @@ export function estimateTokens(text: string): number {
   return Math.max(1, cjk + Math.ceil(rest / 4));
 }
 
+/** 连接词/代词类二元组：几乎每条都能命中，留着只会把无关条目拉进候选 */
+const STOP_TERMS = new Set([
+  '还是',
+  '就是',
+  '这个',
+  '那个',
+  '什么',
+  '怎么',
+  '如果',
+  '但是',
+  '因为',
+  '所以',
+  '现在',
+  '然后',
+  '以及',
+  '我们',
+  '你们',
+  '他们',
+  '一个',
+  '做一',
+  '是只',
+  '该常',
+  '行还',
+  '的还',
+  '是先',
+]);
+
 /** 查询词：ASCII 词 + 中文二元组；中文没有空格，二元组是最稳的近似 */
 export function queryTerms(query: string): string[] {
   const lower = query.toLowerCase();
@@ -96,7 +123,9 @@ export function queryTerms(query: string): string[] {
     if (run.length <= 2) return [run];
     return Array.from({ length: run.length - 1 }, (_, i) => run.slice(i, i + 2));
   });
-  return unique([...ascii, ...bigrams]).filter((term) => term.length >= 2);
+  return unique([...ascii, ...bigrams]).filter(
+    (term) => term.length >= 2 && !STOP_TERMS.has(term),
+  );
 }
 
 /**
@@ -248,8 +277,10 @@ function rankCandidates(candidates: Candidate[]): Candidate[] {
   const relevant = candidates.filter((candidate) => candidate.scenario > 0 || candidate.tag);
   const ranked = relevant.length > 0 ? relevant : candidates;
   ranked.sort((a, b) => {
-    if (relevant.length > 0 && a.conflict !== b.conflict) return a.conflict ? -1 : 1;
+    // 场景命中优先：词法检索里“冲突”只是标记，不是语义判断。仅因“还是”
+    // 命中的旧改判不能压过高相关的判断；只有相关度相同时才让冲突先出。
     if (a.scenario !== b.scenario) return b.scenario - a.scenario;
+    if (relevant.length > 0 && a.conflict !== b.conflict) return a.conflict ? -1 : 1;
     if (a.tag !== b.tag) return a.tag ? -1 : 1;
     return b.index.date.localeCompare(a.index.date);
   });

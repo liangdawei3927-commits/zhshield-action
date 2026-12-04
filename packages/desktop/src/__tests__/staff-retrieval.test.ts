@@ -41,7 +41,7 @@ const LOG = [
   '',
   '### 2026-11-12 · 推翻上一条：合规基线改归安全中心',
   '',
-  '- 场景：重新考虑 2026-11-11 的结论',
+  '- 场景：重新考虑 2026-11-11 的结论；也涉及先做新的还是先收尾的旧讨论',
   '- 判断：归安全中心，不归项目体检',
   '- 结果：**两天后被自己推翻**',
   '- 标签：self-reversal',
@@ -92,7 +92,7 @@ describe('解析现有档案格式', () => {
   });
 });
 
-describe('排序：冲突 > 同场景 > 同标签 > 时间近', () => {
+describe('排序：场景相关度优先，同分时冲突 > 同标签 > 时间近', () => {
   it('相关候选里，冲突项排在同场景之前', () => {
     const result = selectStaffEntries(INDEX, LOG, {
       query: '合规基线 门禁',
@@ -103,9 +103,18 @@ describe('排序：冲突 > 同场景 > 同标签 > 时间近', () => {
     expect(result.entries[1].entryId).toBe('2026-11-09-responsibility-boundary');
   });
 
-  it('同场景优先于单纯 tag 命中', () => {
+  it('相同场景分下冲突项优先', () => {
     const result = selectStaffEntries(INDEX, LOG, {
       query: '先收尾 还是 先做新的',
+      maxEntries: 1,
+      maxTokens: 1200,
+    });
+    expect(result.entries[0].entryId).toBe('2026-11-12-self-reversal');
+  });
+
+  it('更高场景分压过低分冲突项', () => {
+    const result = selectStaffEntries(INDEX, LOG, {
+      query: '昨天定的今天觉得不对，先做新的还是先收尾？',
       maxEntries: 1,
       maxTokens: 1200,
     });
@@ -178,5 +187,6 @@ describe('估算与查询词', () => {
     const terms = queryTerms('门禁 cost-control');
     expect(terms).toContain('门禁');
     expect(terms).toContain('cost-control');
+    expect(queryTerms('先做新的还是先收尾')).not.toContain('还是');
   });
 });

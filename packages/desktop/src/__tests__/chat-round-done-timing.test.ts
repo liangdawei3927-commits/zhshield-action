@@ -12,6 +12,7 @@
  * 在攒批实现下同样通过。所以这里用**完成时刻**做判据 —— 快的那家必须先推，
  * 且必须早于慢的那家结束。
  */
+import { performance } from 'node:perf_hooks';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../electron/agent-channels/registry', () => ({
@@ -76,7 +77,7 @@ const slow: ChatAgent = {
 };
 
 /** 记录每条 agent-done 到达的时刻（相对开跑） */
-function optsOf(speakers: ChatAgent[], events: { key: string; at: number }[], t0: { v: number }): RoundOpts {
+function optsOf(speakers: ChatAgent[], events: { key: string; at: number }[], t0: number): RoundOpts {
   return {
     win: { isDestroyed: () => false, webContents: { send: () => {} } } as never,
     db: {} as never,
@@ -89,7 +90,8 @@ function optsOf(speakers: ChatAgent[], events: { key: string; at: number }[], t0
     signal: new AbortController().signal,
     emit: (_w: unknown, e: ChatEvent) => {
       if (e.type === 'agent-done') {
-        events.push({ key: e.agentKey ?? '', at: Date.now() - t0.v });
+        // 用高精度时钟：两家可能落在同一毫秒，Date.now 会让“先后”退化成相等
+        events.push({ key: e.agentKey ?? '', at: performance.now() - t0 });
       }
     },
   };
@@ -98,18 +100,18 @@ function optsOf(speakers: ChatAgent[], events: { key: string; at: number }[], t0
 describe('agent-done 的推送时机', () => {
   it('并发档：先说完了先推，不等慢的那家', async () => {
     const events: { key: string; at: number }[] = [];
-    const t0 = { v: Date.now() };
+    const t0 = performance.now();
     await runRound(optsOf([fast, slow], events, t0));
 
     expect(events.map((e) => e.key)).toEqual(['fast', 'slow']);
-    // 快的那家 5ms 就完了，慢的要 60ms：若事件攒到整轮结束，
+    // 快的那家 5ms 就完了，慢的要 80ms：若事件攒到整轮结束，
     // 两条都会在 60ms 之后才到，快的那条会贴着慢的那条
     expect(events[0].at).toBeLessThan(events[1].at);
   });
 
   it('串行档：前一家说完就推，不必等后面几家', async () => {
     const events: { key: string; at: number }[] = [];
-    const t0 = { v: Date.now() };
+    const t0 = performance.now();
     await runRound({ ...optsOf([fast, slow], events, t0), serial: true });
 
     expect(events.map((e) => e.key)).toEqual(['fast', 'slow']);

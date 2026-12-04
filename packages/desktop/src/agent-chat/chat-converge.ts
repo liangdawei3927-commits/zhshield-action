@@ -124,7 +124,7 @@ export function bigramSimilarity(a: string, b: string): number {
   const normalize = (text: string) =>
     text
       .replace(/\s+/g, '')
-      .replace(/[，。！？、；：""''（）()【】[\]…—\-]/g, '');
+      .replace(/[，。！？、；：""''（）()【】[\]…—-]/g, '');
   const x = normalize(a);
   const y = normalize(b);
   if (x.length < 10 || y.length < 10) return 0;

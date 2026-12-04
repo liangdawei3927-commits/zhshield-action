@@ -134,15 +134,39 @@ function stamp(): string {
   return new Date().toISOString().replace(/[-:.]/g, '').replace('Z', '').slice(0, 17);
 }
 
-/** 备份一个已存在的文件；不存在时返回 null（首次写入没有可备份的内容） */
-async function backupFile(file: string): Promise<string | null> {
+/** 备份结果：`existed` 区分「文件不存在」与「备份失败」，回滚时据此删或还原 */
+interface Backup {
+  existed: boolean;
+  path: string | null;
+}
+
+/**
+ * 备份一个已存在的文件。
+ *
+ * ENOENT = 首次写入，没有可备份的内容；其它错误必须抛给调用方。
+ * 旧实现把所有错误都当成「没备份」，然后在备份失败时照样写盘——那等于
+ * 用户档案既没有备份、又被改了，正是这里最不能接受的组合。
+ */
+async function backupFile(file: string): Promise<Backup> {
   const backup = `${file}.bak-${stamp()}`;
   try {
     await copyFile(file, backup);
-    return backup;
-  } catch {
-    return null;
+    return { existed: true, path: backup };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { existed: false, path: null };
+    }
+    throw err;
   }
+}
+
+/** 回滚到备份；原本不存在就删掉本次新建的文件，不留空壳 */
+async function restoreBackup(file: string, backup: Backup): Promise<void> {
+  if (backup.existed && backup.path !== null) {
+    await copyFile(backup.path, file).catch(() => undefined);
+    return;
+  }
+  await unlink(file).catch(() => undefined);
 }
 
 /** 临时文件 + rename：避免写到一半留下半截档案 */
@@ -164,12 +188,17 @@ function ensureTrailing(content: string, suffix: string): string {
   return `${content}${suffix}`;
 }
 
-async function readOrCreate(file: string, fallback: string): Promise<string> {
+/**
+ * 读文件；不存在时返回内存里的 fallback，但**不写盘**。
+ *
+ * 旧实现在真正写入前就 `writeAtomic` 创建空日志/空索引：后续第二步失败时，
+ * 这个“从未存在过”的空文件会留下来。先不创建，回滚才有「原本不存在」可依。
+ */
+async function readOrFallback(file: string, fallback: string): Promise<string> {
   try {
     return await readFile(file, 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    await writeAtomic(file, fallback);
     return fallback;
   }
 }
@@ -188,23 +217,31 @@ export async function writeProfileProposal(
 ): Promise<WriteResult> {
   const target = paths ?? (await profileWritePaths());
   return withArchiveLock(target.root, async () => {
-    const log = await readOrCreate(target.judgmentLog, '# 判断日志\n');
+    const log = await readOrFallback(target.judgmentLog, '# 判断日志\n');
     if (hasEntryId(log, proposal.entryId)) {
       return { ok: false, error: `条目 ID 已存在：${proposal.entryId}，请换一个 tag` };
     }
-    const index = await readOrCreate(target.index, '# 判断日志索引\n');
+    const index = await readOrFallback(target.index, '# 判断日志索引\n');
     const nextLog = `${ensureTrailing(log, '\n\n')}${formatProfileEntry(proposal)}\n`;
     const nextIndex = insertIndexLine(index, proposal.date, formatIndexLine(proposal));
 
-    const logBackup = await backupFile(target.judgmentLog);
-    const indexBackup = await backupFile(target.index);
+    let logBackup: Backup;
+    let indexBackup: Backup;
+    try {
+      logBackup = await backupFile(target.judgmentLog);
+      indexBackup = await backupFile(target.index);
+    } catch (err) {
+      // 备份失败就不要开始写：宁可这一条没写，也不能在没有退路时改用户档案
+      const message = err instanceof Error ? err.message : String(err);
+      return { ok: false, error: `备份档案失败，已取消写入：${message}` };
+    }
     try {
       await writeAtomic(target.judgmentLog, nextLog);
       await writeAtomic(target.index, nextIndex);
     } catch (err) {
-      // 第二步失败时回滚第一步：宁可这一条没写，也不留下半截档案
-      if (logBackup) await copyFile(logBackup, target.judgmentLog).catch(() => undefined);
-      if (indexBackup) await copyFile(indexBackup, target.index).catch(() => undefined);
+      // 第二步失败时回滚第一步：原本不存在的文件删掉，存在的用备份还原
+      await restoreBackup(target.judgmentLog, logBackup);
+      await restoreBackup(target.index, indexBackup);
       const message = err instanceof Error ? err.message : String(err);
       return { ok: false, error: `写入档案失败：${message}` };
     }
@@ -229,15 +266,21 @@ export async function writeResultProposal(
 ): Promise<WriteResult> {
   const target = paths ?? (await profileWritePaths());
   return withArchiveLock(target.root, async () => {
-    const log = await readOrCreate(target.judgmentLog, '# 判断日志\n');
+    const log = await readOrFallback(target.judgmentLog, '# 判断日志\n');
     const applied = applyResultToLog(log, proposal);
     if (!applied.ok) return applied;
 
-    const logBackup = await backupFile(target.judgmentLog);
+    let logBackup: Backup;
+    try {
+      logBackup = await backupFile(target.judgmentLog);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return { ok: false, error: `备份档案失败，已取消回填：${message}` };
+    }
     try {
       await writeAtomic(target.judgmentLog, applied.content);
     } catch (err) {
-      if (logBackup) await copyFile(logBackup, target.judgmentLog).catch(() => undefined);
+      await restoreBackup(target.judgmentLog, logBackup);
       const message = err instanceof Error ? err.message : String(err);
       return { ok: false, error: `回填失败：${message}` };
     }

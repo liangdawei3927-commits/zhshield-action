@@ -4,7 +4,8 @@
  * 要验证的恰好是“磁盘上发生了什么”：备份有没有、索引有没有插对月、
  * 并发确认会不会互相覆盖、结果回填会不会改错条目。这些用内存假实现测不出来。
  */
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile, chmod } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -136,6 +137,23 @@ describe('写入档案条目', () => {
     expect(index).toContain('judgment-log#2026-12-04-finish-first');
     expect(index).toContain('judgment-log#2026-12-04-ship-first');
   });
+
+  it('目录只读导致备份失败时整体拒绝，日志与索引一个字节都不变', async () => {
+    const fx = await setup();
+    const beforeLog = await readFile(fx.judgmentLog, 'utf8');
+    const beforeIndex = await readFile(fx.index, 'utf8');
+
+    await chmod(fx.root, 0o555);
+    try {
+      const result = await writeProfileProposal(proposal(), fx);
+      expect(result).toMatchObject({ ok: false, error: expect.stringContaining('备份') });
+    } finally {
+      await chmod(fx.root, 0o755);
+    }
+
+    expect(await readFile(fx.judgmentLog, 'utf8')).toBe(beforeLog);
+    expect(await readFile(fx.index, 'utf8')).toBe(beforeIndex);
+  });
 });
 
 describe('回填结果', () => {
@@ -178,5 +196,13 @@ describe('回填结果', () => {
     const missing = await writeResultProposal(result({ entryId: '2026-12-01-nope' }), fx);
     expect(missing).toMatchObject({ ok: false, error: expect.stringContaining('不存在') });
     expect(await readFile(fx.judgmentLog, 'utf8')).toBe(before);
+  });
+
+  it('正文文件缺失时拒绝回填，且不创建空日志', async () => {
+    const fx = await setup();
+    await rm(fx.judgmentLog);
+    const missing = await writeResultProposal(result(), fx);
+    expect(missing).toMatchObject({ ok: false, error: expect.stringContaining('不存在') });
+    expect(existsSync(fx.judgmentLog)).toBe(false);
   });
 });

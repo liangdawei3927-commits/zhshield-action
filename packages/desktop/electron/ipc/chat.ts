@@ -389,6 +389,9 @@ async function handleSend(
     mcp,
     emit,
     handoffChain: handoffChainOf(db, payload.sessionId),
+    // C4：判定者不可用时启用重复度规则降级。该规则在 AutoDiscussionOpts 里
+    // 默认关闭，发送路径显式开启；要关掉改这一行或传 false。
+    ruleConvergence: true,
   })
     .catch((err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);

@@ -88,6 +88,8 @@ function makeOpts(
     speakers?: AutoDiscussionOpts['speakers'];
     /** 本场已发生的交接边 */
     handoffChain?: AutoDiscussionOpts['handoffChain'];
+    /** C4：启用重复度规则降级 */
+    ruleConvergence?: boolean;
   } = {},
 ): { arg: AutoDiscussionOpts; events: ChatEventPayload[]; controller: AbortController } {
   const events: ChatEventPayload[] = [];
@@ -108,6 +110,7 @@ function makeOpts(
       },
     ],
     handoffChain: over.handoffChain,
+    ruleConvergence: over.ruleConvergence,
     history: [],
     userInput: '开始',
     signal: controller.signal,
@@ -200,6 +203,24 @@ describe('自动续跑循环：连续两轮无新增即提前收束', () => {
     expect(notes.some((e) => e.type === 'round-phase' && e.note?.includes('未做收敛判定'))).toBe(
       true,
     );
+  });
+
+  it('规则降级开启且连续两轮逐字重复：提前收束，而不是跑满硬顶', async () => {
+    hoisted.verdicts = [];
+    hoisted.produce = () =>
+      summaryOf([
+        msg('这个方案在断网重连时会把旧会话覆盖，导致第二次请求拿到过期状态，必须复现这段。'),
+      ]);
+    const { arg, events } = makeOpts('debate', { ruleConvergence: true });
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    // 首轮没有上一轮可比；第 2、3 轮判重复 → 第 4 次调用是收束轮
+    expect(calls).toHaveLength(4);
+    expect(calls[3].closing).toBe(true);
+    expect(hoisted.roundWrites).toEqual([1, 2, 3]);
+    expect(
+      events.some((e) => e.type === 'round-phase' && e.note?.includes('重复度规则')),
+    ).toBe(true);
   });
 });
 

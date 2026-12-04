@@ -47,7 +47,9 @@ import {
 } from '../../src/agent-chat/chat-handoff';
 import {
   needsConvergenceJudge,
+  repeatedAgainst,
   shouldStopByConvergence,
+  statementsOf,
 } from '../../src/agent-chat/chat-converge';
 import { CHAT_MAX_ROUNDS, roundPhase } from '../../src/agent-chat/chat-session-mode';
 import {
@@ -82,6 +84,13 @@ export type AutoDiscussionOpts = Omit<RoundOpts, 'round' | 'autoTurn' | 'closing
   clock?: () => number;
   /** 本场讨论已发生的交接边（防环与上限用），由主进程的内存表传入 */
   handoffChain?: readonly HandoffLink[];
+  /**
+   * 判定者不可用时是否启用「重复度规则」降级（C4）。
+   *
+   * 默认关闭：旧行为是判不出来就跑到硬顶，规则只是**可选**的第二道刹车。
+   * 发送路径显式传 true 才生效；传 false 或不传即回到旧行为。
+   */
+  ruleConvergence?: boolean;
 };
 
 /** 广播轮次指示（第 N/有效上限 轮 + 阶段 + 本轮说明）；没有模式（旧调用方）时不发 */
@@ -221,6 +230,7 @@ async function checkConvergence(
   opts: AutoDiscussionOpts,
   round: number,
   summary: RoundSummary,
+  prior?: RoundSummary,
 ): Promise<{ noNew: boolean; note?: string; costUsd: number }> {
   if (
     !needsConvergenceJudge(opts.mode) ||
@@ -240,6 +250,19 @@ async function checkConvergence(
     signal: opts.signal,
   });
   if (verdict === null) {
+    // C4 规则降级：没有中立判定者时，只有「本轮每条发言都几乎逐字重复上一轮」
+    // 才算无新增。默认关闭（见 AutoDiscussionOpts.ruleConvergence），
+    // 避免把旧行为「判不出来就跑满硬顶」悄悄改掉。
+    if (opts.ruleConvergence === true && prior) {
+      const rule = repeatedAgainst(statementsOf(summary.messages), statementsOf(prior.messages));
+      if (rule.repeated) {
+        return {
+          noNew: true,
+          costUsd: 0,
+          note: `本轮未做收敛判定：没有可用的中立模型；${rule.reason}，按重复度规则收束`,
+        };
+      }
+    }
     return {
       noNew: false,
       costUsd: 0,
@@ -344,7 +367,7 @@ async function advanceOneRound(
   const handoff = proposeHandoff(opts, round, summary);
   const check = handoff
     ? { noNew: false, costUsd: 0 }
-    : await checkConvergence(opts, round, summary);
+    : await checkConvergence(opts, round, summary, state.summary);
   return {
     round,
     summary,

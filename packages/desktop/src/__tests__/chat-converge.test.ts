@@ -7,10 +7,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  bigramSimilarity,
   buildJudgePrompt,
   judgeableStatements,
   needsConvergenceJudge,
   parseJudgeVerdict,
+  repeatedAgainst,
+  RULE_REPEAT_THRESHOLD,
   shouldStopByConvergence,
   statementsOf,
 } from '../agent-chat/chat-converge';
@@ -95,5 +98,29 @@ describe('可判定发言的过滤', () => {
       },
     ];
     expect(statementsOf(messages)).toEqual(['主张']);
+  });
+});
+
+describe('规则降级：重复度', () => {
+  const base = '这个方案在断网重连时会把旧会话覆盖，导致第二次请求拿到过期状态，必须复现这段。';
+
+  it('几乎逐字的下一轮判为重复', () => {
+    const r = repeatedAgainst([base], [base.replace('。', '！')]);
+    expect(r.repeated).toBe(true);
+    expect(r.minSimilarity).toBeGreaterThanOrEqual(RULE_REPEAT_THRESHOLD);
+  });
+
+  it('只要有一条带来新内容，就不算重复', () => {
+    const fresh = '另外，日志里出现了 30 秒超时，说明失败点在网关而不是会话覆盖。';
+    const r = repeatedAgainst([base, fresh], [base]);
+    expect(r.repeated).toBe(false);
+  });
+
+  it('没有上一轮可比时不算重复：首轮不能自己收自己', () => {
+    expect(repeatedAgainst([base], []).repeated).toBe(false);
+  });
+
+  it('短答不靠规则判定，避免把「同意」误判成复述', () => {
+    expect(bigramSimilarity('同意', '同意')).toBe(0);
   });
 });

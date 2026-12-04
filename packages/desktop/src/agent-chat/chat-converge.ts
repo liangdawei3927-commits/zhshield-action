@@ -104,3 +104,89 @@ export function needsConvergenceJudge(mode: string | undefined): boolean {
 export function statementsOf(messages: readonly ChatMessage[]): string[] {
   return judgeableStatements(messages);
 }
+
+/**
+ * 规则降级的相似度阈值：只收「几乎逐字重复」的轮次。
+ *
+ * 定得高是刻意的：换措辞、补一句态度都算有新增。规则只在没有中立判定者时
+ * 兜底，宁可漏收，不可误停。
+ */
+export const RULE_REPEAT_THRESHOLD = 0.92;
+
+/**
+ * 字符 bigram Jaccard 相似度。
+ *
+ * 不引入分词依赖：中文按相邻两字切，去掉空白与常见标点。短于 10 个字符的
+ * 文本直接返回 0——两句「同意」「继续」看起来一样，但不足以证明没有新增，
+ * 交给规则会把正常短答误判成重复。
+ */
+export function bigramSimilarity(a: string, b: string): number {
+  const normalize = (text: string) =>
+    text
+      .replace(/\s+/g, '')
+      .replace(/[，。！？、；：""''（）()【】[\]…—\-]/g, '');
+  const x = normalize(a);
+  const y = normalize(b);
+  if (x.length < 10 || y.length < 10) return 0;
+
+  const grams = (text: string): Set<string> => {
+    const set = new Set<string>();
+    for (let i = 0; i < text.length - 1; i += 1) set.add(text.slice(i, i + 2));
+    return set;
+  };
+  const gx = grams(x);
+  const gy = grams(y);
+  let intersection = 0;
+  for (const gram of gx) {
+    if (gy.has(gram)) intersection += 1;
+  }
+  const union = gx.size + gy.size - intersection;
+  return union === 0 ? 0 : intersection / union;
+}
+
+/** 规则降级的单轮结论 */
+export interface RepetitionCheck {
+  /** 本轮每条发言都能在上一轮找到高度重复的对应句 */
+  repeated: boolean;
+  /** 最低的一条最佳相似度，供界面解释 */
+  minSimilarity: number;
+  reason: string;
+}
+
+/**
+ * 判定者不可用时的降级检查：本轮是否只是上一轮的复述。
+ *
+ * 要求**每条**发言都重复；只要有一条带来新内容，就按有新增处理。
+ * 这是「宁可多跑一轮」的同一条纪律在规则侧的延续。
+ */
+export function repeatedAgainst(
+  current: readonly string[],
+  prior: readonly string[],
+  threshold = RULE_REPEAT_THRESHOLD,
+): RepetitionCheck {
+  const cur = current.filter((text) => text.trim() !== '');
+  const old = prior.filter((text) => text.trim() !== '');
+  if (cur.length === 0 || old.length === 0) {
+    return { repeated: false, minSimilarity: 0, reason: '没有可比对的本轮/上一轮发言' };
+  }
+
+  let minBest = 1;
+  let duplicates = 0;
+  for (const text of cur) {
+    let best = 0;
+    for (const previous of old) {
+      best = Math.max(best, bigramSimilarity(text, previous));
+    }
+    minBest = Math.min(minBest, best);
+    if (best >= threshold) duplicates += 1;
+  }
+
+  const repeated = duplicates === cur.length;
+  return {
+    repeated,
+    minSimilarity: minBest,
+    reason: repeated
+      ? `本轮 ${cur.length} 条发言均与上一轮高度重复（最低相似度 ${minBest.toFixed(2)}）`
+      : `本轮有 ${cur.length - duplicates} 条发言与上一轮不同（最低相似度 ${minBest.toFixed(2)}）`,
+  };
+}

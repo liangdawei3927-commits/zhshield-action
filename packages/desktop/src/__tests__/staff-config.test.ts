@@ -193,4 +193,34 @@ describe('readStaffMemory：生效字段真的改变注入结果', () => {
     expect(withQuery.content).toContain('## 本轮相关档案正文');
     expect(withQuery.content).toContain('门禁应常驻运行');
   });
+
+  it('hasEntries 只认真实判断条目，不把索引行数当档案', async () => {
+    writeIndex(3);
+    expect((await readStaffMemory()).hasEntries).toBe(false);
+
+    writeRetrievalArchive();
+    expect((await readStaffMemory()).hasEntries).toBe(true);
+  });
+
+  it('索引没有条目但正文有 ID 时仍算已有档案', async () => {
+    mkdirSync(join(archiveRoot(), 'profile'), { recursive: true });
+    writeFileSync(join(archiveRoot(), 'index.md'), '# 索引\n', 'utf8');
+    writeFileSync(
+      join(archiveRoot(), 'profile', 'judgment-log.md'),
+      '# 判断日志\n\n- ID：2026-12-01-old\n',
+      'utf8',
+    );
+    expect((await readStaffMemory()).hasEntries).toBe(true);
+  });
+
+  it('旧档案只有 ### 条目、没有稳定 ID 时也算已有档案', async () => {
+    mkdirSync(join(archiveRoot(), 'profile'), { recursive: true });
+    writeFileSync(join(archiveRoot(), 'index.md'), '# 索引\n', 'utf8');
+    writeFileSync(
+      join(archiveRoot(), 'profile', 'judgment-log.md'),
+      '# 判断日志\n\n### 2026-11-09 · 门禁该不该常驻\n\n- 判断：应该常驻\n',
+      'utf8',
+    );
+    expect((await readStaffMemory()).hasEntries).toBe(true);
+  });
 });

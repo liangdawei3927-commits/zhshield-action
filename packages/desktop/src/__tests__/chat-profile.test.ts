@@ -16,6 +16,13 @@ import {
   profileProposalFromMessages,
   type ProfileEntryProposal,
 } from '../agent-chat/chat-profile';
+import {
+  coldStartPromptFor,
+  coldStartStateAfter,
+  coldStartStateSkipped,
+  isColdStartSkip,
+  type ColdStartState,
+} from '../agent-chat/chat-cold-start';
 import type { ChatMessage } from '../agent-chat/chat-core';
 
 const TODAY = '2026-12-04';
@@ -280,5 +287,69 @@ describe('参谋提示词块', () => {
     expect(empty).toContain('最近一次让你犹豫的取舍');
     expect(empty).toContain('他不想聊就跳过');
     expect(profilePromptBlock({ emptyArchive: false, today: TODAY })).not.toContain('冷启动');
+  });
+
+  it('按持久化状态续问下一题，不重复上一题', () => {
+    const block = profilePromptBlock({
+      coldStart: { kind: 'next', question: 2 },
+      today: TODAY,
+    });
+    expect(block).toContain('冷启动');
+    expect(block).toContain('前 1 个问题已经问过');
+    expect(block).toContain('当时否掉了什么');
+    expect(block).not.toContain('最近一次让你犹豫的取舍');
+  });
+
+  it('off 状态逐字不出现冷启动', () => {
+    expect(
+      profilePromptBlock({ coldStart: { kind: 'off' }, emptyArchive: true, today: TODAY }),
+    ).not.toContain('冷启动');
+  });
+});
+
+describe('冷启动状态机（C6 跳过不追）', () => {
+  const initial: ColdStartState = { asked: 0, skipped: false, completed: false };
+
+  it('档案为空且未问过时只发第一问', () => {
+    expect(coldStartPromptFor(initial, { archiveEmpty: true })).toEqual({ kind: 'first' });
+  });
+
+  it('问过一题后只续问第二题，不再从头问', () => {
+    const afterFirst = coldStartStateAfter(initial, { kind: 'first' });
+    expect(afterFirst).toMatchObject({ asked: 1, completed: false });
+    expect(coldStartPromptFor(afterFirst, { archiveEmpty: true })).toEqual({
+      kind: 'next',
+      question: 2,
+    });
+  });
+
+  it('跳过落盘后，即使用户再说“继续”也不再引导', () => {
+    const skipped = coldStartStateSkipped(coldStartStateAfter(initial, { kind: 'first' }));
+    expect(skipped).toMatchObject({ skipped: true, completed: true });
+    expect(coldStartPromptFor(skipped, { archiveEmpty: true, userText: '继续' })).toEqual({
+      kind: 'off',
+    });
+  });
+
+  it('四问问完后自动收口', () => {
+    let state = initial;
+    for (const q of [1, 2, 3, 4] as const) {
+      state = coldStartStateAfter(state, q === 1 ? { kind: 'first' } : { kind: 'next', question: q });
+    }
+    expect(state).toMatchObject({ asked: 4, completed: true });
+    expect(coldStartPromptFor(state, { archiveEmpty: true })).toEqual({ kind: 'off' });
+  });
+
+  it('档案已有真实条目时从不引导', () => {
+    expect(coldStartPromptFor(initial, { archiveEmpty: false })).toEqual({ kind: 'off' });
+  });
+
+  it('只把明确的短句命令当跳过，不误伤“不要跳过”', () => {
+    for (const text of ['跳过', '跳过吧', '不想聊这个', '算了', '先不聊了']) {
+      expect(isColdStartSkip(text)).toBe(true);
+    }
+    for (const text of ['继续', '我不想跳过问题，继续问', '聊聊别的']) {
+      expect(isColdStartSkip(text)).toBe(false);
+    }
   });
 });

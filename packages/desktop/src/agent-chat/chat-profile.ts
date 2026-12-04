@@ -20,6 +20,7 @@
  * `日期 | 场景 | 判断 | 预测 | 依据 | tag`。
  */
 import type { ChatMessage } from './chat-core';
+import { coldStartPromptText, type ColdStartPrompt } from './chat-cold-start';
 
 /** 一条档案条目提案（已通过结构校验） */
 export interface ProfileEntryProposal {
@@ -318,24 +319,16 @@ export function applyResultToLog(log: string, proposal: ResultProposal): ApplyRe
  *
  * “介绍一下你自己”只会得到身份与偏好宣言，拿不到可回填的判断。问取舍、
  * 问否掉了什么、问当时赌什么，才能写出带预测的条目。四个问题一次问一个，
- * 用户跳过就不追。
+ * 用户跳过就不追。`coldStart` 由主进程按持久化状态传入；`emptyArchive`
+ * 保留给旧调用方与纯函数测试，二者同时出现时以 `coldStart` 为准。
  */
-export function profilePromptBlock(opts: { emptyArchive: boolean; today?: string }): string {
+export function profilePromptBlock(opts: {
+  emptyArchive?: boolean;
+  coldStart?: ColdStartPrompt;
+  today?: string;
+}): string {
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
-  const coldStart = opts.emptyArchive
-    ? [
-        '',
-        '## 冷启动（档案为空）',
-        '这是第一次见面，档案里还没有他的判断。不要假装知道他的偏好，也不要凭空生成身份。',
-        '先一次问一个问题，至少问完前三个；第四个可选。',
-        '1. 最近一次让你犹豫的取舍是什么？',
-        '2. 当时否掉了什么？',
-        '3. 你当时赌的是什么？',
-        '4. 如果重来，你会怎么判断？',
-        '他每回答一个，就按下面的格式提一条；预测要写具体、可验证的结果。',
-        '他不想聊就跳过，不要追着问。',
-      ].join('\n')
-    : '';
+  const prompt = opts.coldStart ?? (opts.emptyArchive === true ? { kind: 'first' } : { kind: 'off' });
 
   return [
     '## 档案提案（只能提案，不能直接改档案）',
@@ -349,6 +342,6 @@ export function profilePromptBlock(opts: { emptyArchive: boolean; today?: string
     'RESULT: 条目ID | 结果 | 证据',
     '条目 ID 是之前提案写入后显示的 `YYYY-MM-DD-tag`。',
     '提案只有用户点确认后才会写入档案；未确认只记提案审计，不改档案。',
-    coldStart,
+    coldStartPromptText(prompt),
   ].join('\n');
 }

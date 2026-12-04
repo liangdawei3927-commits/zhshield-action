@@ -17,8 +17,20 @@ import { app } from 'electron';
 import { appendFile, mkdir, readFile, rename, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { getStaffGroup } from '@zh/db';
+import {
+  coldStartPromptFor,
+  coldStartStateSkipped,
+  isColdStartSkip,
+  type ColdStartHooks,
+  type ColdStartPrompt,
+} from '../../src/agent-chat/chat-cold-start';
 import { selectStaffEntries } from '../../src/agent-chat/staff-retrieval';
 import { loadStaffConfig, pathExists } from './staff-config';
+import {
+  markStaffOnboardingAsked,
+  markStaffOnboardingSkipped,
+  readStaffOnboarding,
+} from './staff-onboarding';
 
 type Db = NonNullable<Parameters<typeof getStaffGroup>[0]>;
 
@@ -148,6 +160,13 @@ export interface StaffMemory {
   content: string;
   /** 档案缺失或索引为空 —— 与「有档案但没这条」是两件事，必须能区分 */
   missing: boolean;
+  /**
+   * 档案里是否有**真实判断条目**（不是索引模板）。
+   *
+   * 冷启动必须看它，不能看 `content` 是否为空：全新安装会写一份索引模板，
+   * 内容非空但一条判断都没有；跳过后档案仍然为空，按内容判空会重复第一问。
+   */
+  hasEntries: boolean;
   /** 是否按 `indexMaxLines` 截断过 */
   truncated: boolean;
   /** 生效的行数上限（提示文案里要写出来） */
@@ -156,6 +175,21 @@ export interface StaffMemory {
   bodyEntries: number;
   /** 正文估算 token 数（不含索引） */
   bodyTokens: number;
+}
+
+/**
+ * 索引里的真实条目行：`- MM-DD ... 【亲口】/【回溯】`。
+ *
+ * 模板里的 `- **【亲口】**：...` 不以日期开头，因此不会被误判成条目。
+ */
+const INDEX_ENTRY_LINE = /^- \d{2}-\d{2}\s+.*【(?:亲口|回溯)】/m;
+/** 正文条目的稳定标记；有 ID 才算一条真正写过的判断 */
+const LOG_ENTRY_ID = /^- ID：/m;
+/** 旧档案可能还没有稳定 ID；`###` 条目本身也证明正文非空 */
+const LOG_ENTRY_HEADING = /^###\s+/m;
+
+function textHasEntries(text: string): boolean {
+  return INDEX_ENTRY_LINE.test(text) || LOG_ENTRY_ID.test(text) || LOG_ENTRY_HEADING.test(text);
 }
 
 export async function readStaffMemory(query?: string): Promise<StaffMemory> {
@@ -170,6 +204,7 @@ export async function readStaffMemory(query?: string): Promise<StaffMemory> {
     return {
       content: '',
       missing: true,
+      hasEntries: false,
       truncated: false,
       maxLines,
       bodyEntries: 0,
@@ -180,6 +215,7 @@ export async function readStaffMemory(query?: string): Promise<StaffMemory> {
     return {
       content: '',
       missing: true,
+      hasEntries: false,
       truncated: false,
       maxLines,
       bodyEntries: 0,
@@ -198,10 +234,11 @@ export async function readStaffMemory(query?: string): Promise<StaffMemory> {
   let body = '';
   let bodyEntries = 0;
   let bodyTokens = 0;
+  let log = '';
   const q = (query ?? '').trim();
   if (q !== '') {
     try {
-      const log = (await readFile(paths.judgmentLog, 'utf8')).trim();
+      log = (await readFile(paths.judgmentLog, 'utf8')).trim();
       if (log !== '') {
         const result = selectStaffEntries(raw, log, { query: q, maxEntries, maxTokens });
         body = result.body;
@@ -213,9 +250,22 @@ export async function readStaffMemory(query?: string): Promise<StaffMemory> {
     }
   }
 
+  // 索引里有真实条目就直接判非空；否则再看正文。全新安装只有索引模板，
+  // 这一步会读到 false，冷启动才不会被模板“骗”成已有档案。
+  let hasEntries = textHasEntries(raw);
+  if (!hasEntries && log === '') {
+    try {
+      log = (await readFile(paths.judgmentLog, 'utf8')).trim();
+    } catch {
+      // 正文不存在时保持 false
+    }
+  }
+  if (!hasEntries) hasEntries = textHasEntries(log);
+
   return {
     content: body === '' ? indexContent : `${indexContent}\n\n${body}`,
     missing: false,
+    hasEntries,
     truncated: lines.length > maxLines,
     maxLines,
     bodyEntries,
@@ -326,21 +376,56 @@ export function staffModeRejection(
  * `session=-`，事后只能凭时间猜「这条注入属于哪次会话」（17 号稿 §C.5
  * 要求留痕能回答「参谋当时为什么这么判」）。群聊侧不写日志，故无此项。
  */
+export interface StaffRoundOpts extends ColdStartHooks {
+  workDir?: string;
+  memoryBlock?: string;
+  staffMemory?: StaffMemory;
+}
+
 export async function staffRoundOpts(
   db: Db,
   isStaff: boolean,
   sessionId?: string,
   query?: string,
-): Promise<{
-  workDir?: string;
-  memoryBlock?: string;
-  staffMemory?: StaffMemory;
-}> {
+): Promise<StaffRoundOpts> {
   if (!isStaff) return {};
   const memory = await readStaffMemory(query);
   // 留痕只写不读，返回值与不写日志时**完全一致**——群聊侧的空对象语义
   // 也不能被这条副作用改变。await 是让「本轮已开始」与「留痕已落盘」同序；
   // 写失败已在 logInjection 内部吞掉，不会打断业务。
   await logInjection(memory.content, { sessionId });
-  return { workDir: await chiefOfStaffDir(), memoryBlock: memory.content, staffMemory: memory };
+
+  // 冷启动只看“有没有真实条目”，不看注入字符串是否为空：全新安装的索引
+  // 模板内容非空，按字符串判空会让冷启动永远不触发；跳过后档案仍为空，
+  // 再按字符串判空又会重复第一问。状态持久化见 `staff-onboarding.ts`。
+  let profileColdStart: ColdStartPrompt = { kind: 'off' };
+  let onProfileColdStartAsked: StaffRoundOpts['onProfileColdStartAsked'];
+  if (!memory.hasEntries) {
+    const paths = await archivePaths();
+    let state = await readStaffOnboarding(paths.root);
+    if (isColdStartSkip(query ?? '') && !state.completed) {
+      await markStaffOnboardingSkipped(paths.root);
+      state = coldStartStateSkipped(state);
+    }
+    profileColdStart = coldStartPromptFor(state, {
+      archiveEmpty: true,
+      userText: query,
+    });
+    if (profileColdStart.kind !== 'off') {
+      const prompt = profileColdStart;
+      onProfileColdStartAsked = async () => {
+        await markStaffOnboardingAsked(paths.root, prompt);
+      };
+    }
+  }
+
+  return {
+    workDir: await chiefOfStaffDir(),
+    memoryBlock: memory.content,
+    staffMemory: memory,
+    profileColdStart,
+    ...(onProfileColdStartAsked === undefined
+      ? {}
+      : { onProfileColdStartAsked }),
+  };
 }

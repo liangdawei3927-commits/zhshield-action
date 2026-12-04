@@ -62,15 +62,17 @@ import { parseTaskSignal, type TaskSignal } from '../../src/agent-chat/chat-task
 import type { ChatAgent, ChatMessage } from '../../src/agent-chat/chat-core';
 import {
   profileProposalFromMessages,
-  profilePromptBlock,
   type ProfileProposal,
 } from '../../src/agent-chat/chat-profile';
+import type { ColdStartHooks } from '../../src/agent-chat/chat-cold-start';
 import { runVerdict } from './chat-judge';
 import { runRound, type RoundOpts, type RoundSummary } from './chat-round';
+import { markColdStartAsked, withStaffProfilePrompt } from './staff-round-prompt';
 
-export type AutoDiscussionOpts = Omit<RoundOpts, 'round' | 'autoTurn' | 'closing'> & {
-  /** 检测到档案提案时回调（主进程用它落审计；测试可不传） */
-  onProfileProposal?: (proposal: ProfileProposal) => void;
+export type AutoDiscussionOpts = Omit<RoundOpts, 'round' | 'autoTurn' | 'closing'> &
+  ColdStartHooks & {
+    /** 检测到档案提案时回调（主进程用它落审计；测试可不传） */
+    onProfileProposal?: (proposal: ProfileProposal) => void;
   /**
    * 用户触发轮的序号：取「已落库轮次」与「用户发言条数」的大者 + 1。
    *
@@ -354,25 +356,6 @@ function announceProfileProposal(opts: AutoDiscussionOpts, summary: RoundSummary
   }
 }
 
-/**
- * 给参谋追加提案/冷启动指令。
- *
- * 放在轮次层而不是发送层：`handleSend` 已经贴近 80 行门禁，而这里本来就
- * 持有 `staffAgentKey` 与 `memoryBlock`。指令只进本轮 system prompt，
- * 不写 DB 快照，因此不会覆盖用户自己改过的人格。
- */
-function withStaffProfilePrompt(opts: AutoDiscussionOpts): readonly ChatAgent[] {
-  if (!opts.staffAgentKey) return opts.speakers;
-  const block = profilePromptBlock({
-    emptyArchive: (opts.memoryBlock ?? '').trim() === '',
-  });
-  return opts.speakers.map((agent) =>
-    agent.key === opts.staffAgentKey
-      ? { ...agent, systemPrompt: `${agent.systemPrompt}\n\n${block}` }
-      : agent,
-  );
-}
-
 /** 再跑一轮并返回新状态；被中止时返回 undefined（半截轮次不写库） */
 async function advanceOneRound(
   opts: AutoDiscussionOpts,
@@ -525,6 +508,7 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
   // 「10 轮封顶」提前耗尽，用户少看几轮
   if (!signal.aborted) setChatSessionRound(db, sessionId, startingRound);
   if (!signal.aborted) announceProfileProposal(opts, opening);
+  await markColdStartAsked({ ...opts, opening });
 
   const handoff = proposeHandoff(opts, startingRound, opening);
   const firstCheck = handoff

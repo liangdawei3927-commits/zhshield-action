@@ -7,7 +7,7 @@
  */
 import type { ChatAgent } from './chat-core';
 import type { ChannelProbeInfo, RoundInfo } from './chat-contract';
-import { channelAvailability, channelAvailabilityNote } from './channel-availability';
+import { channelAvailability, channelAvailabilityNote, channelProbeReason } from './channel-availability';
 import { ProviderBadge } from './ProviderLogo';
 import { GlyphFrame } from './composer-glyphs';
 import { PANEL_GUTTER, PANEL_HEADER_WRAP, VIEW_SLOT } from './panel-header';
@@ -82,12 +82,22 @@ function AgentChips({
               : state === 'stalled'
                 ? 'rgb(var(--zh-warning-700))'
                 : 'rgb(var(--zh-ink))';
+        // 探测给的原话（stderr 首行）：栏头不铺开显示，但悬停必须能看到。
+        // 少了它，「装了但壳脚本坏了」与「真没装」在界面上长得一模一样。
+        const reason = channelProbeReason(channels, a.provider);
+        const tip = [
+          a.duty ? `${a.duty}（${agentStatusLabel(state)}）` : agentStatusLabel(state),
+          warning !== '' ? reason ?? warning : null,
+        ]
+          .filter((s): s is string => s !== null)
+          .join('\n');
         return (
           <span
             key={a.key}
             className="inline-flex items-center gap-1.5"
-            title={a.duty ? `${a.duty}（${agentStatusLabel(state)}）` : agentStatusLabel(state)}
+            title={tip}
             data-agent-status={state}
+            data-agent-availability={availability}
           >
             {/* 徽标与名称要在同一条中线：包裹层必须是 inline-flex（普通 inline span
                 在 flex 行里按基线对齐 ⇒ LOGO 比文字略高，肉眼就是「不在一个水平线」）。

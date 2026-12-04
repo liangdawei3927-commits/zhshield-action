@@ -38,7 +38,7 @@ import {
   resolveCursorBinCandidates,
 } from '../../electron/agent-channels/cursor';
 import { getChannel, PROVIDER_ORDER, providerLabel, verifyCommand } from '../../electron/agent-channels/registry';
-import { failedContent } from '../../electron/ipc/chat-round';
+import { failedContent, failureLine } from '../../electron/ipc/chat-round';
 import {
   buildWorkBuddyArgs,
   CODEBUDDY_APP_BIN,
@@ -804,6 +804,43 @@ describe('失败正文：正文与原因都不能丢', () => {
     const reason = 'Error: Authentication required';
     const out = failedContent('Cursor', reason, reason);
     expect(out).toBe(reason);
+  });
+});
+
+// ─── 每家失败原因：从「一句话」里捞出一行能看的 ─────────────
+
+describe('failureLine：汇总横幅里每家一行', () => {
+  // 汇总提示原先只有「所有参与者均未返回结果（A、B）」一句，五种成因
+  // （模块缺失 / 缺 Key / 额度用完 / 没登录 / 退出码 0 无输出）在界面上同形，
+  // 用户只能一家家手测才知道该修谁（2026-12-04 现场）。
+
+  it('堆栈只取首行结论', () => {
+    const raw =
+      "Error: Cannot find module '/x/dist-electron/glm-agent.mjs'\n" +
+      '    at Module._resolveFilename (node:internal/modules/cjs/loader:1524:15)';
+    expect(failureLine(raw)).toBe("Error: Cannot find module '/x/dist-electron/glm-agent.mjs'");
+  });
+
+  it('剥掉合成气泡的括号，不出现双层壳', () => {
+    expect(failureLine('（GLM未给出回应：缺少 GLM 的 API Key。）')).toBe(
+      '缺少 GLM 的 API Key。',
+    );
+  });
+
+  it('首行是空行时向上取第一条非空行', () => {
+    expect(failureLine('\n\n  Error: boom  \n第二行')).toBe('Error: boom');
+  });
+
+  it('超长原因截断（一条横幅塞三段堆栈等于一段都不看）', () => {
+    const long = 'x'.repeat(400);
+    const out = failureLine(long) ?? '';
+    expect(out.length).toBeLessThanOrEqual(161);
+    expect(out.endsWith('…')).toBe(true);
+  });
+
+  it('没有原因时返回 null，不给清单塞空行', () => {
+    expect(failureLine(undefined)).toBeNull();
+    expect(failureLine('   ')).toBeNull();
   });
 });
 

@@ -153,7 +153,14 @@ function useVerifySend(opts: {
 
     sentRef.current = true;
     setSent(true);
-    chat.send(buildVerifyPrompt(projectPath, request), []);
+    // 探测发起的是**项目群**的讨论，档位沿用应用级偏好（与用户手发一条一致）；
+    // 参谋单聊才需要显式不带模式，见 `dispatchPageSend` 的注释
+    void chat.send({
+      text: buildVerifyPrompt(projectPath, request),
+      mention: [],
+      attachments: [],
+      sendMode: chat.mode,
+    });
   }, [request, group, chat, projectPath]);
 
   return sent;

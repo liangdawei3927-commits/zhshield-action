@@ -53,29 +53,10 @@ import { staffMemoryFor } from './staff-speaker-scope';
 
 export { toChatMessage };
 
-/**
- * 失败时的正文（导出供单测直接断言：不需要起数据库就能验证文案合成）。
- *
- * 有正文就保留正文（用户能看到模型到底说了什么），但**错误原因不能因此丢掉**。
- *
- * 原实现只在正文为空时才写占位，于是「有正文的失败」会把 `error` 整段丢弃。
- * 这在实际调用里是常态而非边缘情况：未登录时 CLI 会把原因当成「正文」说出来
- * （实测 WorkBuddy：`Authentication required. Please use /login command to sign in ...`），
- * 而真正能指导下一步的是通道给出的可操作提示（「请先 /login」）。
- * 结果是各家的登录问题在界面上都退化成同一句难懂的英文，用户只能来问。
- */
-export function failedContent(
-  agentName: string,
-  text: string,
-  error: string | undefined,
-): string {
-  const body = text.trim();
-  const placeholder = `（${agentName}未给出回应：${error ?? '未知错误'}）`;
-  if (body === '') return placeholder;
-  // 正文里已经含原因时不再重复一遍（Cursor 的报错就会把原文带进正文）
-  if (error && body.includes(error)) return body;
-  return `${body}\n${placeholder}`;
-}
+// 失败文案的合成与压缩已抽到 `chat-round-failure.ts`（那一层全是纯函数，
+// 不需要 db / win / spawn）。这里保留同名导出，既有调用方与单测不用改。
+import { failedContent, reasonLines } from './chat-round-failure';
+export { failedContent, failureLine, reasonLines } from './chat-round-failure';
 
 /**
  * 一轮跑完后的结果摘要（自动续跑策略的入参）。
@@ -133,6 +114,18 @@ export interface SpokenResult {
    * 都弹一次「它失忆了」，用户立刻学会无视这条提示。
    */
   sessionReset?: boolean;
+  /**
+   * 这次发言失败时通道给出的原话（首行、已截断）；成功时缺省。
+   *
+   * ## 为什么要单独带一份，而不是让界面去切 `message.content`
+   *
+   * 气泡正文是给人读的合成文本（`（Gemini未给出回应：…）`，还可能被正文拼接），
+   * 从它身上反推原因就得靠字符串截取 —— 文案一改就静默失准。而「全员失败」那条
+   * 汇总提示正需要**每一家的原话**：没有它，五种完全不同的成因（模块缺失 /
+   * 缺 Key / 额度用完 / 没登录 / 退出码 0 无输出）在界面上是同一句话，
+   * 用户只能逐个手测才知道谁坏了（2026-12-04 实测现场）。
+   */
+  failureReason?: string;
 }
 
 /**
@@ -277,6 +270,9 @@ export async function speakOnce(opts: SpeakOpts): Promise<SpokenResult> {
     costUsd: result.costUsd,
     tokens: result.tokens,
     sessionReset,
+    // 原因优先取通道的 `error`；没有就退回落库正文（未登录那类情况把原因
+    // 说成了「正文」，见 `failedContent` 的注释）
+    failureReason: failed ? (result.error?.trim() || content) : undefined,
   };
 }
 
@@ -499,11 +495,15 @@ function reportAllFailed(opts: RoundOpts, results: SpokenResult[], warning: stri
     cmds.length > 0
       ? `\n如需自己排查，可在终端运行 ${cmds.map((c) => '`' + c + '`').join(' / ')}。`
       : '';
+  // 每家的原话：少了这一段，「模块缺失 / 缺 Key / 额度用完 / 没登录」在界面上
+  // 是同一句话，用户只能一家家手测才知道该修谁（2026-12-04 现场）。
+  const reasons = reasonLines(results);
   opts.emit(opts.win, {
     type: 'error',
     message:
       `所有参与者均未返回结果（${names}）。` +
       '打开「群管理」，对其中一家点「重新检测」：装好或登录后即可直接重试，不必重启应用。' +
+      reasons +
       howTo +
       (warning ? `\n${warning}` : ''),
   });

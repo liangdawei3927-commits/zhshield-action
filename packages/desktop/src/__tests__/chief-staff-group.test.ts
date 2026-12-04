@@ -82,11 +82,32 @@ describe('参谋成员的人格与角色（T3 / T6）', () => {
     expect(member?.system_prompt).toContain('参谋');
   });
 
-  it('角色是 advisor，且提示词明确要求「没有依据就说没有」', () => {
+  it('角色是 advisor，且提示词明确要求「判断时没有依据就说没有」', () => {
     const [member] = listChatGroupMembers(db, ensureStaffGroup(db).id);
     expect(member?.role).toBe('advisor');
-    // 这一条是回测里唯一稳定的好行为，必须固化在提示词里
+    // 「不编出处」这条必须留着——它是 12-01「引着假出处自信地答反」的对策
+    expect(member?.system_prompt).toContain('不要编造出处');
     expect(member?.system_prompt).toContain('档案里没有依据');
+  });
+
+  /**
+   * 2026-12-04 用户实测：问「现在该做什么」，参谋每轮都回「档案里没有依据」，
+   * 一句都聊不下去。根因是 V1–V4 只实现了「深谈/判断」档，16 号稿 §4.1 原本
+   * 设计的「闲聊是默认档」整档缺失。
+   *
+   * 这两条锁住：闲聊档存在，且「没有依据」不许当拒绝聊天的理由。
+   */
+  it('保留闲聊档：绝大多数对话不要求命中档案', () => {
+    const [member] = listChatGroupMembers(db, ensureStaffGroup(db).id);
+    expect(member?.system_prompt).toContain('陪他说话');
+    expect(member?.system_prompt).toContain('不需要引用档案');
+    // 只有「给方案 / 二选一 / 该怎么定」时才切判断档
+    expect(member?.system_prompt).toContain('二选一');
+  });
+
+  it('禁止把「档案里没有依据」当成万能回话', () => {
+    const [member] = listChatGroupMembers(db, ensureStaffGroup(db).id);
+    expect(member?.system_prompt).toContain('不要用「档案里没有依据」当作结束对话的理由');
   });
 });
 
@@ -131,11 +152,14 @@ const MODEL_ANSWER = STAFF_MODEL_ANSWER;
  * 写「不要说 DeepSeek」等于把 DeepSeek 塞进模型上下文，是反效果。
  */
 describe('参谋的身份说明（V3 固定话术）', () => {
-  it('提示词交代了「你是谁 / 负责什么 / 不做什么」三块', () => {
+  it('提示词交代了「你是谁 / 怎么说话 / 判断时怎么做 / 不做什么」四块', () => {
     const [member] = listChatGroupMembers(db, ensureStaffGroup(db).id);
     const p = member!.system_prompt!;
     expect(p).toContain('参谋');
-    expect(p).toContain('你负责什么');
+    // V5 把「你负责什么」拆成「先分清两件事」+「判断的时候怎么做」：
+    // 原来那一块只写了判断，导致模型以为每一轮都要判断
+    expect(p).toContain('先分清两件事');
+    expect(p).toContain('判断的时候怎么做');
     expect(p).toContain('你不做什么');
   });
 
@@ -199,6 +223,10 @@ describe('旧提示词升级', () => {
   // 真机上的 V3 坏版（786 字）：固定话术已写进去，但否定式列举把 cursor-model
   // 喂给了模型。它是这次「重启还是不行」的直接原因 —— 旧判据不认它。
   const V3_BROKEN_REAL = readFileSync(join(__dirname, 'fixtures/staff-prompt-v3-broken.txt'), 'utf8');
+  // 真机上的 V4（775 字，24 号稿 R6 交付版）：话术已改成「个人档案」，
+  // 但仍带着「依据不足就说没有依据」那条——用户实测「一句都聊不下去」，
+  // 就是这一版。V5 必须认得它，否则存量机器升不上来。
+  const V4_REAL = readFileSync(join(__dirname, 'fixtures/staff-prompt-v4.txt'), 'utf8');
 
   it('库里是 V1 → 升级到当前版', () => {
     const g = ensureStaffGroup(db);
@@ -250,6 +278,24 @@ describe('旧提示词升级', () => {
     expect(member?.system_prompt).not.toContain('DeepSeek');
     expect(member?.system_prompt).toContain(GREETING);
     expect(member?.system_prompt).toContain(MODEL_ANSWER);
+  });
+
+  it('库里是真机上的 V4（一句都聊不下去的那版）→ 升级到会话档', () => {
+    expect(V4_REAL).toHaveLength(774);
+    // 用当年的原话断言历史样本没被篡改，不用会跟着改的常量
+    expect(V4_REAL).toContain('依据不足时直接说「档案里没有依据」');
+    expect(V4_REAL).toContain('有一份专门记录你判断习惯的个人档案');
+
+    const g = ensureStaffGroup(db);
+    db.prepare('UPDATE chat_group_member SET system_prompt = ? WHERE group_id = ?').run(V4_REAL, g.id);
+
+    ensureStaffGroup(db);
+
+    const [member] = listChatGroupMembers(db, g.id);
+    expect(member?.system_prompt).not.toBe(V4_REAL);
+    // V5 的两个核心：恢复闲聊档、禁止把「没有依据」当万能回话
+    expect(member?.system_prompt).toContain('陪他说话');
+    expect(member?.system_prompt).toContain('不要用「档案里没有依据」当作结束对话的理由');
   });
 
   it('用户基于 V2 改过（哪怕只加一个字）→ 原样保留', () => {

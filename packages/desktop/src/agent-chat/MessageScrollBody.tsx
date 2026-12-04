@@ -37,9 +37,18 @@ function MessageEmptyHint({ centered, t, solo }: { centered: boolean; t: T; solo
       }
     >
       {solo ? (
-        <p className="text-[15px] font-medium text-zh-ink m-0 max-w-[420px] leading-relaxed">
-          {t('chat.staffEmptyHint')}
-        </p>
+        /* 两行、分两级（2026-12-04 用户要求「按两行展示，不要挤在一行」）：
+           结构照搬下面群聊空态的「主句 + 副句」，同一个位置两种空态长得一致。
+           两行拆成两个 key 而不是在文案里塞 \n —— 换行交给布局，翻译侧不用管
+           断行，窄屏也不会因为写死换行位置而多折一行。 */
+        <>
+          <p className="text-[15px] font-medium text-zh-ink m-0 max-w-[420px] leading-relaxed">
+            {t('chat.staffEmptyHint')}
+          </p>
+          <p className="text-[12px] text-zh-ink-2 m-0 mt-2 max-w-[420px] leading-relaxed">
+            {t('chat.staffEmptyHint2')}
+          </p>
+        </>
       ) : (
         <>
           <p className="text-[15px] font-medium text-zh-ink m-0 mb-2">{t('chat.emptyHint')}</p>

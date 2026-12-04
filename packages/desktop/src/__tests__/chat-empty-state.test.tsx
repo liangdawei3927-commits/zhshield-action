@@ -21,7 +21,8 @@ import type { useT } from '../i18n';
 const COPY: Record<string, string> = {
   'chat.emptyHint': '开始第一轮讨论',
   'chat.emptyHint2': '在下方输入，或用 @ 指定由哪些 Agent 回答',
-  'chat.staffEmptyHint': '我是您的个人参谋，有什么需要可以直接和我交流呀。',
+  'chat.staffEmptyHint': '我是您的个人参谋',
+  'chat.staffEmptyHint2': '有什么需要可以直接和我交流呀。',
 };
 
 type ViewChat = ReturnType<typeof useChat>;
@@ -101,9 +102,28 @@ describe('群聊空态提示', () => {
 describe('参谋单聊空态提示', () => {
   it('换成个人参谋的引导语，不出现群聊的「用 @ 指定 Agent」', () => {
     const html = render(chatWith(), false, true);
-    expect(html).toContain('我是您的个人参谋，有什么需要可以直接和我交流呀。');
+    expect(html).toContain('我是您的个人参谋');
+    expect(html).toContain('有什么需要可以直接和我交流呀。');
     expect(html).not.toContain('开始第一轮讨论');
     expect(html).not.toContain('在下方输入，或用 @ 指定由哪些 Agent 回答');
+  });
+
+  /**
+   * 2026-12-04 用户要求「按两行展示，不要挤在一行」。
+   *
+   * 判据是**两个段落**而不是一个段落里带 \n：换行由布局负责，翻译侧
+   * 不用管断行位置，窄屏也不会因为写死换行而多折一行。
+   */
+  it('拆成两个 <p>，不是一句话挤在一行', () => {
+    const html = render(chatWith(), false, true);
+    const first = html.indexOf('我是您的个人参谋');
+    const second = html.indexOf('有什么需要可以直接和我交流呀。');
+    expect(first).toBeGreaterThan(-1);
+    expect(second).toBeGreaterThan(first);
+    // 两行之间必须有段落边界（</p> + <p）
+    const between = html.slice(first, second);
+    expect(between).toMatch(/<\/p>/);
+    expect(between).toMatch(/<p[ >]/);
   });
 
   it('有消息后参谋空态同样消失', () => {

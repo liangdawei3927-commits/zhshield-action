@@ -2492,7 +2492,8 @@
   "chat": {
     "emptyHint": "Start the first round",
     "emptyHint2": "Type below, or use @ to pick which Agents should answer",
-    "staffEmptyHint": "I'm your personal advisor — tell me what you need and we can talk it through.",
+    "staffEmptyHint": "I'm your personal advisor",
+    "staffEmptyHint2": "Tell me what you need and we can talk it through.",
     "ledgerTitle": "This round changed {count} file(s): ",
     "ledgerUndo": "Undo this round",
     "ledgerUnavailable": "This round can't be undone: {reason}. Check with git yourself.",

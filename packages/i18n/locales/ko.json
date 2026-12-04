@@ -2492,7 +2492,8 @@
   "chat": {
     "emptyHint": "첫 번째 논의를 시작하세요",
     "emptyHint2": "아래에 입력하거나 @로 답변할 Agent를 지정하세요",
-    "staffEmptyHint": "저는 당신의 개인 참모입니다. 필요한 게 있으면 편하게 이야기해 주세요.",
+    "staffEmptyHint": "저는 당신의 개인 참모입니다",
+    "staffEmptyHint2": "필요한 게 있으면 편하게 이야기해 주세요.",
     "ledgerTitle": "이번 라운드에서 {count}개 파일이 변경되었습니다: ",
     "ledgerUndo": "이 라운드 되돌리기",
     "ledgerUnavailable": "이 라운드는 되돌릴 수 없습니다: {reason}. git으로 직접 확인하세요.",

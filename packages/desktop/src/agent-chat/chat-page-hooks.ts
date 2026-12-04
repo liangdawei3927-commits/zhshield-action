@@ -66,6 +66,19 @@ export function useSessionSync(opts: {
     if (loading) return;
     // 判定规则见 `chat-session-sync.ts`：属于本群就不动；没有群则要求清场
     const action = resolveGroupSession({ sessions, activeId, groupId: activeGroupId });
+    /*
+     * 换会话前清掉上一条错误横幅。
+     *
+     * `error` 是**页面级一份**，不是每会话一份：不清的话，「参谋只做判断…」
+     * 这种属于上一个会话的失败，会一直挂在你点开的下一个群顶上 —— 用户看到
+     * 的是「每个群都报同一句话」，而其实那些群根本没发过消息（2026-12-04
+     * 截图现场：切到技术部，顶栏仍是参谋那句拒绝）。
+     *
+     * 只在真的要换会话时清：同一会话内的重载（重试 / 刷新成员）不该把
+     * 用户刚看到的失败原因抹掉。
+     */
+    if (action.kind !== 'keep') chat.setError(null);
+
     if (action.kind === 'clear') {
       // 群被删光：数据库删群时已连带删掉组内会话，界面上那份必须跟着撤，
       // 否则会出现「群聊（0）」旁边挂着一屏旧聊天记录（2026-11-26 用户截图）
@@ -289,12 +302,51 @@ export function useChatPageDerived(opts: {
     if (text === '' && attachments.length === 0) return;
     // @ 既可能来自成员条多选，也可能来自正文里的 @名字，两者合并
     const all = [...new Set([...mention, ...parseMentions(text, chat.agents)])];
-    void chat.send(text, all, attachments);
-    setDraft('');
-    setAttachments([]);
-  }, [draft, chat, mention, attachments, setDraft, setAttachments]);
+    dispatchPageSend({
+      chat,
+      groups,
+      text,
+      mention: all,
+      attachments,
+      setDraft,
+      setAttachments,
+    });
+  }, [draft, chat, mention, attachments, groups, setDraft, setAttachments]);
 
   return { activeGroup, missing, send };
+}
+
+/**
+ * 真正发出去：定档位、清草稿。
+ *
+ * 从页面的派生 hook 里挪出来，是因为它讲的是「发送这一步怎么走」，
+ * 与「这个页面要算哪些派生值」是两件事；混在一起时那个 hook 会被
+ * 一条 `if (chat.running) return` 之外的细节撑过门禁。
+ *
+ * ## 参谋单聊**不带模式**（`null`）
+ *
+ * 模式是应用级偏好（`chat-prefs`），用户只要在项目群里选过一次「执行」
+ * 或「流水线」，进参谋时这个值会原样跟过来；而参谋界面把模式切换器藏了
+ * （单聊没有「这一轮在干什么」），于是主进程的 `staffModeRejection` 一拦，
+ * 用户在参谋里既发不出去、也找不到改回去的入口 —— 永久卡死。
+ *
+ * 军规不变：主进程那条拒绝仍然保留（参谋不该有写盘能力）。这里做的是
+ * 「不把项目群的偏好带给参谋」，而不是放宽判定。
+ */
+function dispatchPageSend(input: {
+  chat: ReturnType<typeof useChat>;
+  groups: ReturnType<typeof useChatGroups>;
+  text: string;
+  mention: string[];
+  attachments: PendingAttachment[];
+  setDraft: (v: string) => void;
+  setAttachments: (v: PendingAttachment[]) => void;
+}): void {
+  const { chat, groups, text, mention, attachments, setDraft, setAttachments } = input;
+  const solo = groups.staff?.id === groups.activeGroupId;
+  void chat.send({ text, mention, attachments, sendMode: solo ? null : chat.mode });
+  setDraft('');
+  setAttachments([]);
 }
 
 /**

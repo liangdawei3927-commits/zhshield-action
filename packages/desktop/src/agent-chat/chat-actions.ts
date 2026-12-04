@@ -195,12 +195,27 @@ async function dispatchRetract(opts: ChatActionsOpts, messageId: string): Promis
  * 只把「源文件路径 + 展示名」送给主进程：落盘由它在发送时完成，
  * 渲染层不碰用户磁盘。
  */
-async function dispatchSend(
-  opts: ChatActionsOpts,
-  text: string,
-  mention: string[],
-  attachments: PendingAttachment[],
-): Promise<void> {
+/**
+ * 发送时带哪个模式。
+ *
+ * `null` = **明确不带模式**（参谋单聊）。这一档不能简写成「省略参数让默认值兜底」：
+ * JS 的默认值只对 `undefined` 生效，而 `undefined` 恰恰就是「不带模式」要表达的值，
+ * 两者在语言层面分不开 —— 少写这个 `null`，参谋就会重新带上项目群留下的
+ * 「执行 / 流水线」偏好，被主进程一句 `staffModeRejection` 拦住，而参谋界面
+ * 又把模式切换器藏起来了，用户没有任何办法改回来（2026-12-04 截图现场）。
+ */
+type SendMode = ChatSessionMode | null;
+
+/** 一次发送的全部输入（打包成对象：四个散参已经超出「读得懂」的范围） */
+export interface SendArgs {
+  text: string;
+  mention: string[];
+  attachments: PendingAttachment[];
+  /** 见 {@link SendMode}：`null` = 明确不带模式（参谋单聊） */
+  sendMode: SendMode;
+}
+
+async function dispatchSend(opts: ChatActionsOpts, args: SendArgs): Promise<void> {
   const bridge = getBridge();
   const sessionId = opts.activeIdRef.current;
   if (!bridge || !sessionId) return;
@@ -212,12 +227,19 @@ async function dispatchSend(
   opts.setCapBlock(null);
   const res = await bridge.send({
     sessionId,
-    text,
-    mention,
+    text: args.text,
+    mention: args.mention,
     projectPath: opts.projectPath || null,
-    mode: opts.mode,
+    // 用调用方给的那一档，不是 `opts.mode`：参谋单聊传的是 `null`（不带模式），
+    // 而 `opts.mode` 是应用级偏好，会把它又带回去 —— 见 `SendMode` 的注释
+    mode: args.sendMode ?? undefined,
     permission: opts.permission,
-    attachments: attachments.map(({ name, path, size, kind }) => ({ name, path, size, kind })),
+    attachments: args.attachments.map(({ name, path, size, kind }) => ({
+      name,
+      path,
+      size,
+      kind,
+    })),
   });
   if (!res.ok) {
     opts.setRunning(false);
@@ -228,7 +250,7 @@ async function dispatchSend(
       opts.setCapBlock({
         message: res.error ?? '已达本会话的轮次上限',
         cap: typeof res.cap === 'number' ? res.cap : 0,
-        text,
+        text: args.text,
       });
       return;
     }
@@ -280,14 +302,9 @@ async function dispatchStop(opts: ChatActionsOpts): Promise<void> {
 /**
  * 发新消息前先作废待确认交接：用户亲自说了新要求，上一份提案不该压在上面。
  */
-function sendResettingHandoff(
-  opts: ChatActionsOpts,
-  text: string,
-  mention: string[],
-  attachments: PendingAttachment[],
-): Promise<unknown> {
+function sendResettingHandoff(opts: ChatActionsOpts, args: SendArgs): Promise<unknown> {
   opts.setHandoff(null);
-  return dispatchSend(opts, text, mention, attachments);
+  return dispatchSend(opts, args);
 }
 
 /**
@@ -326,8 +343,7 @@ export function useChatActions(opts: ChatActionsOpts) {
   const { activeIdRef, agentsRef } = opts;
 
   const send = useCallback(
-    async (text: string, mention: string[], attachments: PendingAttachment[] = []) =>
-      sendResettingHandoff(opts, text, mention, attachments),
+    async (args: SendArgs) => sendResettingHandoff(opts, args),
     [opts],
   );
 

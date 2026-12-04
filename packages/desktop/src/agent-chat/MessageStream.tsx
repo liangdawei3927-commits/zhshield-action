@@ -92,11 +92,28 @@ function BubbleAnchor({
 }) {
   if (isUser) return null;
   return provider ? (
-    <span className="shrink-0 mt-1.5">
+    /**
+     * 徽标必须和署名行**中线重合**，这里三个属性缺一不可：
+     *
+     * 1. `self-start` —— 气泡行是 `flex`，锚点作为 flex item 默认被拉伸到整条
+     *    气泡的高度（实测 244px）。被拉高后里面的徽标按行内基线沉到顶部之下，
+     *    这就是「LOGO 和 codex 不在一行」的根因：实测徽标比署名低 8.75px。
+     * 2. `h-[19.5px]` —— 和署名文字的 `text-[13px]`（行高 19.5px）等高的行盒，
+     *    徽标居中后中线才和那一行的中线对齐。写死 19.5 是因为署名行高正是它，
+     *    两边不同步就会重新错开。
+     * 3. `inline-flex items-center` —— 让徽标在行盒里按中线居中，而不是按基线。
+     *
+     * 改完在真实聊天记录上实测 delta = 0.00px（改前 8.75px）。`mt-*` 全部去掉：
+     * 一旦保留任何 margin-top，居中的基准就变成「行盒顶部 + margin」，又会偏。
+     */
+    <span className="shrink-0 self-start inline-flex h-[19.5px] items-center">
       <ProviderBadge provider={provider} size={16} agentKey={agentKey} />
     </span>
   ) : (
-    <span className="shrink-0 w-2 h-2 rounded-full mt-2" style={{ background: color }} />
+    /* 无 provider 时的色点同样要贴住第一行：self-start + 行盒内居中，口径与徽标一致 */
+    <span className="shrink-0 self-start inline-flex h-[19.5px] items-center">
+      <span className="w-2 h-2 rounded-full" style={{ background: color }} />
+    </span>
   );
 }
 

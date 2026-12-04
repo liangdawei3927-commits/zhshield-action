@@ -17,6 +17,7 @@ import { app } from 'electron';
 import { appendFile, mkdir, readFile, rename, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { getStaffGroup } from '@zh/db';
+import { selectStaffEntries } from '../../src/agent-chat/staff-retrieval';
 import { loadStaffConfig, pathExists } from './staff-config';
 
 type Db = NonNullable<Parameters<typeof getStaffGroup>[0]>;
@@ -105,19 +106,23 @@ export async function chiefOfStaffDir(): Promise<string> {
 export async function archivePaths(): Promise<{
   /** 档案根。也是参谋的 `workDir`——它据此读 `profile/` 里的正文 */
   root: string;
-  /** 索引层：每轮注入的就是这一份 */
+  /** 索引层：每轮注入的检索入口 */
   index: string;
   /** 注入留痕 */
   injectionLog: string;
   /** 档案正文（judgment-log / identity / stance / bias-tags）所在目录 */
   profileDir: string;
+  /** 正文条目：A1 按当前问题从这里检索 */
+  judgmentLog: string;
 }> {
   const root = await chiefOfStaffDir();
+  const profileDir = join(root, 'profile');
   return {
     root,
     index: join(root, 'index.md'),
     injectionLog: join(root, 'injection.log'),
-    profileDir: join(root, 'profile'),
+    profileDir,
+    judgmentLog: join(profileDir, 'judgment-log.md'),
   };
 }
 
@@ -147,31 +152,74 @@ export interface StaffMemory {
   truncated: boolean;
   /** 生效的行数上限（提示文案里要写出来） */
   maxLines: number;
+  /** 本轮注入的正文条目数（0 = 只有索引） */
+  bodyEntries: number;
+  /** 正文估算 token 数（不含索引） */
+  bodyTokens: number;
 }
 
-export async function readStaffMemory(): Promise<StaffMemory> {
+export async function readStaffMemory(query?: string): Promise<StaffMemory> {
   const paths = await archivePaths();
-  const { indexMaxLines: maxLines } = await loadStaffConfig(paths.root);
+  const { indexMaxLines: maxLines, maxEntries, maxTokens } = await loadStaffConfig(paths.root);
   let raw: string;
   try {
     // 异步读：主进程同步 IO 会阻塞主线程（no-fs-sync 门禁）
     raw = (await readFile(paths.index, 'utf8')).trim();
   } catch {
     // 档案目录被用户挪走时，参谋还能当普通顾问用（不抛错打断整轮）
-    return { content: '', missing: true, truncated: false, maxLines };
+    return {
+      content: '',
+      missing: true,
+      truncated: false,
+      maxLines,
+      bodyEntries: 0,
+      bodyTokens: 0,
+    };
   }
-  if (raw === '') return { content: '', missing: true, truncated: false, maxLines };
+  if (raw === '') {
+    return {
+      content: '',
+      missing: true,
+      truncated: false,
+      maxLines,
+      bodyEntries: 0,
+      bodyTokens: 0,
+    };
+  }
 
   const lines = raw.split('\n');
-  if (lines.length <= maxLines) {
-    return { content: raw, missing: false, truncated: false, maxLines };
+  const indexContent =
+    lines.length <= maxLines
+      ? raw
+      : `${lines.slice(0, maxLines).join('\n')}\n（索引已截断：本轮只注入前 ${maxLines} 行，完整档案在 index.md）`;
+
+  // A1：只有拿到当前问题才检索正文；无问题时保持旧的「只注入索引」行为，
+  // 避免测试与既有调用方在无意中吃进一份随机的正文。
+  let body = '';
+  let bodyEntries = 0;
+  let bodyTokens = 0;
+  const q = (query ?? '').trim();
+  if (q !== '') {
+    try {
+      const log = (await readFile(paths.judgmentLog, 'utf8')).trim();
+      if (log !== '') {
+        const result = selectStaffEntries(raw, log, { query: q, maxEntries, maxTokens });
+        body = result.body;
+        bodyEntries = result.entries.length;
+        bodyTokens = result.tokens;
+      }
+    } catch {
+      // 正文缺失不影响索引；参谋仍能按索引回答
+    }
   }
-  const kept = lines.slice(0, maxLines).join('\n');
+
   return {
-    content: `${kept}\n（索引已截断：本轮只注入前 ${maxLines} 行，完整档案在 index.md）`,
+    content: body === '' ? indexContent : `${indexContent}\n\n${body}`,
     missing: false,
-    truncated: true,
+    truncated: lines.length > maxLines,
     maxLines,
+    bodyEntries,
+    bodyTokens,
   };
 }
 
@@ -185,8 +233,8 @@ export async function readStaffMemory(): Promise<StaffMemory> {
  * 读不到时返回空串——空串让提示词逐字不变，等于「本轮没有档案」。
  * 需要状态的地方用 `readStaffMemory`。
  */
-export async function staffMemoryBlock(): Promise<string> {
-  return (await readStaffMemory()).content;
+export async function staffMemoryBlock(query?: string): Promise<string> {
+  return (await readStaffMemory(query)).content;
 }
 
 /** 注入日志单文件上限。超过就轮转，只留上一份 */
@@ -282,13 +330,14 @@ export async function staffRoundOpts(
   db: Db,
   isStaff: boolean,
   sessionId?: string,
+  query?: string,
 ): Promise<{
   workDir?: string;
   memoryBlock?: string;
   staffMemory?: StaffMemory;
 }> {
   if (!isStaff) return {};
-  const memory = await readStaffMemory();
+  const memory = await readStaffMemory(query);
   // 留痕只写不读，返回值与不写日志时**完全一致**——群聊侧的空对象语义
   // 也不能被这条副作用改变。await 是让「本轮已开始」与「留痕已落盘」同序；
   // 写失败已在 logInjection 内部吞掉，不会打断业务。

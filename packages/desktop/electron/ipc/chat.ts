@@ -347,7 +347,7 @@ async function planStaffSend(
   agents: readonly ChatAgent[],
 ): Promise<StaffSendPlan> {
   const { db, win, payload, staffSession, text } = ctx;
-  const staffOpts = await staffRoundOpts(db, staffSession, payload.sessionId);
+  const staffOpts = await staffRoundOpts(db, staffSession, payload.sessionId, text);
   announceStaffSameOrigin({ emit, win, db, sessionId: payload.sessionId, isStaff: staffSession });
   const plan = planSpeakers({
     agents,

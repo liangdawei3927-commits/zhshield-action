@@ -59,7 +59,7 @@ export async function profileWritePaths(): Promise<ProfileWritePaths> {
   return {
     root: paths.root,
     index: paths.index,
-    judgmentLog: join(paths.profileDir, 'judgment-log.md'),
+    judgmentLog: paths.judgmentLog,
   };
 }
 

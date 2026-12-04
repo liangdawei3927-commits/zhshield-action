@@ -24,7 +24,12 @@ vi.mock('electron', () => ({
   },
 }));
 
-import { DEFAULT_INDEX_MAX_LINES, loadStaffConfig } from '../../electron/ipc/staff-config';
+import {
+  DEFAULT_INDEX_MAX_LINES,
+  DEFAULT_MAX_ENTRIES,
+  DEFAULT_MAX_TOKENS,
+  loadStaffConfig,
+} from '../../electron/ipc/staff-config';
 import { readStaffMemory } from '../../electron/ipc/staff-session-opts';
 
 let root: string;
@@ -49,6 +54,35 @@ function writeIndex(lines: number): void {
   writeFileSync(join(archiveRoot(), 'index.md'), `${body}\n`, 'utf8');
 }
 
+function writeRetrievalArchive(): void {
+  mkdirSync(join(archiveRoot(), 'profile'), { recursive: true });
+  writeFileSync(
+    join(archiveRoot(), 'index.md'),
+    [
+      '# 索引',
+      '',
+      '## 2026-11',
+      '',
+      '- 11-09 `responsibility-boundary` 门禁只管放行，不兼巡检 → judgment-log#2026-11-09-responsibility-boundary 【回溯】',
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  writeFileSync(
+    join(archiveRoot(), 'profile', 'judgment-log.md'),
+    [
+      '# 判断日志',
+      '',
+      '### 2026-11-09 · 门禁该不该常驻',
+      '',
+      '- 场景：门禁系统首页是「一键扫描」按钮',
+      '- 判断：门禁应常驻运行，不是一键扫描',
+      '- 标签：responsibility-boundary',
+      '- origin: retro',
+    ].join('\n') + '\n',
+    'utf8',
+  );
+}
+
 function writeConfig(cfg: unknown): void {
   mkdirSync(archiveRoot(), { recursive: true });
   writeFileSync(
@@ -67,6 +101,8 @@ describe('loadStaffConfig：读不到就回落默认，绝不抛错', () => {
     writeConfig('{ 这不是 JSON');
     await expect(loadStaffConfig(archiveRoot())).resolves.toEqual({
       indexMaxLines: DEFAULT_INDEX_MAX_LINES,
+      maxEntries: DEFAULT_MAX_ENTRIES,
+      maxTokens: DEFAULT_MAX_TOKENS,
     });
     expect((await loadStaffConfig(archiveRoot())).indexMaxLines).toBe(DEFAULT_INDEX_MAX_LINES);
   });
@@ -106,11 +142,11 @@ describe('readStaffMemory：生效字段真的改变注入结果', () => {
     expect(mem.content).not.toContain('已截断');
   });
 
-  it('T-R1-4 未消费的字段不改变注入内容（防止换个假象）', async () => {
+  it('A1：没有正文时，injection 参数不改变索引；intervention 仍未被消费', async () => {
     writeIndex(10);
     writeConfig({
       ledger: { indexMaxLines: 200 },
-      // 这些都是「声明了但没接」的参数：本稿刻意不读
+      // maxEntries/maxTokens 已在 A1 接入，但没有 judgment-log 时不应影响索引
       injection: { maxEntries: 1, maxTokens: 1, order: ['x'] },
       intervention: { auto: true },
     });
@@ -119,6 +155,18 @@ describe('readStaffMemory：生效字段真的改变注入结果', () => {
     expect(mem.truncated).toBe(false);
     // 若是被 maxEntries=1 截过，这里就只剩第 1 条
     expect(mem.content).toContain('第 10 条判断');
+  });
+
+  it('A1：injection.maxEntries / maxTokens 被读取，并按合理区间归一', async () => {
+    writeConfig({ injection: { maxEntries: 2, maxTokens: 300 } });
+    const cfg = await loadStaffConfig(archiveRoot());
+    expect(cfg.maxEntries).toBe(2);
+    expect(cfg.maxTokens).toBe(300);
+
+    writeConfig({ injection: { maxEntries: 0, maxTokens: 50 } });
+    const clamped = await loadStaffConfig(archiveRoot());
+    expect(clamped.maxEntries).toBe(1);
+    expect(clamped.maxTokens).toBe(100);
   });
 
   it('索引缺失时报 missing，且内容为空串（提示词逐字不变）', async () => {
@@ -131,5 +179,18 @@ describe('readStaffMemory：生效字段真的改变注入结果', () => {
     writeIndex(0);
     writeFileSync(join(archiveRoot(), 'index.md'), '   \n\n', 'utf8');
     expect((await readStaffMemory()).missing).toBe(true);
+  });
+
+  it('A1：带 query 时追加相关正文，不带 query 仍只注入索引', async () => {
+    writeRetrievalArchive();
+
+    const without = await readStaffMemory();
+    expect(without.content).not.toContain('本轮相关档案正文');
+    expect(without.bodyEntries).toBe(0);
+
+    const withQuery = await readStaffMemory('门禁');
+    expect(withQuery.bodyEntries).toBe(1);
+    expect(withQuery.content).toContain('## 本轮相关档案正文');
+    expect(withQuery.content).toContain('门禁应常驻运行');
   });
 });

@@ -75,10 +75,6 @@ const TAG_PATTERN = /^[a-z0-9][a-z0-9-]{0,22}[a-z0-9]$/;
 const ENTRY_ID_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9][a-z0-9-]{0,22}[a-z0-9]$/;
 const MARKER_LINE = /^\s*(PROFILE-PROPOSAL|RESULT):\s*(.*)$/i;
 
-function fieldOf(parts: readonly string[], index: number): string {
-  return (parts[index] ?? '').trim();
-}
-
 function isCalendarDate(value: string): boolean {
   if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00Z`);
@@ -352,7 +348,7 @@ export function profilePromptBlock(opts: { emptyArchive: boolean; today?: string
     '当用户告诉你某条判断的实际结果，在回复最后单独一行写：',
     'RESULT: 条目ID | 结果 | 证据',
     '条目 ID 是之前提案写入后显示的 `YYYY-MM-DD-tag`。',
-    '提案只有用户点确认后才会写入档案；未确认不落盘。',
+    '提案只有用户点确认后才会写入档案；未确认只记提案审计，不改档案。',
     coldStart,
   ].join('\n');
 }

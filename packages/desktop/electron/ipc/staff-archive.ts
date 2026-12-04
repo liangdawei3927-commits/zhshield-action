@@ -78,8 +78,8 @@ function configTemplate(): string {
     {
       schemaVersion: 1,
       ledger: { indexMaxLines: DEFAULT_INDEX_MAX_LINES },
-      // 以下字段**尚未被任何代码消费**，见 staff-config.ts 的登记。
-      // 保留是为了让后续接入时有地方调参，不要据此以为它们已经生效。
+      // maxEntries / maxTokens 已由 A1 检索消费；intervention 仍未消费，
+      // 见 staff-config.ts 的登记。
       injection: { maxEntries: 5, maxTokens: 1200 },
       intervention: { enabled: false },
     },

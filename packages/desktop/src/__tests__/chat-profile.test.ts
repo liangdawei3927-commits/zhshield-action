@@ -271,7 +271,7 @@ describe('参谋提示词块', () => {
     expect(block).toContain('PROFILE-PROPOSAL: YYYY-MM-DD');
     expect(block).toContain('RESULT: 条目ID');
     expect(block).toContain(`今天是 ${TODAY}`);
-    expect(block).toContain('未确认不落盘');
+    expect(block).toContain('未确认只记提案审计，不改档案');
   });
 
   it('只有档案为空才追冷启动四问，且允许跳过', () => {

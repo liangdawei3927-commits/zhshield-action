@@ -52,6 +52,7 @@ import {
 } from './types';
 import { probeVersion } from './probe-version';
 import { pushModelAndPrompt } from './arg-tail';
+import { cursorGatewayChannel } from './cursor-gateway';
 
 /** 解析中的 Cursor 会话状态 */
 export interface CursorState {
@@ -341,7 +342,8 @@ export function resetCursorBinCacheForTest(): void {
   pinnedCursorBin = null;
 }
 
-export const cursorChannel: AgentChannel = defineAgentChannel<CursorState>({
+/** 官方 CLI 档（默认）：真正起 Cursor Agent CLI */
+const cliCursorChannel: AgentChannel = defineAgentChannel<CursorState>({
   provider: 'cursor',
   label: 'Cursor',
   envVar: 'ZH_CURSOR_BIN',
@@ -369,3 +371,29 @@ export const cursorChannel: AgentChannel = defineAgentChannel<CursorState>({
   authHint: (hay) => cursorFailureHint(hay, Boolean(process.env.CURSOR_API_KEY?.trim())),
   probe: async () => (await pickCursorBin({ refresh: true })).probe,
 });
+
+/**
+ * 是否走本机网关档（含义见 cursor-gateway.ts 文件头）。
+ *
+ * 只认 `ZH_CURSOR_MODE=proxy` 这一个显式值；其余取值（含空、拼错）一律
+ * 按官方 CLI —— 网关档是排障/兜底路径，不该因为一个脏环境变量悄悄生效。
+ */
+export function isCursorGatewayMode(): boolean {
+  return process.env.ZH_CURSOR_MODE?.trim().toLowerCase() === 'proxy';
+}
+
+/**
+ * 对外的 Cursor 通道：**每次调用时**在官方 CLI 与网关档之间选实现。
+ *
+ * 为什么不在模块加载时选：`~/.zhshield/agent-env.sh` 是主进程 `whenReady`
+ * 之后才注入的（见 `electron/agent-env.ts`），而通道对象在 import 阶段就已
+ * 创建 —— 那时 `ZH_CURSOR_MODE` 还看不到，选出来的实现会永远停在 CLI 档。
+ */
+export const cursorChannel: AgentChannel = {
+  provider: 'cursor',
+  label: 'Cursor',
+  run: (opts) => (isCursorGatewayMode() ? cursorGatewayChannel : cliCursorChannel).run(opts),
+  probe: () => (isCursorGatewayMode() ? cursorGatewayChannel : cliCursorChannel).probe(),
+  binTargets: () =>
+    (isCursorGatewayMode() ? cursorGatewayChannel : cliCursorChannel).binTargets?.() ?? [],
+};

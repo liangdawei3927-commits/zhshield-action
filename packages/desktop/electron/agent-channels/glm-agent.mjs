@@ -72,6 +72,19 @@ const PROFILES = {
     defaultKey: 'sk-local-placeholder',
     sessionDir: '.zh-instruct-agent',
   },
+  cursor: {
+    label: 'Cursor',
+    baseEnv: 'CURSOR_PROXY_BASE_URL',
+    keyEnv: 'CURSOR_PROXY_API_KEY',
+    altKeyEnv: '',
+    modelEnv: 'CURSOR_PROXY_MODEL',
+    // Cursor 的网关档：官方 CLI 账户不可用时，走本机 9182 的 Cursor 模型。
+    // 只在 ZH_CURSOR_MODE=proxy 时由应用起这个档位。
+    defaultBase: 'http://127.0.0.1:9182/v1',
+    defaultModel: 'grok-4.7',
+    defaultKey: 'sk-local-placeholder',
+    sessionDir: '.zh-cursor-agent',
+  },
 };
 
 const MAX_TOOL_ROUNDS = 12;

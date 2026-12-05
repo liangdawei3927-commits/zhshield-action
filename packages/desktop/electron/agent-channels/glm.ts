@@ -35,25 +35,9 @@
  * 要接真 GLM，把 `ZHIPU_BASE_URL` 指到 `https://open.bigmodel.cn/api/paas/v4`
  * 并给上真 Key 即可，本通道无需改动。
  */
-import {
-  defineAgentChannel,
-  probeByVersion,
-  type AgentChannel,
-} from './types';
-import {
-  buildGeminiArgs,
-  consumeGeminiLine,
-  emptyGeminiState,
-  geminiRead,
-  geminiReadText,
-} from './gemini';
-import {
-  adapterArgs,
-  adapterBinTargets,
-  instructAgentEnv,
-  probeInstructAgent,
-  resolveInstructAgentPath,
-} from './instruct-agent';
+import type { AgentChannel } from './types';
+import { resolveInstructAgentPath } from './instruct-agent';
+import { createInstructChannel } from './instruct-channel';
 
 /**
  * 适配器脚本的绝对路径。
@@ -104,41 +88,16 @@ export function resolveGlmBin(): string {
   return binOverride() ?? process.execPath;
 }
 
-export const glmChannel: AgentChannel = defineAgentChannel({
+export const glmChannel: AgentChannel = createInstructChannel({
   provider: 'glm',
   label: 'GLM',
-  envVar: 'ZH_GLM_BIN',
+  profile: 'glm',
+  binEnv: 'ZH_GLM_BIN',
+  agentPathEnv: 'ZH_GLM_AGENT_PATH',
   fallbackBin: 'glm',
-  // 不依赖 PATH 里的 `glm` 壳：自带适配器 + Electron 自带的 node 就够了。
-  // 壳那套硬编码绝对路径的做法换机器就失效，见文件头。
-  resolveBin: () => resolveGlmBin(),
-  // Electron 拿到 .mjs 参数会当「要跑的应用」：脚本跑完了主进程却不退出，
-  // 于是每轮发言都挂到超时。这条开关是必需的，理由见 instruct-agent.ts 文件头。
-  env: instructAgentEnv(),
-  // 指纹要覆盖「实际被起的两个文件」：Electron 与适配器脚本本身。
-  // 只算 Electron 的话，「适配器缺失 → 判红」这条结论会永久固化 ——
-  // 明确的结论不随 TTL 失效（见 registry.ts），补回适配器后界面不会自愈。
-  binTargets: () =>
-    adapterBinTargets(binOverride() === null, resolveGlmBin(), resolveGlmAgentPath(__dirname), [
-      resolveGlmBin(),
-    ]),
-  // 与 gemini/claude 同构：id 由适配器按 --session-id / --resume 接管
-  presetSessionId: true,
-  // 自带适配器由 Electron 起：脚本路径必须排在首位（见 adapterArgs 的注释）。
-  // 覆盖模式（用户给的 CLI）不前置任何东西。
-  buildArgs: (o) => adapterArgs(binOverride() === null, resolveGlmAgentPath(__dirname), buildGeminiArgs(o)),
-  initState: emptyGeminiState,
-  consumeLine: consumeGeminiLine,
-  readText: geminiReadText,
-  read: geminiRead,
-  // result.status === 'error' 即模型明确报错：保留已吐正文但标红
-  forceFail: (s) => s.error,
-  authHint: (hay) => (looksLikeMissingKey(hay) ? MISSING_KEY_HINT : null),
-  // 自带模式要真起一次适配器：`process.execPath --version` 只会回 Electron 的版本号，
-  // 适配器被删掉也照样退出 0（见 probeInstructAgent 的注释）。
-  // 覆盖模式交给通用探测（用户给的是真 CLI）。
-  probe: async () =>
-    binOverride()
-      ? probeByVersion(resolveGlmBin(), 'GLM')
-      : probeInstructAgent(resolveGlmAgentPath(__dirname), 'GLM'),
+  missingKeyTest: looksLikeMissingKey,
+  missingKeyHint: MISSING_KEY_HINT,
+  // GLM 的端点/Key 是机器配置（真智谱还是本地代理），应用不替用户选默认；
+  // Gemini / Cursor 的网关档才由 instructProfileEnv 给缺省值。
+  profileDefaults: false,
 });

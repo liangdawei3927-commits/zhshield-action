@@ -29,7 +29,7 @@
 import { processGlobalSlot } from '../process-global-slot';
 import { claudeChannel } from './claude';
 import { codexChannel } from './codex';
-import { cursorChannel } from './cursor';
+import { cursorChannel, isCursorGatewayMode } from './cursor';
 import { deepseekChannel } from './deepseek';
 import { geminiChannel } from './gemini';
 import { glmChannel } from './glm';
@@ -109,7 +109,10 @@ export function verifyCommand(provider: string): string | null {
     case 'opencode':
       return 'opencode run "hi"';
     case 'cursor':
-      return 'cursor-agent -p "hi"';
+      // 网关档不起 Cursor CLI，验证要点是「9182 在不在、模型列不列得出来」
+      return isCursorGatewayMode()
+        ? 'curl -sS http://127.0.0.1:9182/v1/models   # 网关档：确认本地代理可用'
+        : 'cursor-agent -p "hi"';
     case 'workbuddy':
       return 'codebuddy -p "hi"';
     case 'deepseek':

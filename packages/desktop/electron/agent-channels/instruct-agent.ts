@@ -33,7 +33,7 @@ import { describeProbeFailure, PROBE_TIMEOUT_MS } from './types';
 import type { ChannelProbe } from './types';
 
 /** 适配器支持的档位（与 `glm-agent.mjs` 里的 `PROFILES` 键一一对应） */
-export type InstructProfile = 'glm' | 'gemini';
+export type InstructProfile = 'glm' | 'gemini' | 'cursor';
 
 /**
  * 适配器脚本的绝对路径。
@@ -105,6 +105,14 @@ export function instructProfileEnv(profile: InstructProfile): Record<string, str
     put('GEMINI_PROXY_BASE_URL', 'http://127.0.0.1:9182/v1');
     put('GEMINI_PROXY_API_KEY', 'sk-local-placeholder');
     put('GEMINI_PROXY_MODEL', 'gemini-4-carbon');
+  }
+  if (profile === 'cursor') {
+    // Cursor 的网关档只在 `ZH_CURSOR_MODE=proxy` 时启用（见 cursor-gateway.ts）。
+    // 本机 9182 网关上有 Cursor 自家的模型（grok-4.7 / composer-2.5），
+    // 官方 CLI 因账户余额不可用时，这条仍能发言。
+    put('CURSOR_PROXY_BASE_URL', 'http://127.0.0.1:9182/v1');
+    put('CURSOR_PROXY_API_KEY', 'sk-local-placeholder');
+    put('CURSOR_PROXY_MODEL', 'grok-4.7');
   }
   return out;
 }

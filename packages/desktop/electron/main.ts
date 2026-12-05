@@ -39,6 +39,7 @@ import { preheatPipelineWorker, disposePipelineWorker } from './pipeline-host';
 import { setupAutoUpdater } from './auto-updater';
 import { enforceTrustedIpcSender } from './ipc-security';
 import { shouldUseMockKeychain } from './startup-keychain';
+import { loadAgentEnv } from './agent-env';
 import { FEATURE_AI_TOOL_ENABLED, FEATURE_EVOLVE_ENABLED } from '../src/feature-flags';
 
 // ad-hoc / 未签名打包版无法稳定访问 macOS 钥匙串，启动早期切到 mock keychain，
@@ -409,6 +410,17 @@ async function initWisdomBrainSync() {
 // ─── 应用就绪 ────────────────────────────────────────────────
 
 app.whenReady().then(async () => {
+  // 打包版从 Finder / Dock 启动不经过 shell：补齐 ~/.zhshield/agent-env.sh，
+  // 否则群聊成员拿不到本机凭据（详见 agent-env.ts 文件头）。文件不存在是正常情形。
+  try {
+    const agentEnv = await loadAgentEnv();
+    if (agentEnv.applied.length > 0) {
+      console.log(`[agent-env] 已加载 ${agentEnv.path}（注入 ${agentEnv.applied.join(', ')}）`);
+    }
+  } catch (err) {
+    console.warn('[agent-env] 加载失败：', err instanceof Error ? err.message : String(err));
+  }
+
   // ─── 安全：CSP 响应头 ─────────────────────────────────────
   // 开发模式跳过 CSP：Vite 需要注入 inline script 实现 HMR 和 React Fast Refresh，
   // 严格的 script-src 'self' 会阻断这些脚本导致白屏。

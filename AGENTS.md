@@ -34,6 +34,7 @@ pnpm + Turborepo monorepo，21 个 `@zh/*` 包。依赖方向：客户端 → �
 - **push protection 会拦测试夹具里的假密钥**：`packages/inspect/e2e/fixtures/zh-inspect-fixture/src/secret2.ts:4` 的假 `ghp_` 与 Stripe 官方测试键，会让任何含其变更的分支被拒。报错措辞是 `push declined due to repository rule violations`，**不是** rulesets（查 rulesets 是空的）而是 secret scanning；且 `--dry-run` 不触发服务端扫描，**别用它验证可推性**。要彻底解决需把该夹具改成 gitleaks allowlist 形态
 - **提交历史只在 bundle 里，快照和 `.zhshield/backups/` 都不含 `.git/`**（2026-11-27 实测：`~/zhshield-backups/auto/snapshot-*` 与 `ZHCodeShield-*.zip` 的 `.git/` 条目数均为 0）。`auto-backup.sh` 用 `--exclude '.git'` 明确排除，历史由 `inner-*.bundle` / `outer-*.bundle` 单独保存。恢复历史用 `git clone ~/zhshield-backups/auto/inner-<时间戳>.bundle`，不要指望从快照里翻 `.git`
 - zhcheck pre-commit 门禁已两次真实拦截提交（large-class 300 行阈值）。被拦时**禁止 `--no-verify`**：优先把不依赖实例状态的纯函数提为模块级函数给类体瘦身（runner.ts / pipeline-runner.ts 均有先例）
+- **版本号跟随改动自动递进**：每动过发布产物（`packages/*/src|electron|bin|assets|presets`、各包 `package.json`、desktop 的 `vite.config.ts`）就要有版本号，否则 CI 的 `version-drift` job 会红。用 `pnpm version:bump` 按约定式提交自动推断级别（`feat!`/BREAKING ⇒ major，`feat` ⇒ minor，其余 ⇒ patch），写完连同改动一起提交；`pnpm version:bump:check` 只预演。`post-commit` hook 会在漏掉时打印「该升到几号」。**别用 `build:mac:allow-drift` 绕过**——2026-11-15 起版本号冻在 0.4.1 三周、90 个提交送不到用户，根因就是当时门禁恒放行（详见 `release-drift-gate-fix` 记忆）
 
 ## ⚠️ 本机资源纪律（8GB Intel Mac，必读）
 

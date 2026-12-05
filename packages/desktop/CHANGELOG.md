@@ -1,5 +1,11 @@
 # @zh/desktop
 
+## 0.6.1
+
+### Patch Changes
+
+- fix(desktop): 执行与流水线模式取消轮数上限，只保留讨论三档硬顶
+
 ## 0.6.0
 
 ### Minor Changes

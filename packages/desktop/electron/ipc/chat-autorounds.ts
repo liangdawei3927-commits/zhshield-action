@@ -68,6 +68,7 @@ import type { ColdStartHooks } from '../../src/agent-chat/chat-cold-start';
 import { runVerdict } from './chat-judge';
 import { runRound, type RoundOpts, type RoundSummary } from './chat-round';
 import { markColdStartAsked, withStaffProfilePrompt } from './staff-round-prompt';
+import { recordRoundOutcomeFromMarks } from './chat-round-summary';
 
 export type AutoDiscussionOpts = Omit<RoundOpts, 'round' | 'autoTurn' | 'closing'> &
   ColdStartHooks & {
@@ -135,14 +136,6 @@ async function runClosingRound(
 }
 
 /** 本轮最后一段有效发言（执行者自报 / 审查者验收标记都在它末尾） */
-export function lastStatementOf(messages: readonly ChatMessage[]): string {
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const m = messages[i];
-    if (!m.failed && m.content.trim() !== '') return m.content;
-  }
-  return '';
-}
-
 /** 本轮最后一条有效发言的整条消息（自报标记与交接标记都在它末尾） */
 function lastMessageOf(messages: readonly ChatMessage[]): ChatMessage | undefined {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -150,6 +143,11 @@ function lastMessageOf(messages: readonly ChatMessage[]): ChatMessage | undefine
     if (!m.failed && m.content.trim() !== '') return m;
   }
   return undefined;
+}
+
+/** 只要正文：标记解析的入参。基于 `lastMessageOf`，两处不会各判一套「有效」 */
+export function lastStatementOf(messages: readonly ChatMessage[]): string {
+  return lastMessageOf(messages)?.content ?? '';
 }
 
 /**
@@ -226,6 +224,22 @@ function verdictOf(opts: AutoDiscussionOpts, summary: RoundSummary): VerdictSign
   return opts.mode === 'pipeline'
     ? parseVerdict(lastStatementOf(summary.messages))
     : { kind: 'unknown' };
+}
+
+/** 把这一轮的自报结论落进摘要卡（细节与取舍见 `chat-round-summary.ts`） */
+function recordOutcomeOf(
+  opts: AutoDiscussionOpts,
+  summary: RoundSummary,
+  extraCostUsd: number,
+): void {
+  recordRoundOutcomeFromMarks({
+    db: opts.db,
+    roundId: summary.roundId,
+    mode: opts.mode,
+    lastStatement: lastStatementOf(summary.messages),
+    aborted: opts.signal.aborted,
+    extraCostUsd,
+  });
 }
 
 /**
@@ -394,6 +408,13 @@ async function advanceOneRound(
   const check = handoff
     ? { noNew: false, costUsd: 0 }
     : await checkConvergence(opts, round, summary, state.summary);
+  // 结论回写摘要：`TASK:` / `VERDICT:` 只有策略层解析得出来（执行器收尾时
+  // 还不知道要不要再跑一轮），所以这里补。收敛判定者的花费也一并算进这一轮，
+  // 否则卡片上的钱少于真实账单
+  recordOutcomeOf(opts, summary, check.costUsd);
+  // 验收结论只解析一次：回写与循环状态用的是同一个值，
+  // 两处各 parse 一遍会让「卡片说通过、循环说没通过」成为可能
+  const verdict = verdictOf(opts, summary);
   return {
     round,
     summary,
@@ -402,7 +423,7 @@ async function advanceOneRound(
     noNewStreak: absorbConvergence(opts, round, check, state.noNewStreak),
     spentUsd: state.spentUsd + summary.costUsd + check.costUsd,
     handoff,
-    verdict: verdictOf(opts, summary),
+    verdict,
   };
 }
 
@@ -415,8 +436,18 @@ interface OpeningState {
   handoff: HandoffProposal | null;
 }
 
-/** 首轮跑完后的滚动状态：循环只关心「现在处在哪一步、还剩多少」 */
+/**
+ * 首轮的收尾：滚动状态 + 结论回写。
+ *
+ * 「循环只关心现在处在哪一步、还剩多少」，回写摘要只是顺带的一步。
+ * 抽出来是为了让 `runAutoDiscussion` 只表达「开轮 → 循环」这两步 ——
+ * 那里已经有预算、收束、交接、流水线四条终止线。
+ *
+ * 首轮在循环之外，续跑轮走 `advanceOneRound` —— **两处都要回写**，
+ * 漏了首轮的话「用户发的第一句」那张卡永远没有结论。
+ */
 function initialState({ opts, round, opening, firstCheck, handoff }: OpeningState): LoopState {
+  recordOutcomeOf(opts, opening, firstCheck.costUsd);
   return {
     round,
     summary: opening,
@@ -514,13 +545,7 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
   const firstCheck = handoff
     ? { noNew: false, costUsd: 0 }
     : await checkConvergence(opts, startingRound, opening);
-  let state = initialState({
-    opts,
-    round: startingRound,
-    opening,
-    firstCheck,
-    handoff,
-  });
+  let state = initialState({ opts, round: startingRound, opening, firstCheck, handoff });
 
   /** 当前已触发的硬限；空数组表示还能再开一轮 */
   const breachesOf = (s: LoopState): BudgetBreach[] =>

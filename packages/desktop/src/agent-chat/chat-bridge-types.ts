@@ -16,6 +16,7 @@ import type {
   GroupMember,
   LedgerRoundView,
   RemoveAgentPayload,
+  RoundCardView,
   SendPayload,
   SessionSummary,
   UndoRoundReply,
@@ -152,6 +153,18 @@ export interface ChatBridge {
   }>;
   /** 整轮撤销：会把文件真的写回磁盘，主进程先复核磁盘现状再决定是否覆盖 */
   undoWriteRound: (roundId: string) => Promise<UndoRoundReply>;
+  /**
+   * 列出该会话的轮次任务卡（新→旧）。
+   *
+   * 与 `listWriteRounds` 的区别：那个只回「改动账本」（文件 + 撤销），
+   * 这个还带轮次的结论、待办与花费（迁移 027）。卡片的「能不能撤销」
+   * 由主进程算好（判据与 `undoWriteRound` 的拒绝条件同源）。
+   */
+  listRoundCards: (p: { sessionId: string; limit?: number }) => Promise<{
+    ok: boolean;
+    cards?: RoundCardView[];
+    error?: string;
+  }>;
   onEvent: (cb: (e: unknown) => void) => () => void;
 }
 

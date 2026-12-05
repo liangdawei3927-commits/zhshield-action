@@ -26,6 +26,7 @@ import {
 } from '@zh/db';
 import { ensureAgents, toChatMessage } from './chat-agents';
 import { runRound, type RoundSummary } from './chat-round';
+import { recordRoundOutcome, verdictSignalToOutcome } from './chat-round-summary';
 import { detectHandoffFromSummary, lastStatementOf } from './chat-autorounds';
 import {
   parseHandoff,
@@ -175,7 +176,17 @@ function reportConfirmRound(ctx: ConfirmRoundContext, summary: RoundSummary): vo
   }
   if (ctx.mode !== 'pipeline') return;
   // 验收步：没有交接就把结论播出来，用户要看到「为什么停 / 为什么还要再跑」
-  const stop = pipelineStopAfter(parseVerdict(lastStatementOf(summary.messages)), ctx.round);
+  const verdict = parseVerdict(lastStatementOf(summary.messages));
+  // 结论同时落进摘要卡：确认轮是用户点出来的，它不在自动续跑那条路径上，
+  // 少了这一处「验收通过」就只出现在轮次指示里，重开会话后查不到
+  const outcome = verdictSignalToOutcome(verdict);
+  recordRoundOutcome({
+    db: ctx.db,
+    roundId: summary.roundId,
+    signal: outcome.signal,
+    signalNote: outcome.signalNote,
+  });
+  const stop = pipelineStopAfter(verdict, ctx.round);
   ctx.emit(ctx.win, {
     type: 'round-phase',
     round: ctx.round,

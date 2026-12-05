@@ -351,6 +351,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // 改动账本：列出可撤销的轮次 / 整轮撤销（撤销是真的写盘，主进程会先复核磁盘现状）
     listWriteRounds: (sessionId: string) => ipcRenderer.invoke('chat:listWriteRounds', sessionId),
     undoWriteRound: (roundId: string) => ipcRenderer.invoke('chat:undoWriteRound', roundId),
+    // 轮次任务卡：一条会话里每一轮干了什么（结论 / 待办 / 改动 / 花费）
+    listRoundCards: (payload: { sessionId: string; limit?: number }) =>
+      ipcRenderer.invoke('chat:listRoundCards', payload),
     // 增量按段推送：单角色首个 token 约 20 秒才到，不推增量界面会像卡死
     onEvent: (callback: (event: unknown) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);

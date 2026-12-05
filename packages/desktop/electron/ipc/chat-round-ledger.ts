@@ -29,6 +29,7 @@ import {
   type RoundAttribution,
   type RoundCapture,
 } from './chat-write-ledger';
+import { attachLineCounts } from './chat-round-lines';
 
 export interface RecordLedgerOpts {
   db: NonNullable<Parameters<typeof insertChatWriteRound>[0]>;
@@ -43,13 +44,17 @@ export interface RecordLedgerOpts {
 }
 
 /** 落账本并推送；返回本轮改动的文件数（落库失败也照实返回，改动确实发生了） */
-export function recordWriteLedger(opts: RecordLedgerOpts): number {
+export async function recordWriteLedger(opts: RecordLedgerOpts): Promise<number> {
   const { capture, after } = opts;
   if (!capture) return 0;
 
-  const entries = after?.ok
+  const collected = after?.ok
     ? collectLedgerEntries(capture, after.stamps, opts.attribution)
     : [];
+  // 行数统计放在这里而不是 `collectLedgerEntries` 里：那个函数是**纯同步**的，
+  // 被单测直接调用；读文件是异步 IO，混进去会让「算哪些文件变了」也变成
+  // 需要 await 的事，而它对判据没有影响。
+  const entries = await attachLineCounts(capture, collected);
   if (!shouldRecordRound(capture, entries)) return entries.length;
 
   try {
@@ -69,6 +74,8 @@ export function recordWriteLedger(opts: RecordLedgerOpts): number {
         dirtyBefore: e.dirtyBefore,
         backupRel: e.backupRel,
         agentKey: e.agentKey ?? null,
+        addedLines: e.addedLines ?? null,
+        removedLines: e.removedLines ?? null,
       })),
     );
   } catch {

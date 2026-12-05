@@ -33,6 +33,7 @@ import { requireDbReady } from '../ipc-context';
 import type { LedgerRoundView, UndoRoundReply } from '../../src/agent-chat/chat-contract';
 import { snapshotWorkspace } from './chat-write-audit';
 import { undoWriteRound, type LedgerEntry, type RoundCapture } from './chat-write-ledger';
+import { registerChatRoundCardsIpc } from './chat-round-cards';
 
 /** 一次撤销的返回体；渲染层据此逐条列出「退回去了 / 没退回去」—— 类型在 contract 层 */
 
@@ -78,6 +79,13 @@ function toView(row: ChatWriteRoundRow, files: readonly ChatWriteFileRow[]): Led
   };
 }
 
+/**
+ * 注册「改了什么」这一组 IPC：改动账本（list / undo）+ 轮次任务卡（迁移 027）。
+ *
+ * 两件事一起注册，因为它们查的是同两轮的账本行 —— 分成两个注册入口后，
+ * 调用方很可能只记得加一个，而症状是「卡片能看、按钮点了没反应」这种
+ * 只在运行时暴露的缺口。
+ */
 export function registerChatLedgerIpc(): void {
   ipcMain.handle('chat:listWriteRounds', async (_event, sessionId: unknown) => {
     const db = await requireDbReady();
@@ -144,4 +152,7 @@ export function registerChatLedgerIpc(): void {
       error: result.error,
     };
   });
+
+  // 任务卡与账本同源，一起注册（见函数头）
+  registerChatRoundCardsIpc();
 }

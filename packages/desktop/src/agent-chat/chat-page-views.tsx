@@ -26,6 +26,7 @@ import { hasNavigator } from '../agent-chat/message-nav-logic';
 import { ChatComposer } from '../agent-chat/ChatViews';
 import { AgentBar } from '../agent-chat/AgentBar';
 import { TopicBanners, composerDisclaimer } from '../agent-chat/TopicBanners';
+import { useRoundCards } from '../agent-chat/useRoundCards';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import type { useT } from '../i18n';
 
@@ -216,6 +217,26 @@ interface MessageAreaProps {
   actionsDisabledReason?: string;
 }
 
+/**
+ * 卡片里的「撤销本轮」：走同一个 `chat.undoRound`，顺手做卡片的乐观更新。
+ *
+ * 撤销本身要几秒（复核磁盘 + 写回文件），等它回来再刷新整表会让用户
+ * 以为按钮没反应。抽成函数而不是内联，是为了让 `MessageArea` 的 JSX
+ * 保持「传什么、画什么」，不被一段带注释的回调撑长。
+ */
+function undoWithCardSync(
+  chat: MessageAreaProps['chat'],
+  cards: ReturnType<typeof useRoundCards>,
+): (roundId: string) => void {
+  return (roundId) => {
+    // 先等结果再更新卡片：撤销可能一个文件都没退成（备份缺失 / 文件在轮后
+    // 被外部改过 / 路径越界）。无条件标成「已撤销」就是假开关
+    void chat.undoRound(roundId).then((res) => {
+      if (res) cards.markUndone(roundId, res);
+    });
+  };
+}
+
 export function MessageArea({
   chat,
   showAgents,
@@ -240,6 +261,9 @@ export function MessageArea({
   // 参谋单聊没有「成员」这个概念：面板即便是被残留状态打开着也不渲染，
   // 否则用户会在这块只有一个 AI 的窗口里看到「邀请 Agent」的勾选框
   const managing = showAgents && !solo;
+  // 历史轮次的任务卡：按「当前会话 + 一轮结束」两个信号拉取。
+  // 参谋不拉：它没有任务轮这回事，多一次 IPC 只为了空着不渲染
+  const roundCards = useRoundCards(solo ? null : chat.activeId, chat.running);
   return (
     /* 滚动条占最右缘，导航浮在它的**左边**（用户 2026-11-25 要求两者换位）。
        做法：外层不再做 flex 两列，滚动区铺满整栏（滚动条自然贴到最右），
@@ -277,6 +301,8 @@ export function MessageArea({
         onRetractMessage={onRetractMessage}
         actionsDisabledReason={actionsDisabledReason}
         scrollRef={scrollRef}
+        roundCards={roundCards.cards}
+        onUndoRound={undoWithCardSync(chat, roundCards)}
       />
 
       {/* 贴在滚动区内侧：`right-2`（8px）让开 6px 宽的滚动条，两者不叠在一起 */}

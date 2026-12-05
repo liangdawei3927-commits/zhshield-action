@@ -14,6 +14,8 @@ import type { ChatMessage } from './chat-core';
 import type { useT } from '../i18n';
 import { MessageStream } from './MessageStream';
 import { ExecuteWorkbench, TodoPanel, ToolTrace } from './ExecWorkbench';
+import { RoundCardList } from './RoundCard';
+import type { RoundCardView } from './chat-contract';
 
 type T = ReturnType<typeof useT>;
 
@@ -59,6 +61,50 @@ function MessageEmptyHint({ centered, t, solo }: { centered: boolean; t: T; solo
   );
 }
 
+/**
+ * 历史轮次的任务卡的挂载点。
+ *
+ * 参谋单聊不渲染：它的对话是连续的一问一答，没有「任务轮」这个概念，
+ * 挂上去只会让人以为自己在执行任务。
+ *
+ * 抽成组件只为把 `MessageScrollBody` 的 JSX 压回 80 行门禁内 ——
+ * 它本来就在临界线上（那是「滚动区里画什么」的清单）。
+ */
+function HistoryCards({
+  solo,
+  cards,
+  t,
+  onUndo,
+}: {
+  solo: boolean;
+  cards?: readonly RoundCardView[];
+  t: T;
+  onUndo?: (roundId: string) => void;
+}) {
+  if (solo || !cards || cards.length === 0) return null;
+  return (
+    <div className="mt-3.5">
+      <RoundCardList cards={cards} t={t} onUndo={onUndo} />
+    </div>
+  );
+}
+
+/**
+ * 讨论档顶部的「待办 + 工具调用」两块。
+ *
+ * 只给讨论档：执行档 / 流水线的信息由下方工作台承载，这里再画一遍
+ * 就是同一批调用出现两次（2026-11-28 截图中确认）。
+ */
+function DiscussionTrace({ chat }: { chat: ReturnType<typeof useChat> }) {
+  if (chat.mode === 'execute' || chat.mode === 'pipeline') return null;
+  return (
+    <>
+      <TodoPanel todos={chat.todos} running={chat.running} />
+      <ToolTrace progress={chat.toolProgress} running={chat.running} />
+    </>
+  );
+}
+
 export function MessageScrollBody({
   chat,
   empty,
@@ -70,6 +116,8 @@ export function MessageScrollBody({
   onRetractMessage,
   actionsDisabledReason,
   scrollRef,
+  roundCards,
+  onUndoRound,
 }: {
   chat: ReturnType<typeof useChat>;
   empty: boolean;
@@ -83,20 +131,17 @@ export function MessageScrollBody({
   /** 这些按钮当前不可用的原因；有值时变灰并把它挂成悬停说明 */
   actionsDisabledReason?: string;
   scrollRef: RefObject<HTMLDivElement>;
+  /** 历史轮次的任务卡（新→旧）；空数组时不占位 */
+  roundCards?: readonly RoundCardView[];
+  /** 卡片里的「撤销本轮」；与顶部横幅共用同一个动作 */
+  onUndoRound?: (roundId: string) => void;
 }) {
   return (
     <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto flex flex-col">
       <div className={`py-4 pl-5 flex-1 flex flex-col ${withNav ? 'pr-7' : 'pr-5'}`}>
         {empty && <MessageEmptyHint centered={centered} t={t} solo={solo} />}
 
-        {/* 只给讨论档：执行档 / 流水线的信息由下方工作台承载，
-            这里再画一遍就是同一批调用出现两次（2026-11-28 截图中确认） */}
-        {chat.mode !== 'execute' && chat.mode !== 'pipeline' && (
-          <>
-            <TodoPanel todos={chat.todos} running={chat.running} />
-            <ToolTrace progress={chat.toolProgress} running={chat.running} />
-          </>
-        )}
+        <DiscussionTrace chat={chat} />
         <MessageStream
           messages={chat.messages}
           streaming={chat.streaming}
@@ -127,6 +172,10 @@ export function MessageScrollBody({
             />
           </div>
         )}
+        {/* 历史轮次的任务卡：与上面的工作台同一个挂载点，但它讲的是**已经过去**
+            的每一轮，而工作台讲的是「现在这一轮在干什么」。工作台一轮结束就空，
+            卡片则持久存在 —— 两个时段互不重叠，放在一起读着是连续的。 */}
+        <HistoryCards solo={solo} cards={roundCards} t={t} onUndo={onUndoRound} />
       </div>
     </div>
   );

@@ -426,13 +426,14 @@ export function useChatActions(opts: ChatActionsOpts) {
    * 的结果，而自动重试会变成反复写盘。把话说明白，让用户自己判断。
    */
   const undoRound = useCallback(
+    // 返回结果本身（不只是 void）：任务卡要按「哪几个文件真退回去了」更新，
+    // 失败时**不能**标成已撤销 —— 那会让界面谎报一次没发生的动作
     async (roundId: string) => {
       const bridge = getBridge();
-      if (!bridge) {
-        opts.setError('当前版本未启用群聊接口，请重启应用。');
-        return;
-      }
-      applyUndoResult(opts, await bridge.undoWriteRound(roundId));
+      if (!bridge) return opts.setError('当前版本未启用群聊接口，请重启应用。');
+      const res = await bridge.undoWriteRound(roundId);
+      applyUndoResult(opts, res);
+      return res;
     },
     [opts],
   );

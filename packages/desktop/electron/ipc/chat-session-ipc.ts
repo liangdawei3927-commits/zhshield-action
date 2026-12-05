@@ -15,9 +15,12 @@ import {
   listChatSessions,
   renameChatSession,
   touchChatGroup,
+  deleteChatRoundSummariesByAnchor,
+  listRoundIdsByAnchor,
 } from '@zh/db';
 import { ensureAgents, toChatMessage } from './chat-agents';
 import { getDb, requireDbReady, whenDbReady } from '../ipc-context';
+import { purgeRoundRecords, purgeSessionRoundRecords } from './chat-round-purge';
 
 /** 生成会话 id（前缀便于在库里一眼区分对象类型） */
 function newSessionId(): string {
@@ -78,6 +81,9 @@ export function registerSessionRead(): void {
     await whenDbReady();
     const db = getDb();
     if (!db) return { ok: false, error: '数据库不可用' };
+    // 先清轮次记录再删会话：摘要与账本不引用 chat_session（它们各自演进），
+    // 没有外键兜底，漏了就是一堆指向已消失会话的孤儿行
+    purgeSessionRoundRecords(db, sessionId);
     deleteChatSession(db, sessionId);
     return { ok: true };
   });
@@ -147,9 +153,17 @@ function retractRound(
   if (row.session_id !== sessionId) return { ok: false, error: '消息不属于该会话' };
   if (row.author_kind !== 'user') return { ok: false, error: '只能撤回自己发起的这一轮' };
 
+  // 先取要连带清掉的轮次 id，再删消息：删完之后就查不到了
+  const roundIds = listRoundIdsByAnchor(db, messageId);
+
   // 返回被删掉的 id 清单：渲染层要按它把本轮几条 Agent 回复一起摘掉。
   // 只回 ok 的话那几条会留在屏上，成为「AI 在回答没人问过的问题」。
   const deletedIds = deleteChatMessageWithReplies(db, messageId);
   if (deletedIds.length === 0) return { ok: false, error: '只能撤回自己发起的这一轮' };
+
+  // 摘要与账本跟着走：不删的话界面上会留着一张卡，而它描述的那几条发言
+  // 已经没了；账本的备份目录也会永远留在 `.zhshield/` 下
+  purgeRoundRecords(db, roundIds, deleteChatRoundSummariesByAnchor, messageId);
+
   return { ok: true, deletedIds };
 }

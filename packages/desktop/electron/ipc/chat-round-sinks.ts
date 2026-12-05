@@ -29,6 +29,17 @@ export interface SinkContext {
   win: BrowserWindow;
   speakers: readonly ChatAgent[];
   emit: (win: BrowserWindow, e: ChatEvent) => void;
+  /**
+   * 可选：把最后一份待办快照留给轮次摘要（迁移 027）。
+   *
+   * 待办只存在于这个事件流里 —— 主进程发完就丢，渲染层换会话即清，
+   * 所以「这一轮做到第几项」在重启后完全查不到。采集器把它留下来，
+   * 收尾时写进 `chat_round_summary.todos`。
+   *
+   * 缺省时行为**逐字不变**（不采集、不落库）：既有单测与调用方不必改，
+   * 与 16 号稿 §零 第 1 条同一纪律。
+   */
+  collectTodos?: (agentKey: string, todos: readonly TodoItem[]) => void;
 }
 
 /**
@@ -95,6 +106,9 @@ function makeTodoEmitter(ctx: SinkContext): RoundSinks['todo'] {
       providerLabel: providerLabel(provider),
       todos: todos.map((t) => ({ content: t.content, status: t.status })),
     });
+    // 同一条回调里顺手留给轮次摘要：待办只在事件流里存在，发完就丢，
+    // 不收的话「这一轮做到第几项」重启后完全查不到（迁移 027）
+    ctx.collectTodos?.(agentKey, todos);
   };
 }
 
@@ -104,5 +118,33 @@ export function makeRoundSinks(ctx: SinkContext): RoundSinks {
     stream: makeStreamEmitter(ctx),
     tool: makeToolEmitter(ctx),
     todo: makeTodoEmitter(ctx),
+  };
+}
+
+/**
+ * 待办快照的采集器：每个发言人各留一份「最后一版」。
+ *
+ * ## 为什么取最后一个报待办的人，而不是合并全员
+ *
+ * 执行档只有一个执行者；流水线按步轮换执行者与审查者，后者不报待办。
+ * 合并全员会把上一步执行者的清单当成这一步的进度 —— 而那正是已经作废的
+ * 计划。取最后一个，语义正好是「当前这一步的清单」。
+ */
+export function makeTodoCollector(): {
+  collect: (agentKey: string, todos: readonly TodoItem[]) => void;
+  /** 最后一个报待办的那份；没有则 undefined */
+  latest: () => readonly TodoItem[] | undefined;
+} {
+  const byAgent = new Map<string, readonly TodoItem[]>();
+  // 同一个 key 重复 set 不会改变 Map 的迭代位置，所以要单独记「最近一次是谁」
+  let lastKey: string | undefined;
+  return {
+    collect: (agentKey, todos) => {
+      byAgent.set(agentKey, todos);
+      lastKey = agentKey;
+    },
+    // 「最后报的那位」看的是**写入次序**而不是 Map 的迭代顺序：
+    // 同一个 key 重复 set 不会改变位置，所以另存一份「最近一次是谁」
+    latest: () => (lastKey === undefined ? undefined : byAgent.get(lastKey)),
   };
 }

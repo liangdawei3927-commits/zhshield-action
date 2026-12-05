@@ -392,6 +392,65 @@ export interface LedgerRoundView {
   }>;
 }
 
+/**
+ * 一张「这一轮干了什么」的卡（迁移 027；渲染层与主进程共用）。
+ *
+ * ## 为什么不是把三张表原样透给渲染层
+ *
+ * 摘要表（轮次状态与结论）、账本表（改了哪些文件）、撤销状态分在三处，
+ * 让渲染层自己 join 等于把「哪一轮能撤销」的判据写两遍。IPC 边界是 `any`，
+ * join 写错不会有任何编译期提示 —— 所以主进程拼好一次，界面只负责画。
+ *
+ * ## 为什么 `undoable` 由主进程算
+ *
+ * 判据依赖账本 `status` 与 `unavailable_reason` 两个字段，而「什么时候
+ * 拒绝撤销」写在 `chat:undoWriteRound` 里。两处各写一遍必然漂移，
+ * 症状是「按钮亮着，点下去才被告知不能撤销」—— 本仓反复拒绝的假开关。
+ */
+export interface RoundCardView {
+  roundId: string;
+  /** 第几轮 / 第几步（口径同 `chat_session.round_seq`） */
+  round: number;
+  mode: ChatSessionMode;
+  /**
+   * 这一轮的结局。
+   *
+   * `aborted` 是用户自己点的停止，`all_failed` 是全员没返回结果 ——
+   * 两者在界面上要说不同的话，合成一个「失败」会把人推去排查错的环节。
+   */
+  status: 'done' | 'aborted' | 'all_failed' | 'unavailable';
+  /** 收尾结论；null = 这一轮没给出结论 */
+  signal: 'task_done' | 'task_continue' | 'verdict_pass' | 'verdict_fail' | null;
+  /** 结论后面那句话（TASK 的「下一步」/ VERDICT 的失败理由） */
+  signalNote?: string;
+  todos: Array<{ content: string; status: 'pending' | 'in_progress' | 'completed' }>;
+  changedFiles: number;
+  /** 全轮合计的加/删行；任一文件测不出来时缺省（不显示「+0 −0」） */
+  addedLines?: number;
+  removedLines?: number;
+  costUsd: number;
+  tokens: number;
+  createdAt: string;
+  /** 这一轮改动的文件；无账本时为空数组 */
+  files: RoundCardFile[];
+  /** 整轮能不能撤销；false 时 `undoBlockedReason` 说明为什么 */
+  undoable: boolean;
+  undoBlockedReason?: string;
+}
+
+/** 卡片里的一行文件改动 */
+export interface RoundCardFile {
+  path: string;
+  changeKind: 'created' | 'modified' | 'deleted';
+  /** 改动归属的显示名；无法归属时缺省 */
+  agentName?: string;
+  /** 这个文件加/删了几行；缺省 = 测不出来（二进制 / 无备份） */
+  addedLines?: number;
+  removedLines?: number;
+  /** 是否已撤销回原状 */
+  restored: boolean;
+}
+
 /** 整轮撤销的返回体；成功与部分成功都要回，界面逐条列出「退回去了 / 没退成」 */
 export interface UndoRoundReply {
   ok: boolean;

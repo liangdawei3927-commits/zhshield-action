@@ -88,10 +88,27 @@ function readVersion() {
   return JSON.parse(readFileSync(DESKTOP_PKG, 'utf-8')).version ?? '';
 }
 
+/** 某个提交里 `packages/desktop/package.json` 的 version（用来判断版本改动是否已提交） */
+function gitShowVersion(commit) {
+  try {
+    const raw = execFileSync('git', ['show', `${commit}:packages/desktop/package.json`], {
+      cwd: ROOT,
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return JSON.parse(raw).version ?? '';
+  } catch {
+    return '';
+  }
+}
+
 /**
- * 最近一个「合法语义版本」tag。
+ * 最近一个「合法语义版本」tag —— **只用于防止版本倒退**，不再充当漂移锚点。
+ *
  * 必须白名单过滤：`v1` 是 zhshield-action 官方 Action 的 bundle 引用，
  * 它不是产品版本，把它当锚点会让整个判定错位。
+ *
+ * 用 tag 当漂移锚点是旧实现的病根（见 `versionBumpCommit`）。
  */
 function latestReleaseTag() {
   try {
@@ -119,9 +136,70 @@ function cmpVersion(a, b) {
   return 0;
 }
 
-/** tag..HEAD 之间影响发布产物的改动文件（全量 diff + JS 过滤） */
-function driftFilesSince(tag) {
-  const out = execFileSync('git', ['diff', '--name-only', `${tag}..HEAD`], {
+/**
+ * 版本号最后一次被修改的那个提交（`packages/desktop/package.json` 上
+ * `"version"` 行的最后一次变更）。
+ *
+ * ## 为什么锚点必须是「版本修改提交」而不是「最近 tag」（2026-12-06 实锤）
+ *
+ * 原实现用最近的语义 tag 当锚点，逻辑是「版本 > tag ⇒ 已递进 ⇒ 放行」。
+ * 可仓库里的 tag 停在 v0.3.0（10-29），而版本号在 11-15 就走到了 0.4.1 ——
+ * 从此每次比较都是 `0.4.1 > 0.3.0`，门禁恒走「已递进」分支直接 exit 0，
+ * **再也走不到「检查改动」那一段**。结果 11-15 之后 273 个发布产物文件、
+ * 90 个提交全部从这道门禁底下溜过去（含整个多 Agent 协作功能）。
+ *
+ * 根因是「版本递进」与「打 tag」被当成了同一件事。tag 只在发版时补，
+ * 而版本号应该在每次功能落地时就递进；拿 tag 当锚点，等于要求「没发版
+ * 就别谈漂移」，把这道理所当然地废掉了。
+ *
+ * 改用「版本修改提交」后，判据回到它本来的问题：
+ *   「自上次声明版本以来，有没有动过发布产物？」
+ * 这与 tag 完全解耦，没发版也照样生效。
+ */
+function versionBumpCommit() {
+  try {
+    // 沿历史逐个提交读 `packages/desktop/package.json` 的 version，取最近
+    // 一个「值与前一个提交不同」的提交。
+    //
+    // 为什么这么笨：试过的三条 git 捷径都不可靠（2026-12-06 实测）——
+    // - `-S '"version"'`：该串恒出现一次，改了值次数不变，只会命中项目初始化；
+    // - `-G <含空格正则>`：实测 Apple Git 2.39.5 上对 new-file 与普通改动均不命中；
+    // - `-L '/"version"/,...:path'`：pathspec 语法在不同 git 版本上行为不一。
+    // 锚点一旦取错（尤其是取成「项目初始提交」），漂移检查就会把全部历史算成
+    // 一次改动量、或反过来恒放行 —— 这两种错误都会让门禁形同虚设。
+    // 直接比较版本值没有这些语义陷阱，慢一点但每次调用只有几十个提交。
+    const commits = execFileSync('git', ['rev-list', 'HEAD', '--', 'packages/desktop/package.json'], {
+      cwd: ROOT,
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (commits.length === 0) return '';
+
+    // commits 是最新在前。对每个提交，与它的父提交（列表中的下一个）比版本：
+    // 值不同 ⇒ 就是这个提交改了版本。从新往旧扫，第一个命中的即最近一次变更。
+    for (let i = 0; i < commits.length; i++) {
+      const v = gitShowVersion(commits[i]);
+      const parentV = i + 1 < commits.length ? gitShowVersion(commits[i + 1]) : null;
+      // 列表末端（最早的提交 / 该文件的首次创建）没有「前一个值」，跳过，
+      // 避免把「项目初始化时的版本」误当成一次版本变更。
+      if (parentV !== null && v !== parentV) return commits[i];
+    }
+    return ''; // 版本从未变过
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * tag..HEAD 之间影响发布产物的改动文件（全量 diff + JS 过滤）。
+ *
+ * `since` 可以是 tag 名或提交 SHA —— 两者都是合法的 git revision。
+ */
+function driftFilesSince(since) {
+  const out = execFileSync('git', ['diff', '--name-only', `${since}..HEAD`], {
     cwd: ROOT,
     encoding: 'utf-8',
     maxBuffer: 32 * 1024 * 1024,
@@ -146,7 +224,6 @@ if (unmatchedSamples.length > 0) {
 }
 
 const pkgVersion = readVersion();
-const tag = latestReleaseTag();
 
 if (!SEMVER_RE.test(pkgVersion)) {
   console.error(
@@ -163,57 +240,71 @@ const fixHint = [
   '  · 本地临时试包确实不想递进：node scripts/check-release-drift.mjs --allow',
 ].join('\n');
 
-if (!tag) {
-  console.warn('[release-drift] 未找到任何合法语义 tag（如 v0.3.0），视为首次发布，跳过漂移检查。');
-  console.log(`[release-drift] 当前版本 = ${pkgVersion}`);
-  process.exit(0);
+// ── 一、版本倒退：拿已发布的 tag 兜底，防止把版本号改小 ──────────────
+const tag = latestReleaseTag();
+if (tag) {
+  const tagVersion = tag.replace(/^v/, '');
+  if (cmpVersion(pkgVersion, tagVersion) < 0) {
+    console.error(
+      `[release-drift] ✗ 版本倒退：tag ${tag} 对应 ${tagVersion}，而 packages/desktop 当前为 ${pkgVersion}。\n${fixHint}`,
+    );
+    process.exit(1);
+  }
 }
 
-const tagVersion = tag.replace(/^v/, '');
-const cmp = cmpVersion(pkgVersion, tagVersion);
-
-if (cmp < 0) {
+// ── 二、漂移：自「版本号最后一次声明」以来，有没有动过发布产物 ────────
+const anchor = versionBumpCommit();
+if (!anchor) {
+  // 拿不到锚点就 fail-closed：宁可被看见，也不要重演「门禁空转三个月」
   console.error(
-    `[release-drift] ✗ 版本倒退：tag ${tag} 对应 ${tagVersion}，而 packages/desktop 当前为 ${pkgVersion}。\n${fixHint}`,
+    '[release-drift] ✗ 找不到版本号的修改提交（无法确定漂移锚点）。\n' +
+      '  通常是浅克隆导致（CI 需 fetch-depth: 0），或 packages/desktop/package.json 从未提交过。',
   );
   process.exit(1);
 }
 
-if (cmp > 0) {
-  console.log(
-    `[release-drift] ✓ 版本已递进 ${tagVersion} → ${pkgVersion}。记得发版时补 tag：git tag v${pkgVersion}（务必 v 前缀）。`,
-  );
-  process.exit(0);
-}
-
-// cmp === 0：版本号与已发布版本相同，检查是否有未计入的改动
 let files = [];
 try {
-  files = driftFilesSince(tag);
+  files = driftFilesSince(anchor);
 } catch (err) {
-  // git 不可用 / 浅克隆取不到 diff：宁可被看见，也不要按「无改动」静默放行
   console.error(
-    `[release-drift] ✗ 无法计算 ${tag}..HEAD 的改动（${err.message}）。浅克隆请加 fetch-depth: 0。\n${fixHint}`,
+    `[release-drift] ✗ 无法计算 ${anchor.slice(0, 8)}..HEAD 的改动（${err.message}）。浅克隆请加 fetch-depth: 0。\n${fixHint}`,
   );
   process.exit(1);
 }
 
 if (files.length === 0) {
-  console.log(`[release-drift] ✓ 自 ${tag} 以来无发布产物改动，版本 ${pkgVersion} 无需递进。`);
+  console.log(
+    `[release-drift] ✓ 自版本 ${pkgVersion} 声明以来无发布产物改动，无需递进。` +
+      (tag ? '' : '（提示：尚无合法语义 tag，发版后请补 v' + pkgVersion + '）'),
+  );
   process.exit(0);
 }
 
 const shown = files.slice(0, 15);
 const rest = files.length - shown.length;
+const anchorInTree = execFileSync('git', ['log', '-1', '--format=%H', anchor, '--'], {
+  cwd: ROOT,
+  encoding: 'utf-8',
+  stdio: ['ignore', 'pipe', 'ignore'],
+}).trim();
+// 版本号已在工作区改过、但还没提交 ⇒ 锚点仍是旧的。此时报「版本号未递进」会
+// 让人对着一个已经改过的版本号发愣，所以分开说：先把版本改动提交掉。
+const pendingBump = pkgVersion !== gitShowVersion(anchorInTree);
 console.error(
   [
-    `[release-drift] ✗ 自 ${tag} 以来有 ${files.length} 个文件改动，但 packages/desktop 版本仍是 ${pkgVersion}。`,
+    `[release-drift] ✗ 自上次版本声明（${anchor.slice(0, 8)}）以来有 ${files.length} 个发布产物文件改动，而版本号自那次声明之后未再递进。`,
     '  版本号不变 ⇒ 客户端 electron-updater 比对 latest-mac.yml 后判定「已是最新」，这批改动一个都送不到用户端。',
+    ...(pendingBump
+      ? [`  检测到工作区已把版本改为 ${pkgVersion}，但**尚未提交** —— 提交后门禁即可通过。`]
+      : []),
     '  涉及文件：',
     ...shown.map((f) => `    - ${f}`),
     ...(rest > 0 ? [`    … 另有 ${rest} 个`] : []),
-    fixHint,
-  ].join('\n'),
+    pendingBump ? '' : fixHint,
+  ]
+    .filter((line) => line !== '')
+    .join('\n'),
 );
 
 if (ALLOW) {

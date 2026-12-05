@@ -18,17 +18,19 @@ jobs:
   # 「latest-mac.yml 的 version > 本地 app.getVersion()」，版本不变 ⇒ 恒判定「已是最新」，
   # 那批修复一个都送不到用户机器上，且用户会被明确告知「当前已是最新版」。
   #
-  # ⚠️ 必须 fetch-depth: 0 —— 脚本以「最近一个合法语义 tag」为锚点计算 diff，
+  # ⚠️ 必须 fetch-depth: 0 —— 脚本要沿 git 历史找「版本号最后一次声明的提交」当锚点，
   #    浅克隆取不到锚点会直接失败（而非当作无改动放行），这是刻意的：静默放行等于没有门禁。
   # 脚本为纯 node + git，无第三方依赖，故无需 pnpm install，秒级反馈。
   #
-  # 注意：锚点是 tag。v0.3.0 打上之前本门禁处于「版本已递进」的放行态，
-  #       打上 tag 之后才真正进入监控态 —— 所以发版务必补 tag，别让门禁空转。
+  # 2026-12-06 修的锚点缺陷：旧实现拿「最近语义 tag」当锚点，而 tag 停在 v0.3.0、
+  # 版本号已到 0.4.1 —— 每次比较都是「已递进」⇒ 恒放行，273 个发布产物的改动
+  # 从门禁底下溜了整整三周。现改为锚定「版本修改提交」，与 tag 完全解耦：
+  # 没发版、没打 tag 也照样能发现漂移。回归测试见 scripts/lib/release-drift.test.mjs。
   version-drift:
     name: Release Drift Gate
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout (full history for tag anchoring)
+      - name: Checkout (full history for version-bump anchoring)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0

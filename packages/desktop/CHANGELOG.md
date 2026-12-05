@@ -1,5 +1,11 @@
 # @zh/desktop
 
+## 0.6.0
+
+### Minor Changes
+
+- feat(release): 版本号按提交类型自动递进，提交后自动提示
+
 ## 0.5.0
 
 ### Minor Changes

@@ -50,6 +50,14 @@ export interface ChatWriteFileRow {
   backup_rel: string | null;
   /** 改动归属（迁移 024）；NULL = 旧账本或无法归属 */
   agent_key: string | null;
+  /**
+   * 这个文件加了几行 / 删了几行（迁移 027）。
+   *
+   * NULL = 测不出来：二进制、超出备份上限、或轮前没留备份（`backup_rel` 为 NULL
+   * 时无从对比）。留空比猜一个数诚实 —— 卡片上不显示，而不是显示 `+0 −0`。
+   */
+  added_lines: number | null;
+  removed_lines: number | null;
   restored_at: string | null;
 }
 
@@ -74,6 +82,14 @@ export interface InsertChatWriteFileParams {
    * 宁可留空也不猜：账本是审计记录，猜错比留空更糟。
    */
   agentKey?: string | null;
+  /**
+   * 逐行 diff 的结果（迁移 027）。缺省 = 测不出来，写 NULL。
+   *
+   * 由 `chat-round-lines.ts` 拿轮前备份与当前文件算出；不给就留空 ——
+   * 调用方（旧测试、跳过测量的路径）不必为了填满字段去跑一次 diff。
+   */
+  addedLines?: number | null;
+  removedLines?: number | null;
 }
 
 /**
@@ -91,7 +107,7 @@ export function insertChatWriteRound(
     'INSERT INTO chat_write_round (id, session_id, project_path, base_commit, status, unavailable_reason, file_count) VALUES (?, ?, ?, ?, ?, ?, ?)',
   );
   const insertFile = db.prepare(
-    'INSERT INTO chat_write_file (round_id, path, change_kind, dirty_before, backup_rel, agent_key) VALUES (?, ?, ?, ?, ?, ?)',
+    'INSERT INTO chat_write_file (round_id, path, change_kind, dirty_before, backup_rel, agent_key, added_lines, removed_lines) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   );
 
   db.transaction(() => {
@@ -112,6 +128,8 @@ export function insertChatWriteRound(
         f.dirtyBefore ? 1 : 0,
         f.backupRel,
         f.agentKey ?? null,
+        f.addedLines ?? null,
+        f.removedLines ?? null,
       );
     }
   })();

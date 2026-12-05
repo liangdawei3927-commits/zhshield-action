@@ -10,6 +10,7 @@ import type {
   ChatHandoffLinkRow,
 } from './types-chat';
 import { memberSharedOf, upsertMemberRow } from './chat-member-sql';
+import { parseJsonArrayColumn } from './json-column';
 
 // ─── 多 Agent 群聊（迁移 015）───────────────────────────────
 
@@ -198,27 +199,18 @@ export function serializeChatAttachments(list: readonly ChatAttachmentRef[] | un
  * 而用户完全无从理解为什么）。宁可少显示几个附件，也不能让会话打不开。
  */
 export function parseChatAttachments(raw: string | null | undefined): ChatAttachmentRef[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (x): x is ChatAttachmentRef =>
-          typeof x === 'object' &&
-          x !== null &&
-          typeof (x as ChatAttachmentRef).name === 'string' &&
-          typeof (x as ChatAttachmentRef).path === 'string',
-      )
-      .map((x) => ({
-        name: x.name,
-        path: x.path,
-        size: Number.isFinite(x.size) ? x.size : 0,
-        kind: x.kind === 'image' ? 'image' : 'file',
-      }));
-  } catch {
-    return [];
-  }
+  // 解析骨架在 `json-column.ts`：待办那一列（迁移 027）走同一套「腐坏即空」的纪律，
+  // 两处各写一遍迟早漂移成两种口径
+  return parseJsonArrayColumn(raw, (x): x is ChatAttachmentRef => {
+    if (typeof x !== 'object' || x === null) return false;
+    const a = x as ChatAttachmentRef;
+    return typeof a.name === 'string' && typeof a.path === 'string';
+  }).map((x) => ({
+    name: x.name,
+    path: x.path,
+    size: Number.isFinite(x.size) ? x.size : 0,
+    kind: x.kind === 'image' ? 'image' : 'file',
+  }));
 }
 
 export function appendChatMessage(

@@ -9,6 +9,26 @@
 #
 # 安装：cp scripts/git-hooks/post-commit .git/hooks/post-commit && chmod +x .git/hooks/post-commit
 
+# ── 版本漂移提示（2026-12-06）──────────────────────────────────────────
+#
+# 2026-11-15 → 12-06 之间，版本号冻在 0.4.1 三周，90 个提交（含整个多 Agent
+# 协作功能）一个都送不到用户：electron-updater 比版本号判定「已是最新」。
+# 当时那道漂移门禁的锚点有缺陷，恒放行 —— 于是没有任何人注意到。
+#
+# 现在每次提交后都查一次。**只提示不改文件**：post-commit 里动工作区会和
+# 用户后续的 add/commit 打架，也更难解释。想自动补，跑 `pnpm version:bump`。
+#
+# 用 dry-run 形态：能报出「该升到几号」，但不写 package.json。
+if [ -f "$(git rev-parse --show-toplevel)/scripts/bump-version.mjs" ]; then
+    bump=$(node "$(git rev-parse --show-toplevel)/scripts/bump-version.mjs" --dry-run 2>/dev/null)
+    case "$bump" in
+        *"→"*)
+            printf '\n\033[1;36m[git-hook] %s\033[0m\n' "$bump"
+            printf '           \033[1;36m补齐：pnpm version:bump，然后连同改动一起提交（否则打包会被漂移门禁拦住）\033[0m\n\n'
+            ;;
+    esac
+fi
+
 branch=$(git symbolic-ref --short HEAD 2>/dev/null) || exit 0
 upstream=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null)
 

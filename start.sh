@@ -30,11 +30,21 @@ info() { echo -e "${BLUE}▶${NC} $*"; }
 # ── 环境检查 ──────────────────────────────────────
 check_env() {
   if ! command -v node &>/dev/null; then
-    err "未找到 Node.js，请安装 Node >= 20"
+    err "未找到 Node.js，请安装 Node >= 22.13"
     exit 1
   fi
-  local v; v=$(node -v | sed 's/v//' | cut -d. -f1)
-  [[ "$v" -lt 20 ]] && { err "Node.js 版本过低 ($(node -v))，需要 >= 20"; exit 1; }
+  # 硬断言：pnpm 11 依赖 node:sqlite 内置模块（Node >= 22.13）。Node 20 下 pnpm 自身
+  # 以 ERR_UNKNOWN_BUILTIN_MODULE 崩溃，better-sqlite3 打开数据库直接 SIGSEGV(exit 139)。
+  # engines.node 只打 warning 不阻断，故此处必须硬拦，否则报错根因会被引到别处。
+  local v major minor
+  v=$(node -v | sed "s/v//")
+  major=$(echo "$v" | cut -d. -f1)
+  minor=$(echo "$v" | cut -d. -f2)
+  if [[ "$major" -lt 22 ]] || { [[ "$major" -eq 22 ]] && [[ "$minor" -lt 13 ]]; }; then
+    err "Node.js 版本过低 ($(node -v))，需要 >= 22.13（.nvmrc 建议 22）"
+    err "请先执行: nvm install 22 && nvm use 22"
+    exit 1
+  fi
   ok "Node.js $(node -v)"
 
   if ! command -v pnpm &>/dev/null; then

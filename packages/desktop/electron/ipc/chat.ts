@@ -89,7 +89,7 @@ import { staffModeRejection, staffRoundOpts } from './staff-session-opts';
 import { announceStaffMemory, announceStaffSameOrigin } from './staff-notices';
 import { ensureStaffArchive, migrateStaffArchiveOnce } from './staff-archive';
 import { recordUserMessage } from './chat-user-message';
-import type { ChatEvent } from './chat-events-type';
+import { withSessionId, type ChatEvent } from './chat-events-type';
 import { RunningRegistry, registerConcludeHandler, registerStopHandler } from './running-registry';
 import { getDb, requireDbReady, whenDbReady } from '../ipc-context';
 
@@ -98,9 +98,21 @@ const EVENT_CHANNEL = 'chat:event';
 /** 进行中的群聊：按窗口 id 记录，用于中断与防并发 */
 const running = new RunningRegistry();
 
-function emit(win: BrowserWindow, event: ChatEvent): void {
+/**
+ * 推一条事件给界面，并打上它所属的会话。
+ *
+ * 同一窗口只允许一轮在跑，但用户可以切去看别的群 —— 那一轮仍在后台继续，
+ * 事件照旧推到这个窗口。没有会话 id，渲染层就只能把「后台群刚说的话」
+ * 追加进当前打开的群，参谋群里出现 Gemini/GLM 就是这么来的（2026-12-05）。
+ * 因此 sessionId 不是可选装饰，是这条通道的隔离依据。
+ */
+function emit(win: BrowserWindow, event: ChatEvent, sessionId?: string): void {
   if (win.isDestroyed()) return;
-  win.webContents.send(EVENT_CHANNEL, event);
+  if (sessionId === undefined) {
+    win.webContents.send(EVENT_CHANNEL, event);
+    return;
+  }
+  win.webContents.send(EVENT_CHANNEL, withSessionId(event, sessionId));
 }
 
 /** 参与者与通道探测 */
@@ -229,6 +241,13 @@ interface SendContext {
   permission: ChatPermission;
   controller: AbortController;
   /**
+   * 已绑定本会话 id 的事件发射器。
+   *
+   * 不能让业务主体继续用模块级的 `emit`：那一份不知道这条事件属于谁，
+   * 用户在别的群里时会把后台发言推成一锅（2026-12-05 报障）。
+   */
+  emit: (win: BrowserWindow, event: ChatEvent) => void;
+  /**
    * 本轮序号（用户触发轮）。由 handler 在开跑前算定并传进来：
    * 同一份判据既用于轮次上限拦截，也用于提示词判断「收束轮」，
    * 两处各算一次会出现「拦截说第 10 轮、提示词说第 9 轮」的漂移。
@@ -346,7 +365,7 @@ async function planStaffSend(
   ctx: SendContext,
   agents: readonly ChatAgent[],
 ): Promise<StaffSendPlan> {
-  const { db, win, payload, staffSession, text } = ctx;
+  const { db, win, payload, staffSession, text, emit } = ctx;
   const staffOpts = await staffRoundOpts(db, staffSession, payload.sessionId, text);
   announceStaffSameOrigin({ emit, win, db, sessionId: payload.sessionId, isStaff: staffSession });
   const plan = planSpeakers({
@@ -363,7 +382,7 @@ async function planStaffSend(
 async function handleSend(
   ctx: SendContext,
 ): Promise<{ ok: true; userMessage: ChatMessage } | { ok: false; error: string }> {
-  const { db, win, payload, attachments, permission, controller, mcp, startingRound, roundCap } =
+  const { db, win, payload, attachments, permission, controller, mcp, startingRound, roundCap, emit } =
     ctx;
   const { text } = ctx;
   const session = getChatSession(db, payload.sessionId);
@@ -597,6 +616,11 @@ function registerSendIpc(): void {
     // 既浪费一次写盘，也会让参谋的提示词里出现一段它不该看到的工具说明。
     const mcp = staffSession ? undefined : await prepareRoundMcp(permission);
 
+    // 本轮的所有事件都绑定到这条会话：用户中途切去看别的群时，
+    // 渲染层才能认出「这些发言不属于当前打开的会话」而不画进去。
+    const emitForSession = (target: BrowserWindow, e: ChatEvent) =>
+      emit(target, e, payload.sessionId);
+
     try {
       return await handleSend({
         db,
@@ -610,6 +634,7 @@ function registerSendIpc(): void {
         roundCap,
         staffSession,
         mcp,
+        emit: emitForSession,
       });
     } catch (err) {
       // 落库或校验阶段抛错时必须释放登记，否则该窗口再也发不了言

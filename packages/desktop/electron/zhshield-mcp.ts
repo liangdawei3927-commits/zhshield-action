@@ -396,6 +396,30 @@ server.registerResource(
 // 传入 exposes 作为档位门控：只讨论档下这两件根本不注册。
 registerAcceptanceTools(server, { scanRefactorReport, runCli }, exposes);
 
+/**
+ * 父进程（各家 CLI）关闭 stdin 或被杀时，MCP server 必须跟着退出。
+ *
+ * 原先只连 transport、不处理退出：OpenCode 跑完一轮后 CLI 等 MCP 子进程结束，
+ * 而 MCP 子进程等 stdin 上永远不会再来的消息 —— 两边互等，`opencode run`
+ * 永不退出，应用只能等 180s 判「响应超时」。2026-12-05 实测一条进程挂了 6 小时。
+ *
+ * stdin 的 `end`/`close` 是父进程关闭管道的可靠信号；SIGTERM/SIGINT 覆盖
+ * 主动杀进程；watchdog 兜底父进程被 SIGKILL 后 ppid 变成 1 的情形。
+ */
+function installShutdownHandlers(): void {
+  const shutdown = () => process.exit(0);
+  process.stdin.once('end', shutdown);
+  process.stdin.once('close', shutdown);
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
+  const watchdog = setInterval(() => {
+    if (process.ppid === 1) shutdown();
+  }, 5_000);
+  // 不能因为这个兜底定时器把进程钉住：正常运行时它不该是「活着的理由」
+  watchdog.unref();
+}
+installShutdownHandlers();
+
 async function main(): Promise<void> {
   const transport = new StdioServerTransport();
   await server.connect(transport);

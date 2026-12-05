@@ -487,6 +487,13 @@ export async function runChannelLines<S>(opts: SpawnBase & {
   };
   authHint?: (haystack: string, bin: string) => string | null | Promise<string | null>;
   forceFail?: (state: S) => string | null;
+  /**
+   * 是否已经收到「本轮完成」信号。
+   *
+   * 用来区分两种超时：模型已经说完、但 CLI 进程没退出（可安全收尾），
+   * 和真的没有响应（必须报超时）。OpenCode 用 `step_finish` 标记完成。
+   */
+  isComplete?: (state: S) => boolean;
   /** 单次发言超时；缺省按讨论档（180s）。写档由调用方放宽到 10 分钟 */
   timeoutMs?: number;
   onTool?: (call: ToolCall) => void;
@@ -536,6 +543,7 @@ export async function runChannelLines<S>(opts: SpawnBase & {
     timeoutMs: opts.timeoutMs ?? CALL_TIMEOUT_MS,
     authHint: opts.authHint,
     forceFail: opts.forceFail,
+    isComplete: opts.isComplete,
   });
 }
 /**
@@ -593,6 +601,8 @@ export async function finishChannelRun<S>(opts: {
    * 两种文案与用户该做的事完全不同，混成一个回调会逼着实现里写分支。
    */
   forceFail?: (state: S) => string | null;
+  /** 收到完成信号时，超时只意味着「进程没退」，不意味着「没回答」 */
+  isComplete?: (state: S) => boolean;
   /** 本次调用的超时上限：只用来把「超时了多少秒」说准 */
   timeoutMs?: number;
 }): Promise<ChannelRunResult> {
@@ -608,13 +618,13 @@ export async function finishChannelRun<S>(opts: {
 
   const procErr = describeProcessFailure(raw, { bin, label, envVar, timeoutMs: opts.timeoutMs });
   if (procErr) {
-    // 超时不该只说「超时」：会话钥匙通常还在（`--session-id` 是我们生成的），
-    // 用户看到一句干巴巴的超时只会以为整轮白跑，然后放弃这个任务。
-    const tip =
-      raw.timedOut && base.sessionId !== null
-        ? `${procErr}。本轮已中止，会话仍在 —— 回复「继续」可从断点接着做`
-        : procErr;
-    return failedResult({ ...base, text, error: tip });
+    // 模型已经说完（有完成信号 + 正文），只是 CLI 因 MCP 孙进程没退 ——
+    // 这不是「没回答」，而是「进程没散场」。按成功收尾，别把已产出的正文
+    // 降级成一条「响应超时」的占位，用户会以为整轮白跑。
+    if (raw.timedOut && text !== '' && (opts.isComplete?.(state) ?? false)) {
+      return { ok: true, text, ...base };
+    }
+    return failedResult({ ...base, text, error: timeoutTip(raw, base, procErr) });
   }
 
   // 认证问题优先于「正文为空」：未登录时正文必然为空，
@@ -634,6 +644,25 @@ export async function finishChannelRun<S>(opts: {
   const stderr = raw.stderr.trim();
   const reason = m.error ?? (stderr !== '' ? stderr : `${label} 退出码 ${raw.code}`);
   return failedResult({ ...base, error: reason });
+}
+
+/**
+ * 失败原因里那句「超时」该怎么写。
+ *
+ * 超时不该只说「超时」：会话钥匙通常还在（`--session-id` 是我们生成的），
+ * 用户看到一句干巴巴的超时只会以为整轮白跑，然后放弃这个任务。
+ *
+ * 抽成独立函数是为了让 `finishChannelRun` 守住 80 行门禁 —— 这段文案
+ * 本来就与「拿正文 / 判成功」是两件事。
+ */
+function timeoutTip(
+  raw: { timedOut: boolean },
+  base: { sessionId: string | null },
+  procErr: string,
+): string {
+  return raw.timedOut && base.sessionId !== null
+    ? `${procErr}。本轮已中止，会话仍在 —— 回复「继续」可从断点接着做`
+    : procErr;
 }
 /**
  * 通道规格（`defineAgentChannel` 的入参）。
@@ -686,6 +715,13 @@ export interface ChannelSpec<S> {
   };
   authHint?: (haystack: string, bin: string) => string | null | Promise<string | null>;
   forceFail?: (state: S) => string | null;
+  /**
+   * 是否已经收到本轮的完成信号。
+   *
+   * 例如 OpenCode 的 `step_finish`：有它 + 有正文，说明模型已经说完，
+   * 即使 CLI 因 MCP 子进程没退出，也不该把整轮判成「响应超时」。
+   */
+  isComplete?: (state: S) => boolean;
   /** 自定义探测（默认跑 `--version`） */
   probe?: () => Promise<ChannelProbe>;
   /**
@@ -768,6 +804,7 @@ export function defineAgentChannel<S>(spec: ChannelSpec<S>): AgentChannel {
       read: spec.read,
       authHint: spec.authHint,
       forceFail: spec.forceFail,
+      isComplete: spec.isComplete,
     };
   }
 

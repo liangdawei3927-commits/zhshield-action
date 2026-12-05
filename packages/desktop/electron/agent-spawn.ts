@@ -40,6 +40,46 @@ export interface RunChildResult {
 }
 
 /**
+ * 当前进程起过的子进程组：应用退出时统一清理。
+ *
+ * 只记 PID，不记句柄：`process.once('exit')` 里只能做同步操作，
+ * 而句柄在 finish 里会被释放。按 PID 杀进程组是同步的，够用。
+ */
+const activeGroups = new Set<number>();
+
+/**
+ * 杀整个进程组，而不只是直接子进程。
+ *
+ * OpenCode / Claude 这类 CLI 会再拉起 MCP server 等孙进程；只杀直接子进程
+ * 会留下一串孤儿，后续调用继续被它们拖住 —— 2026-12-05 实测一条
+ * `opencode run` 和它的 `zhshield-mcp.js` 挂了 6 小时 23 分。
+ *
+ * 子进程以 `detached: true` 起，PID 就是进程组 id，故 `-pid` 能一次清掉。
+ * 非 POSIX 平台没有这个语义，退回直接杀子进程。
+ */
+function killProcessGroup(pid: number): void {
+  if (pid <= 0) return;
+  if (process.platform !== 'win32') {
+    try {
+      process.kill(-pid, 'SIGKILL');
+      return;
+    } catch {
+      /* 进程组可能已退出，退回单进程 */
+    }
+  }
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    /* 已退出 */
+  }
+}
+
+// 应用正常退出/被信号杀掉时，把还在跑的 CLI 与其孙进程一起带走。
+process.once('exit', () => {
+  for (const pid of activeGroups) killProcessGroup(pid);
+});
+
+/**
  * 启动子进程并收集输出。
  *
  * stdout/stderr **分开收集**：CLI 的告警（如计费提示）会混进 stdout，
@@ -54,11 +94,14 @@ export function runChild(opts: RunChildOptions): Promise<RunChildResult> {
     let settled = false;
     // 用 const 存句柄：finish 里要 clearTimeout，故先声明再赋值需用闭包捕获
     const timerRef: { current?: ReturnType<typeof setTimeout> } = {};
+    // 同样用 ref 存 PID：spawn 在 finish 之后才赋值，闭包读取不能依赖赋值时序
+    const pidRef: { current: number } = { current: 0 };
 
     const finish = (r: RunChildResult) => {
       if (settled) return;
       settled = true;
       if (timerRef.current) clearTimeout(timerRef.current);
+      if (pidRef.current > 0) activeGroups.delete(pidRef.current);
       resolve(r);
     };
 
@@ -68,6 +111,9 @@ export function runChild(opts: RunChildOptions): Promise<RunChildResult> {
         cwd: opts.cwd,
         stdio: ['ignore', 'pipe', 'pipe'],
         signal: opts.signal,
+        // 独立进程组：超时/退出时按 -pid 一次清掉 CLI 拉起的 MCP 孙进程。
+        // Windows 的 detached 是「开新控制台」，语义不同，故只在 POSIX 用。
+        detached: process.platform !== 'win32',
         // 只给本子进程追加变量：改 process.env 会漏给同进程的其他 spawn，
         // 而 GEMINI_CLI_TRUST_WORKSPACE 这种开关一旦全局生效就收不回来了
         env: opts.env ? { ...process.env, ...opts.env } : process.env,
@@ -77,13 +123,17 @@ export function runChild(opts: RunChildOptions): Promise<RunChildResult> {
       return finish({ code: null, stdout: '', stderr: '', timedOut: false, spawnError });
     }
 
+    pidRef.current = child.pid ?? 0;
+    if (pidRef.current > 0) activeGroups.add(pidRef.current);
+
+    // spawn 的 signal 选项只杀直接子进程；这里再补一刀进程组，
+    // 否则用户点「停止」后，CLI 拉起的 MCP server 仍会留在后台。
+    opts.signal?.addEventListener('abort', () => killProcessGroup(pidRef.current), { once: true });
+    if (opts.signal?.aborted) killProcessGroup(pidRef.current);
+
     timerRef.current = setTimeout(() => {
       timedOut = true;
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        /* 进程可能已退出 */
-      }
+      killProcessGroup(pidRef.current);
       finish({ code: null, stdout, stderr, timedOut: true });
     }, opts.timeoutMs);
 
@@ -99,12 +149,15 @@ export function runChild(opts: RunChildOptions): Promise<RunChildResult> {
     child.on('error', (err) => {
       // 超时也会触发 error（SIGKILL 后），此时已有结论，不覆盖
       if (timedOut) return;
+      killProcessGroup(pidRef.current);
       const spawnError = err instanceof Error ? err : new Error(String(err));
       finish({ code: null, stdout, stderr, timedOut: false, spawnError });
     });
 
     child.on('close', (code) => {
       if (timedOut) return;
+      // 正常退出也要清孙进程：CLI 先退出、MCP server 后挂住是实测过的形态
+      killProcessGroup(pidRef.current);
       finish({ code, stdout, stderr, timedOut: false });
     });
   });

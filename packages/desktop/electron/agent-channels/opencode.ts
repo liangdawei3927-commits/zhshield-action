@@ -53,10 +53,17 @@ export interface OpencodeState {
   costUsd: number;
   /** 最后一条 error 事件（正文为空时才拿来当失败原因） */
   error: string | null;
+  /**
+   * 收到过几次 `step_finish`。
+   *
+   * 用来区分「模型说完但 CLI 没退出」与「真的没响应」：前者有正文 + 完成事件，
+   * 应用可以按成功收尾；后者只能报超时。2026-12-05 的 OpenCode 超时就是前者。
+   */
+  stepsFinished: number;
 }
 
 export function emptyOpencodeState(sessionId: string | null = null): OpencodeState {
-  return { sessionId, segments: [], tokens: 0, costUsd: 0, error: null };
+  return { sessionId, segments: [], tokens: 0, costUsd: 0, error: null, stepsFinished: 0 };
 }
 
 /** 把分段拼成完整台词（导出的判据是「拼出来的串」，不是分段数组） */
@@ -98,6 +105,7 @@ function consumeTextPart(rec: Record<string, unknown>, state: OpencodeState): vo
 
 /** `step_finish` 事件：token 与花费（一次回答可能有多个 step，累加） */
 function consumeStepFinish(rec: Record<string, unknown>, state: OpencodeState): void {
+  state.stepsFinished += 1;
   const part = rec.part as Record<string, unknown> | undefined;
   const tokens = part?.tokens as Record<string, unknown> | undefined;
   const total = typeof tokens?.total === 'number' ? tokens.total : 0;
@@ -156,6 +164,8 @@ export const opencodeChannel: AgentChannel = defineAgentChannel<OpencodeState>({
   envFor: (o) => mcpEnvFor('opencode', o.mcp),
   consumeLine: consumeOpencodeEvent,
   readText: opencodeText,
+  // 有 step_finish + 正文 = 模型已说完；CLI 没退不能把整轮判成「没回答」
+  isComplete: (s) => s.stepsFinished > 0,
   read: (s) => ({
     text: opencodeText(s),
     sessionId: s.sessionId,

@@ -87,6 +87,27 @@ export type ProgressMap = Record<string, ToolProgressItem[]>;
  */
 const PROGRESS_CAP = 200;
 
+/**
+ * 一条推送事件该怎么处理：写进当前视图 / 只刷新侧栏 / 直接丢掉。
+ *
+ * 后台会话（用户切走了但那一轮还在跑）的事件必须挡住：它们属于另一个
+ * 话题的消息、费用与运行状态，混进来就是「参谋群里冒出 Gemini/GLM」。
+ * 但它的 `agent-done` / `round-done` 仍要刷新侧栏，否则用户切回来时
+ * 会话列表停在旧摘要、红点也不更新。
+ *
+ * 没有 sessionId 的事件一律不写视图（主进程现在每条都带，缺了就是漏绑）。
+ */
+export type EventViewScope = 'apply' | 'refresh-sessions' | 'ignore';
+
+export function eventViewScope(
+  e: ChatEventPayload,
+  activeSessionId: string | null,
+): EventViewScope {
+  if (activeSessionId !== null && e.sessionId === activeSessionId) return 'apply';
+  if (e.type === 'agent-done' || e.type === 'round-done') return 'refresh-sessions';
+  return 'ignore';
+}
+
 /** 清掉某个角色的流式临时内容 */
 function dropStreaming(prev: StreamingMap, key: string): StreamingMap {
   const next = { ...prev };

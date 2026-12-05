@@ -27,6 +27,20 @@ export interface AgentEventBase {
 /** 一次工具调用的五类归一化：界面只按这五类打标签与配色 */
 export type ToolProgressKind = 'read' | 'edit' | 'run' | 'search' | 'other';
 
+/** 已绑定会话的事件：这是真正上线的那一份形状 */
+export type ScopedChatEvent = ChatEvent & { sessionId: string };
+
+/**
+ * 给事件打上所属会话。
+ *
+ * 主进程按窗口推事件，用户切群后后台那一轮仍在跑；渲染层靠这个字段
+ * 判断「该不该写进当前打开的会话」。缺了它，参谋视图里会出现技术部
+ * 正在说的话（2026-12-05 报障）。
+ */
+export function withSessionId(event: ChatEvent, sessionId: string): ScopedChatEvent {
+  return { ...event, sessionId };
+}
+
 export type ChatEvent =
   | ({ type: 'agent-start' } & AgentEventBase)
   | ({

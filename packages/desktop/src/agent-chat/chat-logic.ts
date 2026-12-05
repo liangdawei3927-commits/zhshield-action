@@ -206,6 +206,7 @@ function useChatEffects(
   const probe = useChannelProbe(getBridge, setChannels);
   useChatEventSubscription({
     getBridge,
+    activeIdRef: store.activeIdRef,
     setStreaming,
     setThinking,
     setMessages,

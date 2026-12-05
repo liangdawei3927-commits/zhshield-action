@@ -14,7 +14,7 @@ import type {
 import type { ChatMessage } from './chat-core';
 import type { HandoffProposal } from './chat-handoff';
 import type { ProfileProposal } from './chat-profile';
-import { applyChatEvent, type ProgressMap, type TodoMap } from './chat-events';
+import { applyChatEvent, eventViewScope, type ProgressMap, type TodoMap } from './chat-events';
 import type { AgentStatusMap } from './agent-status';
 
 /** 流式正文表：agentKey → 当前未完成的那段文字（与 chat-logic 的 StreamingMap 同构） */
@@ -37,6 +37,11 @@ export interface SubscriptionBridge {
 export interface ChatSubscriptionDeps {
   /** 取当前可用的桥；返回 null 表示未启用 */
   getBridge: () => SubscriptionBridge | null;
+  /**
+   * 当前打开的会话 id（ref 保证回调里读到的是切群后的最新值，
+   * 而不是订阅建立时闭包里的旧值）。
+   */
+  activeIdRef: React.MutableRefObject<string | null>;
   setStreaming: React.Dispatch<React.SetStateAction<StreamingMap>>;
   setThinking: React.Dispatch<React.SetStateAction<{ key: string; name: string } | null>>;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
@@ -232,6 +237,7 @@ export function useChannelProbe(
 export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
   const {
     getBridge,
+    activeIdRef,
     setStreaming,
     setThinking,
     setMessages,
@@ -255,7 +261,16 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
     if (!bridge) return;
 
     return bridge.onEvent((raw) => {
-      applyChatEvent(raw as ChatEventPayload, {
+      const event = raw as ChatEventPayload;
+      // 后台群还在跑：它的发言、费用、轮次都只属于那个会话。
+      // 用户现在看的是别的群，写进来就是凭空冒出的「自动发言」（2026-12-05）。
+      const scope = eventViewScope(event, activeIdRef.current);
+      if (scope === 'refresh-sessions') {
+        void loadSessions();
+        return;
+      }
+      if (scope === 'ignore') return;
+      applyChatEvent(event, {
         setStreaming,
         setThinking,
         appendMessage: (m) => setMessages((prev) => [...prev, m]),
@@ -276,6 +291,7 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
     });
   }, [
     getBridge,
+    activeIdRef,
     loadSessions,
     setStreaming,
     setThinking,

@@ -39,6 +39,14 @@ fi
 step "环境检查..."
 if ! command -v node &>/dev/null; then err "未找到 Node.js (需 >= 22.13)"; exit 1; fi
 if ! command -v pnpm &>/dev/null; then err "未找到 pnpm (需 >= 9, 建议 11)"; exit 1; fi
+# better-sqlite3@13 要求 node >= 22：低版本加载原生模块会直接段错误（exit 139），
+# 表现为 vitest worker 无输出崩溃，极易误判成代码缺陷。这里显式拦下。
+NODE_MAJOR=$(node -p 'process.versions.node.split(".")[0]')
+NODE_MINOR=$(node -p 'process.versions.node.split(".")[1]')
+if [ "$NODE_MAJOR" -lt 22 ] || { [ "$NODE_MAJOR" -eq 22 ] && [ "$NODE_MINOR" -lt 13 ]; }; then
+  err "Node $(node -v) 过低（需 >= 22.13）：better-sqlite3@13 会段错误；请 nvm use 24（见 .nvmrc）"
+  exit 1
+fi
 ok "node $(node -v) / pnpm $(pnpm -v)"
 
 # ── 1. 冻结安装 ───────────────────────────────────

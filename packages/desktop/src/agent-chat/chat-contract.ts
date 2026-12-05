@@ -230,6 +230,14 @@ export interface ChannelProbeInfo extends ChannelProbeResult {
  */
 export interface ChatEventPayload {
   type: string;
+  /**
+   * 这条事件所属的会话。
+   *
+   * 主进程按窗口推送，而窗口里可以切到别的群；后台那一轮仍在跑。
+   * 渲染层必须靠它把事件交给**对应的会话**，否则参谋视图里会出现
+   * 技术部正在说的话（2026-12-05 报障）。
+   */
+  sessionId?: string;
   agentKey?: string;
   name?: string;
   provider?: string;

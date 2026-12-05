@@ -13,7 +13,8 @@
  *    把一个不存在的 server 注册进去，启动即失败。
  * 4. **Codex 的 `args` 必须是 JSON 数组字面量**：`-c` 按 TOML 解析，
  *    写成字符串会让它把整个数组当成一个参数名。
- * 5. **asar 路径必须换 `app.asar.unpacked`**：不换会拿到「文件存在但无法执行」
+ * 5. **asar 路径必须保持在 asar 内**：换 `app.asar.unpacked` 会让服务器
+ *    找不到 `@zh/i18n`，启动即失败
  *    的 asar 内部路径，子进程 spawn 失败。
  *
  * 全程不发真实请求，只断言参数与配置文件内容。
@@ -129,7 +130,7 @@ describe('canInjectMcp：只对实测通过的家开启', () => {
 
 // ─────────────────────────── server 路径 ───────────────────────────
 
-describe('resolveMcpServerPath：asar 内路径必须换 unpacked', () => {
+describe('resolveMcpServerPath：打包路径保持在 asar 内', () => {
   const orig = process.env.ZH_SHIELD_MCP_PATH;
 
   afterEach(() => {
@@ -137,16 +138,17 @@ describe('resolveMcpServerPath：asar 内路径必须换 unpacked', () => {
     else process.env.ZH_SHIELD_MCP_PATH = orig;
   });
 
-  it('打包态的 app.asar 换成 app.asar.unpacked', () => {
-    // 不换会得到一个「文件在 asar 里存在、但子进程无法执行」的路径，
-    // 表现为 spawn 成功却立刻退出，错误信息还指向另一个文件
+  it('打包态的 app.asar 路径保持不变（unpacked 会丢 workspace 包）', () => {
+    // 服务器由 Electron 二进制以 ELECTRON_RUN_AS_NODE=1 启动，能读 asar，
+    // 也能沿目录找到 app.asar/node_modules/@zh/i18n。
+    // 换到 app.asar.unpacked 后，@zh/i18n 不在那条目录链上，server 起不来。
     const p = resolveMcpServerPath(
       '/Applications/Zh.app/Contents/Resources/app.asar/dist-electron',
     );
     expect(p).toBe(
-      '/Applications/Zh.app/Contents/Resources/app.asar.unpacked/dist-electron/zhshield-mcp.js',
+      '/Applications/Zh.app/Contents/Resources/app.asar/dist-electron/zhshield-mcp.js',
     );
-    expect(p).not.toContain('app.asar/');
+    expect(p).not.toContain('app.asar.unpacked');
   });
 
   it('开发态路径原样拼接', () => {
@@ -249,24 +251,35 @@ describe('mcpEnvFor：档位必须同步进子进程 env', () => {
 describe('配置文件内容：键名各家不同', () => {
   it('Claude 风格用 mcpServers 键', () => {
     const parsed = JSON.parse(buildMcpConfigContent('/x/zhshield-mcp.js')) as {
-      mcpServers: Record<string, { command: string; args: string[] }>;
+      mcpServers: Record<string, { command: string; args: string[]; env?: Record<string, string> }>;
     };
     expect(Object.keys(parsed.mcpServers)).toEqual(['zhshield']);
     expect(parsed.mcpServers.zhshield?.args).toEqual(['/x/zhshield-mcp.js']);
     // command 用当前可执行文件，保证与主进程同一个 node / Electron 运行时
     expect(parsed.mcpServers.zhshield?.command).toBe(process.execPath);
+    // Electron 二进制必须以 Node 模式起 MCP，否则会开 GUI、握手永远等不到
+    expect(parsed.mcpServers.zhshield?.env).toEqual({ ELECTRON_RUN_AS_NODE: '1' });
   });
 
   it('OpenCode 风格用 mcp 键，且 command 是数组', () => {
     // 实测确认：OpenCode 的键名与结构与 Claude 完全不同，
     // 用 Claude 格式喂给 OpenCode 会被静默忽略（连报错都没有）
     const parsed = JSON.parse(opencodeConfigContent('/x/zhshield-mcp.js')) as {
-      mcp: Record<string, { type: string; command: string[]; enabled: boolean }>;
+      mcp: Record<
+        string,
+        {
+          type: string;
+          command: string[];
+          enabled: boolean;
+          environment?: Record<string, string>;
+        }
+      >;
     };
     expect(Object.keys(parsed.mcp)).toEqual(['zhshield']);
     expect(parsed.mcp.zhshield?.type).toBe('local');
     expect(parsed.mcp.zhshield?.command).toEqual([process.execPath, '/x/zhshield-mcp.js']);
     expect(parsed.mcp.zhshield?.enabled).toBe(true);
+    expect(parsed.mcp.zhshield?.environment).toEqual({ ELECTRON_RUN_AS_NODE: '1' });
   });
 });
 

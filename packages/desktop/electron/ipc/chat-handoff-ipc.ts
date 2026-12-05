@@ -85,7 +85,8 @@ export function handoffChainOf(db: Db, sessionId: string): readonly HandoffLink[
 /** 交接确认所需的注入依赖（都来自 `chat.ts`，避免两处各建一份） */
 export interface HandoffIpcDeps {
   running: RunningRegistry;
-  emit: (win: BrowserWindow, e: ChatEvent) => void;
+  /** 第三个参数是这条事件所属的会话；渲染层靠它隔离后台群正在跑的轮次 */
+  emit: (win: BrowserWindow, e: ChatEvent, sessionId?: string) => void;
   /** 落盘 MCP 配置；失败时内部降级，不抛错 */
   prepareMcp: (permission: ReturnType<typeof normalizeChatPermission>) => Promise<{
     prepared: PreparedMcp;
@@ -224,6 +225,10 @@ async function handleConfirmHandoff(
   const controller = deps.running.start(win.id, payload.sessionId);
   if (!controller) return { ok: false, error: '上一轮还在进行，请稍候或先停止' };
 
+  // 确认轮的事件同样要归属到这条会话：用户切群时不能画进别的群
+  const emitForSession = (target: BrowserWindow, e: ChatEvent) =>
+    deps.emit(target, e, payload.sessionId);
+
   const permission = normalizeChatPermission(payload.permission);
   // 先记账再开跑：即使这一轮抛错，「这次交接已经发生过」也不该被抹掉
   appendChatHandoffLink(db, {
@@ -251,7 +256,7 @@ async function handleConfirmHandoff(
       handoff: { fromName: from.name, reason: handoff.reason, next: handoff.next },
       announcement: deps.announcementOf(db, session.group_id),
       mcp,
-      emit: deps.emit,
+      emit: emitForSession,
     });
     if (!controller.signal.aborted) {
       reportConfirmRound(
@@ -263,7 +268,7 @@ async function handleConfirmHandoff(
           round: startingRound,
           cap: roundCap,
           agents,
-          emit: deps.emit,
+          emit: emitForSession,
         },
         summary,
       );

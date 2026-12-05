@@ -60,10 +60,14 @@ export function canInjectMcp(provider: string, configPath: string | null): boole
 /**
  * MCP server 的绝对路径。
  *
- * `__dirname` 在打包后指向 `app.asar/dist-electron`，而 `asarUnpack` 会把
- * `zhshield-mcp.js` 解到 `app.asar.unpacked/dist-electron`。换掉这段前缀
- * 是 Electron 的标准做法；不换会得到一个「文件存在但子进程无法执行」的
- * asar 内部路径。
+ * 打包后 `__dirname` 指向 `app.asar/dist-electron`。这里**保留 asar 路径**，
+ * 不要换成 `app.asar.unpacked`：server 是独立 Node 进程，模块解析要沿目录
+ * 找到 `app.asar/node_modules`；换到 unpacked 后 `@zh/i18n` 这类 workspace
+ * 包会找不到，server 启动即报 `Cannot find module '@zh/i18n'`，OpenCode
+ * 会卡在 MCP 初始化直到 180s 超时（2026-12-05 实测）。
+ *
+ * Electron 二进制以 `ELECTRON_RUN_AS_NODE=1` 运行时能读 asar 内部路径，
+ * 也能完成上述模块解析；这条环境变量已由各家的 MCP 配置一并注入。
  *
  * 允许 `ZH_SHIELD_MCP_PATH` 覆盖：开发态与测试不必依赖真实构建产物，
  * 也便于用户在非标准安装布局下手动指定。
@@ -72,8 +76,7 @@ export function resolveMcpServerPath(dirname: string): string {
   const override = process.env.ZH_SHIELD_MCP_PATH?.trim();
   if (override) return override;
 
-  const raw = `${dirname}/zhshield-mcp.js`;
-  return raw.includes('app.asar') ? raw.replace('app.asar', 'app.asar.unpacked') : raw;
+  return `${dirname}/zhshield-mcp.js`;
 }
 
 /** 写入 MCP 配置文件的完整内容（Claude / CodeBuddy 风格的 JSON） */
@@ -86,6 +89,9 @@ export function buildMcpConfigContent(serverPath: string): string {
         zhshield: {
           command: process.execPath,
           args: [serverPath],
+          // 打包后 process.execPath 是 Electron 二进制；不带这个变量会按 GUI 启动，
+          // MCP 握手永远等不到，CLI 只能挂到超时。
+          env: { ELECTRON_RUN_AS_NODE: '1' },
         },
       },
     },
@@ -103,6 +109,9 @@ export function opencodeConfigContent(serverPath: string): string {
           type: 'local',
           command: [process.execPath, serverPath],
           enabled: true,
+          // 同 Claude 风格：确保 Electron 二进制以 Node 模式跑 MCP server，
+          // 否则它会尝试开 GUI，OpenCode 一直等 MCP 握手直到 180s 超时。
+          environment: { ELECTRON_RUN_AS_NODE: '1' },
         },
       },
     },

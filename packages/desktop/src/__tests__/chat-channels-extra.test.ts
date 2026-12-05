@@ -170,6 +170,8 @@ describe('OpenCode 通道：输出解析', () => {
     consumeOpencodeEvent(ev(500, 0.02), s);
     expect(s.tokens).toBe(8500);
     expect(s.costUsd).toBeCloseTo(0.03);
+    // 每次 step_finish 都记完成次数：超时收尾靠它判断「模型是否已说完」
+    expect(s.stepsFinished).toBe(2);
   });
 
   it('免费模型 cost 为 0 时如实记 0（不编数）', () => {

@@ -387,3 +387,120 @@ describe('自动续跑循环：交接提案', () => {
     expect(events.some((e) => e.type === 'handoff-proposed')).toBe(true);
   });
 });
+
+/**
+ * 流水线档在**循环层**的行为。
+ *
+ * 与 `chat-pipeline.test.ts` 的分工：那份锁的是 `pipelineStopAfter` 这个纯函数，
+ * 这份锁的是「循环真的按它停」。这两者可以各走各的 —— 曾经交流/辩论的纯策略函数
+ * 全绿而循环把收束轮写进了 `round_seq`，纯函数测试一点看不出来。流水线的风险
+ * 形态不同但同样真实：`stopByPipeline` 若被挪到交接判断之后，审查者给出 PASS
+ * 的那一轮会先被判成「有交接」而停下等确认，验收永远收不了工，而纯函数测试照样全绿。
+ */
+describe('自动续跑循环：流水线', () => {
+  const executor = {
+    key: 'codex',
+    name: 'Codex',
+    provider: 'codex',
+    duty: '',
+    systemPrompt: '',
+    sessionId: null,
+    role: 'executor' as const,
+  };
+  const reviewer = {
+    key: 'claude',
+    name: 'Claude',
+    provider: 'claude',
+    duty: '',
+    systemPrompt: '',
+    sessionId: null,
+    role: 'reviewer' as const,
+  };
+
+  /** 本步是执行者在写、审查者在群里等着被交接 */
+  function pipelineOpts() {
+    return makeOpts('pipeline', { speakers: [executor], handoffChain: [] });
+  }
+
+  it('验收通过即停：给出 VERDICT: PASS 的那一轮之后不再开新步', async () => {
+    hoisted.produce = () => summaryOf([msg('执行完毕。\nVERDICT: PASS')]);
+    const { arg, events } = pipelineOpts();
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls).toHaveLength(1);
+    expect(hoisted.roundWrites).toEqual([1]);
+    const notes = events.filter((e) => e.type === 'round-phase' && e.note);
+    expect(notes.some((e) => e.note?.includes('验收通过'))).toBe(true);
+  });
+
+  it('没有验收结论不算通过：继续跑，而不是一轮就收工', async () => {
+    hoisted.produce = () => summaryOf([msg('我先看了看代码。')]);
+    const { arg, events } = pipelineOpts();
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls.length).toBeGreaterThan(1);
+    // 每一续跑都说明「为什么还要再跑」：没有 VERDICT 标记按未通过处理
+    const notes = events.filter((e) => e.type === 'round-phase' && e.note);
+    expect(notes.some((e) => e.note?.includes('VERDICT'))).toBe(true);
+    expect(hoisted.roundWrites[0]).toBe(1);
+  });
+
+  it('验收不通过：带理由继续，理由出现在轮次说明里', async () => {
+    let n = 0;
+    hoisted.produce = () => {
+      n += 1;
+      return summaryOf([msg(n === 1 ? '改了一半。\nVERDICT: FAIL 登录未接通' : '补完了。\nVERDICT: PASS')]);
+    };
+    const { arg, events } = pipelineOpts();
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls).toHaveLength(2);
+    const notes = events.filter((e) => e.type === 'round-phase' && e.note).map((e) => e.note ?? '');
+    expect(notes.some((t) => t.includes('登录未接通'))).toBe(true);
+    expect(notes.some((t) => t.includes('验收通过'))).toBe(true);
+  });
+
+  it('流水线不受 10 轮封顶：跑过第 10 步仍继续，直到 40 步保险', async () => {
+    hoisted.produce = () => summaryOf([msg('还在做。')]);
+    const { arg } = pipelineOpts();
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls.length).toBe(40);
+    // 第 10 步之后的轮次序号照写，没有被 10 轮封顶截断
+    expect(hoisted.roundWrites[9]).toBe(10);
+    expect(hoisted.roundWrites.at(-1)).toBe(40);
+  });
+
+  it('执行者交接后停下等确认：循环不会自己跨到验收步', async () => {
+    // 发言归属必须是执行者：交接校验按消息的 agentKey 认发起人，
+    // 桩里写成 claude 会被判「交给自己」
+    hoisted.produce = () =>
+      summaryOf([
+        { ...msg('改完了。\nHANDOFF: Claude | 已完成登录改造 | 请验收'), agentKey: 'codex', name: 'Codex' },
+      ]);
+    const { arg, events } = makeOpts('pipeline', { speakers: [executor] });
+    // 目标审查者必须在全员名单里才通得过校验（本轮 speakers 只有执行者）
+    arg.groupAgents = [executor, reviewer];
+    await runAutoDiscussion(arg);
+    expect(hoisted.calls).toHaveLength(1);
+    const props = events.filter((e) => e.type === 'handoff-proposed');
+    expect(props).toHaveLength(1);
+    expect(props[0].proposal?.targetKey).toBe('claude');
+    expect(props[0].proposal?.requiresConfirm).toBe(false);
+  });
+
+  it('流水线不跑收敛判定模型（判定只服务辩论 / 反驳）', async () => {
+    // 判定队列里放满「无新增」：若流水线误用了判定，会提前收束
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '没有新论据' },
+      { hasNewEvidence: false, reason: '没有新论据' },
+    ];
+    hoisted.produce = () => summaryOf([msg('继续。')]);
+    const { arg } = pipelineOpts();
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    // 判定者一次都没被消费
+    expect(hoisted.verdicts).toHaveLength(2);
+    expect(calls.length).toBe(40);
+  });
+});

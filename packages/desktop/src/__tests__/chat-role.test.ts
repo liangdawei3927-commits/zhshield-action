@@ -10,6 +10,7 @@ import {
   CHAT_AGENT_ROLE_SPECS,
   DEFAULT_CHAT_AGENT_ROLE,
   chatAgentRoleLabel,
+  defaultRoleForJoin,
   normalizeChatAgentRole,
   roleChangeRejection,
   rolePromptBlock,
@@ -37,6 +38,29 @@ describe('角色归一化', () => {
     for (const spec of CHAT_AGENT_ROLE_SPECS) {
       expect(spec.hint.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('进群默认角色预设', () => {
+  it('Claude 在多人群里默认审查者（Codex 写、Claude 验的协作方式）', () => {
+    expect(defaultRoleForJoin('claude', ['codex'])).toBe('reviewer');
+  });
+
+  it('Claude 一个人进群时仍是执行者：单 Agent 群切执行档要能直接干', () => {
+    expect(defaultRoleForJoin('claude', [])).toBe('executor');
+    expect(defaultRoleForJoin('claude', ['claude'])).toBe('executor');
+  });
+
+  it('其他厂商一律执行者：让谁验收不由系统替用户猜', () => {
+    expect(defaultRoleForJoin('codex', ['claude'])).toBe('executor');
+    expect(defaultRoleForJoin('gemini', ['claude', 'codex'])).toBe('executor');
+  });
+
+  it('两人群：只有 Claude 是审查者，不会出现「两个审查者没人写」', () => {
+    const roles = ['claude', 'codex'].map((p, i, all) =>
+      defaultRoleForJoin(p, all.filter((x) => x !== p || all.indexOf(p) !== i)),
+    );
+    expect(roles).toEqual(['reviewer', 'executor']);
   });
 });
 

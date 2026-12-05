@@ -15,6 +15,7 @@
  * 用户下次进这个群时会发现刚加的厂商没了，而完全看不出原因。
  */
 import { BUILTIN_AGENTS, makeCustomAgentKey, type ChatAgent } from './chat-core';
+import { defaultRoleForJoin } from './chat-role';
 import type { GroupMember } from './chat-contract';
 
 /** 某一家的默认配置（职责 + 人格提示词），取自内置模板 */
@@ -45,8 +46,14 @@ export function memberKeyForProvider(
  * 没有内置模板的厂商（用户手填的名字）也要能加：name 回落为 provider 本身，
  * 职责与提示词留空 —— 空提示词是合法状态（只靠该 CLI 的默认风格），
  * 编一段出来反而会盖掉模型本来的差异。
+ *
+ * 角色由 `defaultRoleForJoin` 预设（Claude 在多人群里默认审查者），
+ * 模板本身不带角色 —— 同一个厂商在单人群与多人群里该拿的角色不同。
  */
-export function buildMember(provider: string, existing: readonly { key: string }[]): GroupMember {
+export function buildMember(
+  provider: string,
+  existing: readonly { key: string; provider?: string }[],
+): GroupMember {
   const tpl = templateForProvider(provider);
   return {
     key: memberKeyForProvider(provider, existing),
@@ -55,7 +62,8 @@ export function buildMember(provider: string, existing: readonly { key: string }
     model: tpl?.model ?? null,
     duty: tpl?.duty ?? '',
     systemPrompt: tpl?.systemPrompt ?? '',
-    role: tpl?.role ?? 'executor',
+    // 已有成员缺 provider 时退回 key（两者对内置厂商是同一个值）
+    role: defaultRoleForJoin(provider, existing.map((m) => m.provider ?? m.key)),
   };
 }
 

@@ -84,6 +84,37 @@ export function chatAgentRoleLabel(value: ChatAgentRole | string | undefined): s
 }
 
 /**
+ * 进群时的默认角色预设（2026-12-05）。
+ *
+ * ## 为什么要有预设
+ *
+ * 不给预设时所有人都是「执行者」。用户按「Codex 开发迭代、Claude 测试验收」
+ * 的工作方式建一个 Claude + Codex 的群直接切流水线，两人都能写、没有一个只读
+ * 审查者 —— 流水线退化成「两个能改文件的人轮流干」，「验收」这层分工根本不存在，
+ * 而界面上看不出任何异常。
+ *
+ * ## 三条取舍
+ *
+ * 1. **只让 Claude 当审查者。** 它在本项目的协作分工里就是验收方，这是唯一
+ *    有实证依据的默认；其他厂商一律执行者，「让谁验收」不该由系统替用户猜。
+ * 2. **群里只有它一个时仍是执行者。** 单 Agent 群的常见用法是切「执行档」让
+ *    它直接干完；此时若把它设成只读审查者，执行档会挑到一个写不了文件的人，
+ *    整轮空转。审查者的意义来自「另有别人在写」。
+ * 3. **只在首次进群时算。** 已经在群里的成员变了角色（用户手改过）不能被
+ *    预设覆盖；`buildMember` / `syncProviders` 只对新增成员调用它。
+ *
+ * @param provider 厂商 id
+ * @param others   群里**其余**成员（不含这一位）的 provider 列表
+ */
+export function defaultRoleForJoin(
+  provider: string,
+  others: readonly string[],
+): ChatAgentRole {
+  if (provider === 'claude' && others.some((p) => p !== 'claude')) return 'reviewer';
+  return DEFAULT_CHAT_AGENT_ROLE;
+}
+
+/**
  * 某个发言人本轮实际拿到的权限。
  *
  * - 执行者：跟随用户在界面上选的档位（保持存量行为）。

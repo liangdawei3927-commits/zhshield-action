@@ -40,10 +40,10 @@ import {
 import { uniqueGroupName } from '../../src/agent-chat/group-naming';
 import { GROUP_NAME_MAX } from '../../src/agent-chat/group-name';
 import type { ChatGroupSummary, GroupMember } from '../../src/agent-chat/chat-contract';
-import { normalizeChatAgentRole } from '../../src/agent-chat/chat-role';
+import { defaultRoleForJoin, normalizeChatAgentRole } from '../../src/agent-chat/chat-role';
 import { toGroupMember } from './chat-agents';
 import { STAFF_AGENT_KEY, ensureStaffGroup, isStaffGroupId } from './staff-group';
-import { getDb, requireDbReady, whenDbReady } from '../ipc-context';
+import { getDb, requireDbReady } from '../ipc-context';
 
 function newGroupId(): string {
   return `grp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -135,6 +135,9 @@ const KNOWN_PROVIDERS: readonly string[] = PROVIDER_CATALOG.map((p) => p.id);
  * **只动内置成员**（`agent_key === provider` 的那批）。自定义成员是用户在
  * Agent 编辑器里建的（`custom_<n>`），它们的 provider 与别人可能相同；
  * 按 provider 一刀切会把它们连带删掉，且用户完全看不出是谁干的。
+ *
+ * 角色只在**新增**成员时按预设算：upsert 是全列覆盖，若每次都重算，
+ * 用户手改过的角色会被下一次编辑群设置悄悄改回去，界面上看不到原因。
  */
 function syncProviders(
   db: NonNullable<ReturnType<typeof getDb>>,
@@ -146,14 +149,16 @@ function syncProviders(
   );
   wanted.forEach((provider, index) => {
     const tpl = BUILTIN_AGENTS.find((a) => a.provider === provider);
+    const agentKey = tpl?.key ?? provider;
+    const existing = listChatGroupMembers(db, groupId).find((m) => m.agent_key === agentKey);
     upsertChatGroupMember(db, {
       groupId,
-      agentKey: tpl?.key ?? provider,
+      agentKey,
       provider,
       model: tpl?.model ?? null,
       name: tpl?.name ?? provider,
       duty: tpl?.duty ?? '',
-      role: tpl?.role ?? 'executor',
+      role: existing?.role ?? defaultRoleForJoin(provider, wanted.filter((p) => p !== provider)),
       systemPrompt: tpl?.systemPrompt ?? '',
       sortOrder: index,
     });
@@ -374,16 +379,14 @@ function registerGroupCrud(): void {
 /** 组成员增删改查 */
 function registerMemberIpc(): void {
   ipcMain.handle('chatGroups:members', async (_e, groupId: string) => {
-    await whenDbReady();
-    const db = getDb();
+    const db = await requireDbReady();
     if (!db) return { ok: false, members: [], error: '数据库不可用' };
     const members: GroupMember[] = listChatGroupMembers(db, groupId).map(toGroupMember);
     return { ok: true, members };
   });
 
   ipcMain.handle('chatGroups:upsertMember', async (_e, payload: GroupMember & { groupId: string }) => {
-    await whenDbReady();
-    const db = getDb();
+    const db = await requireDbReady();
     if (!db) return { ok: false, error: '数据库不可用' };
     if (!payload.name.trim()) return { ok: false, error: '成员名不能为空' };
     if (!payload.provider.trim()) return { ok: false, error: '必须指定厂商通道' };
@@ -408,8 +411,7 @@ function registerMemberIpc(): void {
   ipcMain.handle(
     'chatGroups:removeMember',
     async (_e, payload: { groupId: string; agentKey: string }) => {
-      await whenDbReady();
-      const db = getDb();
+      const db = await requireDbReady();
       if (!db) return { ok: false, error: '数据库不可用' };
       // 移除这一侧**故意放行**：已经混进去的成员得能清出去（2026-12-02 现场
       // 就有 GLM 和 Claude 两个）。锁住删除等于把用户的烂摊子锁死。

@@ -96,6 +96,27 @@ describe('pickSpeakersForMode：执行档只有一个执行者', () => {
   it('未选模式（旧调用方）不受影响', () => {
     expect(pickSpeakersForMode(undefined, agents, []).map((x) => x.key)).toEqual(['a', 'b', 'c']);
   });
+
+  /**
+   * 2026-12-05：建群会把 Claude 预设成只读审查者。执行档若仍「取第一个」，
+   * 一个 Claude 在前的群切执行档就会挑到一个写不了文件的人 —— 整轮空转，
+   * 自报永远是 CONTINUE。这里锁的是「执行档优先挑能写的那一个」。
+   */
+  it('执行档优先挑执行者，跳过排在前面的只读审查者', () => {
+    const reviewerFirst: ChatAgent[] = [
+      { ...agent('claude'), role: 'reviewer' },
+      { ...agent('codex', 'codex'), role: 'executor' },
+    ];
+    expect(pickSpeakersForMode('execute', reviewerFirst, []).map((x) => x.key)).toEqual(['codex']);
+  });
+
+  it('执行档全员只读时退回第一个，而不是无人发言', () => {
+    const allReadOnly: ChatAgent[] = [
+      { ...agent('claude'), role: 'reviewer' },
+      { ...agent('gemini', 'gemini'), role: 'advisor' },
+    ];
+    expect(pickSpeakersForMode('execute', allReadOnly, []).map((x) => x.key)).toEqual(['claude']);
+  });
 });
 
 describe('parseMentions：@ 解析', () => {

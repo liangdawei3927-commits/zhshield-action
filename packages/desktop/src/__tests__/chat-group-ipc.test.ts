@@ -89,6 +89,69 @@ describe('chatGroups:create', () => {
     ]);
   });
 
+  /**
+   * 2026-12-05：角色随入群落库。
+   *
+   * 建一个 Claude + Codex 的群直接就是「Codex 写、Claude 验」的流水线配置，
+   * 不必再进群管理手动改角色。这条走真实 IPC + 真实迁移，锁的是**落库值**，
+   * 不是界面上的下拉框。
+   */
+  it('建群时落对角色：多人群里 Claude 审查者、Codex 执行者', async () => {
+    const res = await call('chatGroups:create', {
+      projectPath: '/tmp/p',
+      name: '开发验收群',
+      providers: ['codex', 'claude'],
+    });
+    expect(res.ok).toBe(true);
+    const group = res.group as { id: string };
+    const roles = Object.fromEntries(
+      listChatGroupMembers(hoisted.db!, group.id).map((m) => [m.agent_key, m.role]),
+    );
+    expect(roles).toEqual({ codex: 'executor', claude: 'reviewer' });
+  });
+
+  it('只有 Claude 一个人的群：仍是执行者（单 Agent 群切执行档要能写）', async () => {
+    const res = await call('chatGroups:create', { name: '单人群', providers: ['claude'] });
+    const group = res.group as { id: string };
+    expect(listChatGroupMembers(hoisted.db!, group.id).map((m) => m.role)).toEqual(['executor']);
+  });
+
+  /**
+   * 预设只决定「新进群那一位」。用户手改过的角色不能被下一次编辑群设置
+   * 静默改回去 —— 那会让「我明明设过」变成一个没有解释的谜。
+   */
+  it('用户手改过角色后，再次编辑厂商列表不会把角色改回预设', async () => {
+    const res = await call('chatGroups:create', {
+      name: 'G',
+      providers: ['codex', 'claude'],
+    });
+    const group = res.group as { id: string };
+    const claude = listChatGroupMembers(hoisted.db!, group.id).find((m) => m.agent_key === 'claude')!;
+    upsertChatGroupMember(hoisted.db!, {
+      groupId: group.id,
+      agentKey: 'claude',
+      provider: 'claude',
+      model: null,
+      name: claude.name,
+      duty: claude.duty,
+      role: 'executor',
+      systemPrompt: claude.system_prompt,
+      sortOrder: claude.sort_order,
+    });
+
+    // 重新提交同一份厂商列表（+ Gemini），触发 syncProviders 全列覆盖
+    const again = await call('chatGroups:setProviders', {
+      groupId: group.id,
+      providers: ['codex', 'claude', 'gemini'],
+    });
+    expect(again.ok).toBe(true);
+    const roles = Object.fromEntries(
+      listChatGroupMembers(hoisted.db!, group.id).map((m) => [m.agent_key, m.role]),
+    );
+    expect(roles.claude).toBe('executor');
+    expect(roles.gemini).toBe('executor');
+  });
+
   it('一个 Agent 都不勾 = 拒绝（空群没人能发言）', async () => {
     const res = await call('chatGroups:create', { name: 'G', providers: [] });
     expect(res.ok).toBe(false);

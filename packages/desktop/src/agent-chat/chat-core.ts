@@ -263,7 +263,13 @@ export function pickSpeakersForMode(
   mention: readonly string[],
 ): ChatAgent[] {
   const picked = pickSpeakers(agents, mention);
-  if (mode === 'execute') return picked.slice(0, 1);
+  if (mode === 'execute') {
+    // 执行档要的是「能写文件的那一个」。群里若只有只读审查者（例如用户把
+    // 唯一成员设成了审查者，或建群预设给了审查者却没有执行者），挑第一个人
+    // 会让整轮空转 —— 它写不了文件，自报也永远是 CONTINUE。优先找执行者。
+    const doer = picked.find((a) => normalizeChatAgentRole(a.role) === 'executor');
+    return [(doer ?? picked[0]) as ChatAgent];
+  }
   if (mode !== 'pipeline') return picked;
   const executor = picked.find((a) => normalizeChatAgentRole(a.role) === 'executor');
   return [(executor ?? picked[0]) as ChatAgent];

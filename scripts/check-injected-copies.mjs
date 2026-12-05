@@ -98,49 +98,56 @@ function distMatchesSrc(pkgDir) {
   if (!fs.existsSync(tsconfig)) return null;
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `zhcs-${pkgDir}-`));
+  // 临时目录必须在所有出口删除：编译失败与比对完成两条路径都要走到 finally，
+  // 否则每跑一次检查就在 os.tmpdir() 里留下一份完整编译产物（2026-12-06 实测
+  // 一次 pre-commit 留下 21 个目录，历史累计 593 个占满 tmp）。
   try {
-    // --outDir 覆盖 tsconfig 里的 outDir；composite 关掉以免写 tsbuildinfo 到源目录。
-    execFileSync(
-      'npx',
-      [
-        'tsc',
-        '-p',
-        tsconfig,
-        '--outDir',
-        tmpDir,
-        '--composite',
-        'false',
-        '--declaration',
-        'false',
-        '--declarationMap',
-        'false',
-      ],
-      { cwd: process.cwd(), stdio: 'pipe', timeout: 300000 },
-    );
-  } catch {
-    // 编译不过（存量类型错误等）→ 判不了，不报警 —— 编译错误由 typecheck 门禁负责。
-    return null;
-  }
-
-  // 只比对 .js（.d.ts/.map 由声明/映射策略决定，跨包可能合法不同）
-  const jsFiles = (dir) => listFiles(dir).filter((f) => f.endsWith('.js'));
-  const tmpJs = new Set(jsFiles(tmpDir));
-  const distJs = new Set(jsFiles(distDir));
-  // src 编译得出、但 dist 里没有 ⇒ 产物缺失，下游 import 会炸
-  const missing = [...tmpJs].filter((f) => !distJs.has(f));
-  if (missing.length > 0) return { status: 'missing', missing };
-  const changed = [...tmpJs].filter((f) => {
     try {
-      return (
-        fs.readFileSync(path.join(distDir, f)).toString() !==
-        fs.readFileSync(path.join(tmpDir, f)).toString()
+      // --outDir 覆盖 tsconfig 里的 outDir；composite 关掉以免写 tsbuildinfo 到源目录。
+      execFileSync(
+        'npx',
+        [
+          'tsc',
+          '-p',
+          tsconfig,
+          '--outDir',
+          tmpDir,
+          '--composite',
+          'false',
+          '--declaration',
+          'false',
+          '--declarationMap',
+          'false',
+        ],
+        { cwd: process.cwd(), stdio: 'pipe', timeout: 300000 },
       );
     } catch {
-      return false;
+      // 编译不过（存量类型错误等）→ 判不了，不报警 —— 编译错误由 typecheck 门禁负责。
+      return null;
     }
-  });
-  if (changed.length > 0) return { status: 'changed', changed };
-  return { status: 'ok' };
+
+    // 只比对 .js（.d.ts/.map 由声明/映射策略决定，跨包可能合法不同）
+    const jsFiles = (dir) => listFiles(dir).filter((f) => f.endsWith('.js'));
+    const tmpJs = new Set(jsFiles(tmpDir));
+    const distJs = new Set(jsFiles(distDir));
+    // src 编译得出、但 dist 里没有 ⇒ 产物缺失，下游 import 会炸
+    const missing = [...tmpJs].filter((f) => !distJs.has(f));
+    if (missing.length > 0) return { status: 'missing', missing };
+    const changed = [...tmpJs].filter((f) => {
+      try {
+        return (
+          fs.readFileSync(path.join(distDir, f)).toString() !==
+          fs.readFileSync(path.join(tmpDir, f)).toString()
+        );
+      } catch {
+        return false;
+      }
+    });
+    if (changed.length > 0) return { status: 'changed', changed };
+    return { status: 'ok' };
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 }
 
 /** 受校验的两棵树：types 走 src、运行时代码走 dist，缺任一棵都会造成假象 */

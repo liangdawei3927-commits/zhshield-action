@@ -30,7 +30,7 @@ import { requireDbReady } from '../ipc-context';
 import type { RoundCardFile, RoundCardView } from '../../src/agent-chat/chat-contract';
 import { normalizeSessionMode, type ChatSessionMode } from '../../src/agent-chat/chat-session-mode';
 
-/** 一次最多回多少轮：与 `listChatWriteRounds` 同值，避免一个 40 步会话撑大 IPC 载荷 */
+/** 一次最多回多少轮：与 `listChatWriteRounds` 同值，避免一个长会话撑大 IPC 载荷 */
 const CARD_LIMIT = 20;
 
 /** 库里那一列的字符串 → 契约里的四态；认不出来一律按 done（不制造假故障） */

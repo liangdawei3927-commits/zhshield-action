@@ -262,13 +262,23 @@ describe('自动续跑循环：执行档', () => {
     expect(notes.some((e) => e.type === 'round-phase' && e.note?.includes('拆小'))).toBe(true);
   });
 
-  it('有改动就继续跑，超过 10 步也不收束（任务干完才算完）', async () => {
-    hoisted.produce = () => summaryOf([msg('继续\nTASK: CONTINUE 下一步')], 1);
+  it('有改动就一直跑，超过旧 40 步上限也不收束，直到自报 DONE', async () => {
+    // 第 60 步才 DONE：旧实现会在第 40 步被「死循环保险」掐断
+    hoisted.produce = (o) =>
+      summaryOf(
+        [
+          msg(
+            (o as RoundOpts).round < 60 ? '继续\nTASK: CONTINUE 下一步' : '做完了\nTASK: DONE',
+          ),
+        ],
+        1,
+      );
     const { arg } = makeOpts('execute');
     await runAutoDiscussion(arg);
     const calls = hoisted.calls as unknown as RoundOpts[];
-    expect(calls.length).toBeGreaterThan(CHAT_MAX_ROUNDS);
+    expect(calls.length).toBe(60);
     expect(calls.every((c) => c.closing !== true)).toBe(true);
+    expect(calls.length).toBeGreaterThan(CHAT_MAX_ROUNDS);
   });
 });
 
@@ -434,7 +444,9 @@ describe('自动续跑循环：流水线', () => {
   });
 
   it('没有验收结论不算通过：继续跑，而不是一轮就收工', async () => {
-    hoisted.produce = () => summaryOf([msg('我先看了看代码。')]);
+    // 前两步不给结论，第三步才 PASS —— 否则不设上限的循环永远不会停
+    hoisted.produce = (o) =>
+      summaryOf([msg((o as RoundOpts).round === 3 ? '验完了。\nVERDICT: PASS' : '我先看了看代码。')]);
     const { arg, events } = pipelineOpts();
     await runAutoDiscussion(arg);
     const calls = hoisted.calls as unknown as RoundOpts[];
@@ -460,15 +472,19 @@ describe('自动续跑循环：流水线', () => {
     expect(notes.some((t) => t.includes('验收通过'))).toBe(true);
   });
 
-  it('流水线不受 10 轮封顶：跑过第 10 步仍继续，直到 40 步保险', async () => {
-    hoisted.produce = () => summaryOf([msg('还在做。')]);
+  it('流水线不设步数上限：跑过第 40 步仍然继续，只由验收通过收尾', async () => {
+    // 第 60 步才 PASS：旧实现会在第 40 步被「死循环保险」掐断
+    hoisted.produce = (o) =>
+      summaryOf([
+        msg((o as RoundOpts).round < 60 ? '还在做。' : '做完了。\nVERDICT: PASS'),
+      ]);
     const { arg } = pipelineOpts();
     await runAutoDiscussion(arg);
     const calls = hoisted.calls as unknown as RoundOpts[];
-    expect(calls.length).toBe(40);
-    // 第 10 步之后的轮次序号照写，没有被 10 轮封顶截断
+    expect(calls.length).toBe(60);
+    // 第 10 步之后的轮次序号照写，没有被 10 轮封顶或 40 步保险截断
     expect(hoisted.roundWrites[9]).toBe(10);
-    expect(hoisted.roundWrites.at(-1)).toBe(40);
+    expect(hoisted.roundWrites.at(-1)).toBe(60);
   });
 
   it('执行者交接后停下等确认：循环不会自己跨到验收步', async () => {
@@ -495,12 +511,13 @@ describe('自动续跑循环：流水线', () => {
       { hasNewEvidence: false, reason: '没有新论据' },
       { hasNewEvidence: false, reason: '没有新论据' },
     ];
-    hoisted.produce = () => summaryOf([msg('继续。')]);
+    hoisted.produce = (o) =>
+      summaryOf([msg((o as RoundOpts).round < 5 ? '继续。' : '继续。\nVERDICT: PASS')]);
     const { arg } = pipelineOpts();
     await runAutoDiscussion(arg);
     const calls = hoisted.calls as unknown as RoundOpts[];
     // 判定者一次都没被消费
     expect(hoisted.verdicts).toHaveLength(2);
-    expect(calls.length).toBe(40);
+    expect(calls.length).toBe(5);
   });
 });

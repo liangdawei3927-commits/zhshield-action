@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { autoRoundNote, nextAutoRound, type AutoRoundState } from '../agent-chat/chat-autorun';
-import { CHAT_EXECUTE_MAX_STEPS, CHAT_MAX_ROUNDS } from '../agent-chat/chat-session-mode';
+import { CHAT_MAX_ROUNDS } from '../agent-chat/chat-session-mode';
 
 const base: AutoRoundState = {
   mode: 'debate',
@@ -54,13 +54,22 @@ describe('自动续轮提示词', () => {
   });
 });
 
-describe('自动续跑：执行档不受讨论轮次限制', () => {
+describe('自动续跑：执行档与流水线都不受轮数限制', () => {
   it('超过 10 轮仍继续：任务是干完才算完，不是吵完才算完', () => {
     expect(nextAutoRound({ mode: 'execute', rounds: CHAT_MAX_ROUNDS + 1, aborted: false, allFailed: false })).toBe('continue');
   });
 
-  it('步数保险（40 步）仍然兜底：打转的任务不能无限烧钱', () => {
-    expect(nextAutoRound({ mode: 'execute', rounds: CHAT_EXECUTE_MAX_STEPS, aborted: false, allFailed: false })).toBe('stop');
+  it('也不设步数上限：跑得再久都不由策略层判停（用户 2026-12-06 决定）', () => {
+    // 结束条件只剩：自报完成 / 验收通过 / 打转 / 用户停止 / 预算与墙钟
+    for (const mode of ['execute', 'pipeline'] as const) {
+      expect(nextAutoRound({ mode, rounds: 40, aborted: false, allFailed: false })).toBe('continue');
+      expect(nextAutoRound({ mode, rounds: 400, aborted: false, allFailed: false })).toBe('continue');
+    }
+  });
+
+  it('用户停止与全员失败仍然兜底：不设轮数上限不等于停不下来', () => {
+    expect(nextAutoRound({ mode: 'execute', rounds: 99, aborted: true, allFailed: false })).toBe('stop');
+    expect(nextAutoRound({ mode: 'pipeline', rounds: 99, aborted: false, allFailed: true })).toBe('stop');
   });
 });
 

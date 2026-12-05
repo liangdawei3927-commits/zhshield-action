@@ -187,7 +187,7 @@ function reportConfirmRound(ctx: ConfirmRoundContext, summary: RoundSummary): vo
     signal: outcome.signal,
     signalNote: outcome.signalNote,
   });
-  const stop = pipelineStopAfter(verdict, ctx.round);
+  const stop = pipelineStopAfter(verdict);
   ctx.emit(ctx.win, {
     type: 'round-phase',
     round: ctx.round,

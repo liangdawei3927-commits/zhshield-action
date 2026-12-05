@@ -32,20 +32,16 @@ describe('验收结论解析', () => {
 
 describe('流水线的结束判定', () => {
   it('验收通过即停：通过之后没有理由再跑一步', () => {
-    const stop = pipelineStopAfter({ kind: 'pass' }, 2, 10);
+    const stop = pipelineStopAfter({ kind: 'pass' });
     expect(stop.stop).toBe(true);
     expect(stop.reason).toContain('验收通过');
   });
 
-  it('没通过且步数还有余额：继续', () => {
-    expect(pipelineStopAfter({ kind: 'fail' }, 2, 10).stop).toBe(false);
-    expect(pipelineStopAfter({ kind: 'unknown' }, 2, 10).stop).toBe(false);
-  });
-
-  it('步数用尽必须停（防执行者与审查者来回打转）', () => {
-    const stop = pipelineStopAfter({ kind: 'fail' }, 10, 10);
-    expect(stop.stop).toBe(true);
-    expect(stop.reason).toContain('10 步');
+  it('没通过一律继续：不按步数判停（2026-12-06 用户决定）', () => {
+    expect(pipelineStopAfter({ kind: 'fail' }).stop).toBe(false);
+    expect(pipelineStopAfter({ kind: 'unknown' }).stop).toBe(false);
+    // 只认验收通过 —— 函数签名里已经没有「步数」这个入参
+    expect(pipelineStopAfter({ kind: 'unknown' }).reason).toBeUndefined();
   });
 
   it('进度说明写清「为什么还要再跑」', () => {

@@ -15,11 +15,7 @@
  * 辩论与反驳的结束条件依赖「本轮是否新增达标论据」，在收敛判定接入之前，
  * 先用硬顶 10 轮兜底，提示词负责把重复压下去（超额轮次只许补新论据）。
  */
-import {
-  CHAT_EXECUTE_MAX_STEPS,
-  CHAT_MAX_ROUNDS,
-  type ChatSessionMode,
-} from './chat-session-mode';
+import { CHAT_MAX_ROUNDS, type ChatSessionMode } from './chat-session-mode';
 import { taskContinueNote } from './chat-task';
 
 /** 续跑还是停 */
@@ -48,11 +44,10 @@ export function nextAutoRound(state: AutoRoundState): AutoRoundAction {
   const cap = state.cap ?? CHAT_MAX_ROUNDS;
   if (state.mode === undefined) return 'stop';
   if (state.aborted || state.allFailed) return 'stop';
-  // 执行档与流水线都不套用讨论的 10 轮封顶：任务干完（并被验过）才算完，
-  // 只受自己的步数保险约束
-  if (state.mode === 'execute' || state.mode === 'pipeline') {
-    return state.rounds >= CHAT_EXECUTE_MAX_STEPS ? 'stop' : 'continue';
-  }
+  // 执行档与流水线都不套用讨论的 10 轮封顶，也**不设任何步数上限**：
+  // 它们结束于任务自报完成 / 验收通过 / 打转 / 用户停止，而不是跑够多少步。
+  // 费用与墙钟由 `chat-autorounds.ts` 的预算层兜底，这里不再判轮数
+  if (state.mode === 'execute' || state.mode === 'pipeline') return 'continue';
   if (state.rounds >= cap) return 'stop';
   if (state.mode === 'exchange') return 'stop';
   return 'continue';

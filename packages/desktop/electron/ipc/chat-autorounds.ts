@@ -490,14 +490,17 @@ async function handleConclude({
 }
 
 /**
- * 流水线的终止判定：验收通过 / 步数用尽就停。返回 true 表示已停。
+ * 流水线的终止判定：验收通过就停。返回 true 表示已停。
+ *
+ * 不按步数判停（见 `pipelineStopAfter`）：任务跑到验收通过为止，来回打转
+ * 由用户点停止与预算 / 墙钟兜底。
  *
  * 「为什么还要再跑」不在这里播：它挂在下一轮开跑的那条轮次指示上
  * （见 `advanceOneRound`），免得同一轮发出两条 round-phase。
  */
 function stopByPipeline(opts: AutoDiscussionOpts, state: LoopState): boolean {
   if (opts.mode !== 'pipeline') return false;
-  const stop = pipelineStopAfter(state.verdict, state.round);
+  const stop = pipelineStopAfter(state.verdict);
   if (!stop.stop) return false;
   announceRound(opts, state.round, false, stop.reason);
   return true;

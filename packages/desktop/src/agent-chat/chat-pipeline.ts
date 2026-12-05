@@ -12,10 +12,8 @@
  * ## 为什么解析失败当「未通过」而不是「通过」
  *
  * 与 `parseTaskSignal` 同一条取舍：把没验完的当通过，用户拿到的是一份没人
- * 看过的改动收工；当未通过最多多跑一步，而且到步数上限自然会停。
+ * 看过的改动收工；当未通过最多多跑一步，由用户点停止或预算 / 墙钟兜底。
  */
-import { CHAT_EXECUTE_MAX_STEPS } from './chat-session-mode';
-
 /** 审查者的验收结论 */
 export type PipelineVerdict = 'pass' | 'fail' | 'unknown';
 
@@ -60,24 +58,15 @@ export interface PipelineStop {
 /**
  * 这一步跑完之后该不该停。
  *
- * 顺序有意如此：验收通过比「步数用尽」更该早停 —— 已经验过的任务没有理由
- * 再跑一步；而步数用尽时必须停，它防的是执行者与审查者来回打转。
+ * **只认验收通过**，不按步数判停（2026-12-06 用户决定）：流水线是
+ * 「干完并验过才算完」的任务，跑的步数由任务本身决定，按步数掐断会
+ * 把验收进行到一半的任务作废。来回打转由用户点停止与预算 / 墙钟硬限兜底。
  *
  * 交接待确认不在这里判：它由 `chat-autorounds` 的交接分支处理，
  * 那条路径会停自动续跑并等用户点确认，两处都判会互相覆盖提示文案。
  */
-export function pipelineStopAfter(
-  verdict: VerdictSignal,
-  steps: number,
-  maxSteps: number = CHAT_EXECUTE_MAX_STEPS,
-): PipelineStop {
+export function pipelineStopAfter(verdict: VerdictSignal): PipelineStop {
   if (verdict.kind === 'pass') return { stop: true, reason: '验收通过：审查者给出了 PASS' };
-  if (steps >= maxSteps) {
-    return {
-      stop: true,
-      reason: `已跑 ${maxSteps} 步仍未验收通过，先停下：把任务拆小一些再发`,
-    };
-  }
   return { stop: false };
 }
 

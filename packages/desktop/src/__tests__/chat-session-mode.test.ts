@@ -7,7 +7,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  CHAT_EXECUTE_MAX_STEPS,
   CHAT_MODE_DEFAULT_ROUNDS,
   CHAT_MAX_ROUNDS,
   CHAT_ROUND_EXTEND_STEP,
@@ -93,8 +92,8 @@ describe('会话模式：递进与轮次', () => {
     const staff = true;
     expect(roundBudgetRejection(CHAT_MAX_ROUNDS, 'exchange', CHAT_MAX_ROUNDS, staff)).toBeNull();
     expect(roundBudgetRejection(200, 'exchange', CHAT_MAX_ROUNDS, staff)).toBeNull();
-    // 即使误传了执行档，参谋也应先被豁免（不落进「40 步仍未完成」那句）
-    expect(roundBudgetRejection(CHAT_EXECUTE_MAX_STEPS, 'execute', CHAT_MAX_ROUNDS, staff)).toBeNull();
+    // 即使误传了执行档，参谋也应先被豁免
+    expect(roundBudgetRejection(9999, 'execute', CHAT_MAX_ROUNDS, staff)).toBeNull();
     // 群聊一侧不受影响：缺省参数逐字维持旧行为
     expect(roundBudgetRejection(CHAT_MAX_ROUNDS, 'exchange', CHAT_MAX_ROUNDS, false)).toContain(
       '不再接收新发言',
@@ -164,30 +163,35 @@ describe('会话模式：用户提前收束', () => {
   });
 });
 
-describe('执行档：没有收束轮，另有步数预算', () => {
+describe('执行档：没有收束轮，不设轮数上限', () => {
   it('执行档任何轮次都不会被判成收束轮（任务不能半途收束）', () => {
     expect(roundPhase('execute', 10)).not.toBe('closing');
     expect(roundPhase('execute', CHAT_MAX_ROUNDS + 5)).not.toBe('closing');
   });
 
-  it('执行档的预算按「步」算，10 轮封顶不适用', () => {
+  it('执行档不按轮数拦：跑过 10 轮、跑过旧的 40 步上限都放行（2026-12-06）', () => {
     expect(roundBudgetRejection(CHAT_MAX_ROUNDS, 'execute')).toBeNull();
-    expect(roundBudgetRejection(CHAT_EXECUTE_MAX_STEPS, 'execute')).toContain('40 步');
+    expect(roundBudgetRejection(40, 'execute')).toBeNull();
+    expect(roundBudgetRejection(9999, 'execute')).toBeNull();
   });
 
   it('讨论档仍按轮次封顶', () => {
     expect(roundBudgetRejection(CHAT_MAX_ROUNDS, 'debate')).toContain('10 轮上限');
+    // 交流与反驳同属讨论三档，同一条硬顶
+    expect(roundBudgetRejection(CHAT_MAX_ROUNDS, 'exchange')).toContain('10 轮上限');
+    expect(roundBudgetRejection(CHAT_MAX_ROUNDS, 'rebut')).toContain('10 轮上限');
   });
 });
 
-describe('流水线：结束于验收通过或步数用尽', () => {
+describe('流水线：结束于验收通过', () => {
   it('不设收束轮：验收结论由审查者给，不该被系统总结顶掉', () => {
     expect(roundPhase('pipeline', CHAT_MAX_ROUNDS)).toBe('overdue');
   });
 
-  it('预算按步数算，与执行档同一套保险', () => {
+  it('不按步数拦：跑过 10 轮、跑过旧的 40 步上限都放行', () => {
     expect(roundBudgetRejection(CHAT_MAX_ROUNDS, 'pipeline')).toBeNull();
-    expect(roundBudgetRejection(CHAT_EXECUTE_MAX_STEPS, 'pipeline')).toContain('40 步');
+    expect(roundBudgetRejection(40, 'pipeline')).toBeNull();
+    expect(roundBudgetRejection(9999, 'pipeline')).toBeNull();
   });
 
   it('执行步要求交接验收；验收步只读并给 VERDICT 标记', () => {

@@ -21,6 +21,10 @@
  * 「只补新论据，没有就明说已收敛」。上限 10 是**硬顶**：到了就是收束轮，
  * 按需求稿第五节固定产出三项。把建议当上限会让辩论在第 3 轮被硬掐断，
  * 把上限当建议则会让一场没有收敛的辩论无限拖长。
+ *
+ * 这条硬顶只作用于**讨论**三档（交流 / 辩论 / 反驳）。执行与流水线是
+ * 「干完才算完」的任务，不设轮数上限（2026-12-06 用户决定），理由见
+ * `roundBudgetRejection` 的说明。
  */
 import { normalizeChatAgentRole } from './chat-role';
 
@@ -66,19 +70,6 @@ export function effectiveRoundCap(extra: unknown): number {
   const n = typeof extra === 'number' && Number.isFinite(extra) ? Math.floor(extra) : 0;
   return CHAT_MAX_ROUNDS + (n > 0 ? n : 0);
 }
-
-/**
- * 执行档的步数上限。
- *
- * 执行档不套用讨论的 10 轮封顶：10 轮封顶是为「别吵不完」设的，而任务是
- * 干完才算完 —— 一个需要改十几个文件的任务跑 12 步很正常，在第 10 步
- * 强行收束等于半途而废（用户 2026-11-28 的原话：「执行模式下不应该受轮巡限制」）。
- *
- * 40 步不是产品约束，是**死循环保险**：正常任务 5–15 步收口；到 40 步还
- * 没报完成，多半是任务没拆清楚或模型在打转，这时停下来让用户拆任务，
- * 比继续烧钱更有用。
- */
-export const CHAT_EXECUTE_MAX_STEPS = 40;
 
 /** 本档建议轮次：超过即进入「只补新论据」阶段，而不是硬停 */
 export const CHAT_MODE_DEFAULT_ROUNDS: Readonly<Record<ChatSessionMode, number>> = {
@@ -211,7 +202,20 @@ export function isRoundCapReached(rounds: number, cap: number = CHAT_MAX_ROUNDS)
   return rounds >= cap;
 }
 
-/** 本轮还能不能再发：上限是确定性判据，不靠模型自觉 */
+/**
+ * 本轮还能不能再发：上限是确定性判据，不靠模型自觉。
+ *
+ * ## 只有讨论三档吃 10 轮硬顶（2026-12-06 用户决定）
+ *
+ * 交流 / 辩论 / 反驳 是「聊到有结论」的讨论，硬顶防的是不停下来地烧钱。
+ * 执行 / 流水线 是「干完才算完」的任务：一个需要改十几个文件的任务跑
+ * 十几步很正常，按轮数拦只会把正常任务掐在半截。此前的 40 步「死循环保险」
+ * 同样撤掉，用户的原话是「预防轮数限制不够修复」。
+ *
+ * 两档的收尾改由确定性信号承担：执行者自报 `TASK: DONE`、审查者给出
+ * `VERDICT: PASS`、执行档连续两步无改动（打转刹车）、用户点停止；
+ * 费用与墙钟两道硬限（`chat-budget.ts`）照旧兜底。
+ */
 export function roundBudgetRejection(
   rounds: number,
   mode?: ChatSessionMode,
@@ -233,18 +237,9 @@ export function roundBudgetRejection(
 ): string | null {
   // 参谋先于所有模式判断：即使哪天放开了它的模式选择，也不该再吃 10 轮封顶
   if (staff) return null;
-  if (mode === 'pipeline') {
-    // 流水线用的就是执行档那套步数预算：它同样是「干完才算完」的任务，
-    // 只是多了一道验收。套 10 轮封顶会让一个正常任务在验收前被掐断。
-    return rounds >= CHAT_EXECUTE_MAX_STEPS
-      ? `这个任务已经跑了 ${CHAT_EXECUTE_MAX_STEPS} 步仍未验收通过，先停下：把任务拆小一些再发。`
-      : null;
-  }
-  if (mode === 'execute') {
-    return rounds >= CHAT_EXECUTE_MAX_STEPS
-      ? `这个任务已经跑了 ${CHAT_EXECUTE_MAX_STEPS} 步仍未完成，先停下：把任务拆小一些再发。`
-      : null;
-  }
+  // 执行与流水线不设轮数上限：它们结束于任务自报完成 / 验收通过 / 用户停止，
+  // 而不是「跑够多少步」。按轮数拦会把一个正常的长任务掐在半截
+  if (mode === 'execute' || mode === 'pipeline') return null;
   // 文案里必须给出「除了新开话题还有别的出路」：只说「请新开话题」时，
   // 用户唯一能做的就是把背景重讲一遍（各家的 CLI 会话全部失忆），
   // 那正是「再续十轮」这个功能要替他省掉的事。

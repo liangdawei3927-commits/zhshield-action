@@ -544,7 +544,7 @@ async function prepareSend(
   // 判据用会话真正所属的组，不信调用方声称的：与 `upsertAgentFromPayload`
   // 里那条参谋守卫同一口径。
   const staffSession = isStaffGroupId(db, getChatSession(db, sessionId)?.group_id);
-  // 执行档不套用 10 轮封顶（它有独立的步数保险），故把模式一并传进去
+  // 执行与流水线不设轮数上限，故把模式一并传进去（拦截只对讨论三档生效）
   const capError = roundBudgetRejection(
     startingRound - 1,
     payload.mode === undefined ? undefined : normalizeSessionMode(payload.mode),

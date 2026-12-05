@@ -167,7 +167,7 @@ function RoundBadge({ info }: { info: RoundInfo }) {
         (info.mode === 'execute'
           ? '执行档：一直干到它自报完成或你点停止；连续两步没有改动会先停下'
           : info.mode === 'pipeline'
-            ? '流水线：执行者干完交接给审查者验收；结束于验收通过、步数用尽，或你点停止'
+            ? '流水线：执行者干完交接给审查者验收；结束于验收通过或你点停止（不限步数）'
             : '自动续跑中：到第 10 轮、连续两轮无新增，或你点停止才结束')
       }
       data-testid="round-badge"

@@ -86,7 +86,7 @@ export function handoffChainOf(db: Db, sessionId: string): readonly HandoffLink[
 export interface HandoffIpcDeps {
   running: RunningRegistry;
   /** 第三个参数是这条事件所属的会话；渲染层靠它隔离后台群正在跑的轮次 */
-  emit: (win: BrowserWindow, e: ChatEvent, sessionId?: string) => void;
+  emit: (win: BrowserWindow, e: ChatEvent, sessionId: string) => void;
   /** 落盘 MCP 配置；失败时内部降级，不抛错 */
   prepareMcp: (permission: ReturnType<typeof normalizeChatPermission>) => Promise<{
     prepared: PreparedMcp;

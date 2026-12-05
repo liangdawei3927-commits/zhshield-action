@@ -104,14 +104,13 @@ const running = new RunningRegistry();
  * 同一窗口只允许一轮在跑，但用户可以切去看别的群 —— 那一轮仍在后台继续，
  * 事件照旧推到这个窗口。没有会话 id，渲染层就只能把「后台群刚说的话」
  * 追加进当前打开的群，参谋群里出现 Gemini/GLM 就是这么来的（2026-12-05）。
- * 因此 sessionId 不是可选装饰，是这条通道的隔离依据。
+ *
+ * 因此 `sessionId` 是**必填**，不是可选装饰：渲染层的 `onEvent` 收的是
+ * `unknown`、`ChatEventPayload.sessionId` 也是可选，类型系统在那一侧拦不住
+ * 漏传。把它做成必填，漏传就在这里编译不过，而不是上线后静默丢事件。
  */
-function emit(win: BrowserWindow, event: ChatEvent, sessionId?: string): void {
+function emit(win: BrowserWindow, event: ChatEvent, sessionId: string): void {
   if (win.isDestroyed()) return;
-  if (sessionId === undefined) {
-    win.webContents.send(EVENT_CHANNEL, event);
-    return;
-  }
   win.webContents.send(EVENT_CHANNEL, withSessionId(event, sessionId));
 }
 

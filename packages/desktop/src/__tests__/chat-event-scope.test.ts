@@ -71,4 +71,34 @@ describe('事件打标', () => {
     withSessionId(event, DEPT);
     expect('sessionId' in event).toBe(false);
   });
+
+  /**
+   * 新增事件类型时最容易被漏掉的一条：只想到「这种事件该不该进视图」，
+   * 忘了它也会在后台会话里出现。这里把主进程能推的每一种事件都过一遍，
+   * 断言「不属于当前会话的一律进不了 `apply`」。
+   *
+   * 这不是把 `eventViewScope` 的规则重写一遍 —— 它锁的是**意图**：
+   * 将来有人加 `case` 分支放宽某个类型（比如「错误事件总是要显示」），
+   * 这条会立刻红，逼他显式处理后台会话下的归属。
+   */
+  it('每一种事件在别的会话下都不写视图', () => {
+    const types = [
+      'agent-start',
+      'agent-delta',
+      'agent-done',
+      'tool-progress',
+      'todo-list',
+      'round-phase',
+      'round-done',
+      'write-ledger',
+      'handoff-proposed',
+      'profile-proposal',
+      'notice',
+      'error',
+    ] as const;
+    for (const type of types) {
+      const scope = eventViewScope({ type, sessionId: DEPT } as ChatEventPayload, STAFF);
+      expect(scope, `${type} 不该写进别的会话`).not.toBe('apply');
+    }
+  });
 });

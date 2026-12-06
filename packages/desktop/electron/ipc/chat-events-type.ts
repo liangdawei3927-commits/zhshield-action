@@ -73,6 +73,15 @@ export type ChatEvent =
   | ({
       type: 'agent-done';
       text: string;
+      /**
+       * 这条回复在库里的行 id（`chat_message.id`）。
+       *
+       * 渲染层的气泡必须用它，而不是自造的 `live_*` 临时 id：用户撤回
+       * 自己那一轮时，主进程回传的 `deletedIds` 是库里的真实 id，临时 id
+       * 永远对不上 —— 表现是「用户的话删了，Agent 的回复还留在屏上」
+       * （2026-12-06 截图现场）。
+       */
+      messageId: string;
       costUsd: number;
       /** token 数：Codex 只给这个，不给美元 */
       tokens?: number;

@@ -171,3 +171,23 @@ describe('事件驱动的五态迁移', () => {
     expect(h.status().claude?.state).toBe('idle');
   });
 });
+
+describe('agent-done 气泡的 id（撤回连带删除的前提）', () => {
+  /**
+   * 用户撤回自己那一轮时，主进程按库里的行 id 回传 `deletedIds`，渲染层
+   * 按它摘气泡。气泡若是自造的 `live_*` 临时 id，永远对不上 —— 用户的话
+   * 删了、Agent 的回复留在屏上，刷新一次才消失（2026-12-06 截图现场）。
+   */
+  it('事件带 messageId 时，气泡用库里的真实 id', () => {
+    const h = harness();
+    h.fire({ type: 'agent-done', agentKey: 'claude', name: 'Claude', text: '好了', messageId: '856' });
+    expect(h.sink.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: '856' }));
+  });
+
+  it('主进程没带 messageId（升级当口灰区）时退回临时 id，至少不丢气泡', () => {
+    const h = harness();
+    h.fire({ type: 'agent-done', agentKey: 'claude', name: 'Claude', text: '好了' });
+    const appended = vi.mocked(h.sink.appendMessage).mock.calls[0][0];
+    expect(appended.id.startsWith('live_')).toBe(true);
+  });
+});

@@ -265,6 +265,8 @@ function emitSpoken(opts: RoundOpts, r: SpokenResult): void {
     name: r.agent.name,
     provider: r.agent.provider,
     providerLabel: providerLabel(r.agent.provider),
+    // 库里的真实行 id：渲染层气泡按它挂 id，撤回连带删除时才能把气泡一起摘掉
+    messageId: r.message.id,
     text: r.message.content,
     costUsd: r.costUsd,
     tokens: r.tokens,

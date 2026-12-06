@@ -204,7 +204,11 @@ function handleAgentDone(e: ChatEventPayload, sink: EventSink): void {
   sink.setThinking((cur) => (cur !== null && cur.key === key ? null : cur));
   sink.setStreaming((prev) => dropStreaming(prev, key));
   sink.appendMessage({
-    id: `live_${key}_${Date.now()}`,
+    // 真实库 id 优先：用户撤回这一轮时，主进程回传的 deletedIds 是库里的
+    // id，拿自造的临时 id 去比永远对不上 —— 表现就是「用户的话删了，
+    // Agent 的回复还留在屏上，刷新一次才消失」（2026-12-06 截图现场）。
+    // 主进程缺字段时（升级当口的灰区）退回临时 id，至少不丢气泡。
+    id: e.messageId ?? `live_${key}_${Date.now()}`,
     kind: 'agent',
     agentKey: key,
     name: e.name ?? key,

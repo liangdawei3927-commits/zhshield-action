@@ -244,6 +244,14 @@ export interface ChatEventPayload {
   provider?: string;
   providerLabel?: string;
   text?: string;
+  /**
+   * `agent-done` 专用：这条回复在库里的行 id。
+   *
+   * 渲染层据此给气泡挂**真实** id —— 用户撤回首轮时主进程回传的
+   * `deletedIds` 是库里的 id，拿自造的 `live_*` 去比永远对不上，
+   * 表现就是「用户的话删了，Agent 的回复还留在屏上」。
+   */
+  messageId?: string;
   costUsd?: number;
   tokens?: number;
   failed?: boolean;

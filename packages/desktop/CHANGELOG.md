@@ -1,5 +1,12 @@
 # @zh/desktop
 
+## 0.8.0
+
+### Minor Changes
+
+- feat(desktop): 欢迎页与项目引导页复用品牌锁定组件
+- feat(desktop): 参谋态势卡按发言匹配项目并脱敏绝对路径
+
 ## 0.7.0
 
 ### Minor Changes

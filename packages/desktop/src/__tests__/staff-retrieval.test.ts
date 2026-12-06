@@ -177,6 +177,58 @@ describe('预算与降级', () => {
   });
 });
 
+describe('⚠ 未回填/未验证条目（index.md 头部约定）', () => {
+  const WARN_INDEX = [
+    '# 索引',
+    '',
+    '## 2026-11',
+    '',
+    '- 11-30 `cost-control` Agent 按需唤醒，不做七家常驻 ⚠ 未实现 → judgment-log#2026-11-30-cost-control 【回溯】',
+  ].join('\n');
+
+  const WARN_LOG = [
+    '# 判断日志',
+    '',
+    '### 2026-11-30 · Agent 该常驻还是按需唤醒',
+    '',
+    '- 场景：七个 Agent 是否要一直运行',
+    '- 判断：按需唤醒、无事休眠；@ 时唤醒',
+    '- 结果：未实现（被更细的 @ 规则取代，休眠语义未落地）',
+    '- 标签：cost-control',
+    '- origin: retro',
+  ].join('\n');
+
+  it('解析出 unverified，summary 去掉 ⚠ 与它后面的尾巴', () => {
+    const entries = parseIndexEntries(WARN_INDEX);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].unverified).toBe(true);
+    expect(entries[0].summary).toBe('Agent 按需唤醒，不做七家常驻');
+    // 无标记的行照旧
+    expect(parseIndexEntries(INDEX).every((e) => !e.unverified)).toBe(true);
+  });
+
+  it('⚠ 条目正文照常注入，但不进 conflicts（「未实现」不是活跃矛盾）', () => {
+    // 「结果」含「取代」→ 词法上是冲突；但索引行带 ⚠，不得作为矛盾提示引文
+    const result = selectStaffEntries(WARN_INDEX, WARN_LOG, {
+      query: '按需唤醒 常驻',
+      maxEntries: 5,
+      maxTokens: 1200,
+    });
+    expect(result.entries.map((e) => e.entryId)).toContain('2026-11-30-cost-control');
+    expect(result.body).toContain('休眠语义未落地');
+    expect(result.conflicts).toEqual([]);
+  });
+
+  it('同一内容去掉 ⚠ 后会进 conflicts（对照组，锁住判据是标记而非内容）', () => {
+    const result = selectStaffEntries(
+      WARN_INDEX.replace(' ⚠ 未实现', ''),
+      WARN_LOG,
+      { query: '按需唤醒 常驻', maxEntries: 5, maxTokens: 1200 },
+    );
+    expect(result.conflicts.map((e) => e.entryId)).toEqual(['2026-11-30-cost-control']);
+  });
+});
+
 describe('估算与查询词', () => {
   it('token 估算对中文按字、英文按四字符', () => {
     expect(estimateTokens('门禁')).toBeGreaterThanOrEqual(2);

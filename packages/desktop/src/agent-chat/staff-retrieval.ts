@@ -27,6 +27,15 @@ export interface StaffIndexEntry {
   summary: string;
   origin: 'user' | 'retro' | 'unknown';
   indexLine: string;
+  /**
+   * 索引行带 `⚠`（未回填/未验证）。
+   *
+   * `index.md` 头部自带这条约定：「⚠ 标记 = 未回填或未验证，不得作为矛盾
+   * 提示引文」。所以带标记的条目**照常注入正文**（档案仍要能被读到），
+   * 但不进 `conflicts`。此前检索层不看这个标记，把一条「结果：未实现」
+   * 的历史记录当成活跃矛盾弹给用户（2026-12-06 实测）。
+   */
+  unverified: boolean;
 }
 
 /** `judgment-log.md` 里的一条正文 */
@@ -55,6 +64,11 @@ export interface StaffRetrievalResult {
    *
    * 只算**已注入**的：模型看不到的条目谈不上提示；也不能把预算外的
    * 冲突条目标出来让参谋指着它说话——那是让它引用不存在的依据。
+   *
+   * 带 `⚠` 的条目**不在此列**：`index.md` 头部自己定的规矩是「⚠ = 未回填
+   * 或未验证，不得作为矛盾提示引文」。正文照常注入（参谋仍看得到这条记录），
+   * 只是不触发「档案里有一条改判」的主动提示——一条写着「未实现」的历史
+   * 记录不是活跃矛盾，弹出来只会误导（2026-12-06 实测现场）。
    */
   conflicts: StaffIndexEntry[];
   /** 直接拼进 `memoryBlock` 的正文段；没有命中时为空串 */
@@ -155,17 +169,24 @@ export function parseIndexEntries(index: string): StaffIndexEntry[] {
     const match = line.trim().match(INDEX_LINE);
     if (!match) continue;
 
-    const [, monthDay, tag, summary, entryId, marker] = match;
+    const [, monthDay, tag, rawSummary, entryId, marker] = match;
     const full = entryId.match(ENTRY_DATE);
     const date = full ? full[1] : `${sectionYear}-${monthDay}`;
+    // `⚠` 认整行而不是只看 summary：标记出现在「→ judgment-log#…」之前
+    // 的任何位置都算（现有档案里写法是「不做七家常驻 ⚠ 未实现」，
+    // 但也见过挂在来源标记旁边的写法）
+    const unverified = line.includes('⚠');
     entries.push({
       entryId,
       date,
       tag,
-      summary: summary.trim(),
+      // summary 去掉标记词本身，界面上「有一条相关记录 ⚠ 未实现」读起来
+      // 像在播报故障；「未验证」这层含义由 unverified 字段承载，不靠文案
+      summary: rawSummary.replace(/\s*⚠[^→]*$/, '').trim(),
       origin:
         marker === '【亲口】' ? 'user' : marker === '【回溯】' ? 'retro' : 'unknown',
       indexLine: line.trim(),
+      unverified,
     });
   }
 
@@ -369,7 +390,11 @@ export function selectStaffEntries(
   const query = options.query.trim();
   const terms = queryTerms(query);
   const fitted = fitBudget(rankCandidates(buildCandidates(index, log, query, terms)), maxEntries, maxTokens);
-  const conflicts = fitted.selected.filter((_, i) => fitted.conflictFlags[i] === true);
+  // 带 ⚠ 的条目不进 conflicts（判定在 `unverified` 字段的文档里）；
+  // 正文与 entries 照常保留——档案该读到的仍然读得到，只是不主动弹提示
+  const conflicts = fitted.selected.filter(
+    (entry, i) => fitted.conflictFlags[i] === true && !entry.unverified,
+  );
 
   if (fitted.selected.length === 0) {
     return { entries: [], conflicts: [], body: '', tokens: 0, skipped: fitted.skipped };

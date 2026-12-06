@@ -27,6 +27,14 @@ export interface RunChildOptions extends SpawnBase {
   timeoutMs: number;
   /** 每次收到 stdout 片段时回调（流式解析靠它） */
   onStdout?: (chunk: string) => void;
+  /**
+   * 额外保留 stdout 的**原始字节**（`result.stdoutBuffer`）。
+   *
+   * Agent 通道的输出一律是 UTF-8 文本，不需要它；但改动账本会用 `git show`
+   * 取文件原文 —— 那里可能是二进制（图片、字体、`.db`），按字符串往返一次
+   * 必然损坏，而撤销会报告"成功"。只有这类字节级调用才置 true。
+   */
+  keepRawStdout?: boolean;
 }
 
 export interface RunChildResult {
@@ -37,6 +45,8 @@ export interface RunChildResult {
   timedOut: boolean;
   /** spawn 本身失败（命令不存在、无执行权限等） */
   spawnError?: Error;
+  /** `keepRawStdout` 为 true 时的原始 stdout；否则 undefined */
+  stdoutBuffer?: Buffer;
 }
 
 /**
@@ -88,8 +98,7 @@ process.once('exit', () => {
  */
 export function runChild(opts: RunChildOptions): Promise<RunChildResult> {
   return new Promise((resolve) => {
-    let stdout = '';
-    let stderr = '';
+    const out = makeStreamCollector(opts.keepRawStdout === true);
     let timedOut = false;
     let settled = false;
     // 用 const 存句柄：finish 里要 clearTimeout，故先声明再赋值需用闭包捕获
@@ -102,7 +111,9 @@ export function runChild(opts: RunChildOptions): Promise<RunChildResult> {
       settled = true;
       if (timerRef.current) clearTimeout(timerRef.current);
       if (pidRef.current > 0) activeGroups.delete(pidRef.current);
-      resolve(r);
+      // 字节副本在这里补，而不是每条返回路径各写一遍 —— 漏一条就是「同一次调用
+      // 有的分支拿得到原文、有的拿不到」这种只在撤销时才暴露的差异
+      resolve(out.attachRaw(r));
     };
 
     let child: ReturnType<typeof spawn>;
@@ -134,31 +145,58 @@ export function runChild(opts: RunChildOptions): Promise<RunChildResult> {
     timerRef.current = setTimeout(() => {
       timedOut = true;
       killProcessGroup(pidRef.current);
-      finish({ code: null, stdout, stderr, timedOut: true });
+      finish({ code: null, ...out.text(), timedOut: true });
     }, opts.timeoutMs);
 
-    child.stdout?.on('data', (b: Buffer) => {
-      const chunk = b.toString('utf-8');
-      stdout += chunk;
-      opts.onStdout?.(chunk);
-    });
-    child.stderr?.on('data', (b: Buffer) => {
-      stderr += b.toString('utf-8');
-    });
+    child.stdout?.on('data', (b: Buffer) => out.onStdout(b, opts.onStdout));
+    child.stderr?.on('data', (b: Buffer) => out.onStderr(b));
 
     child.on('error', (err) => {
       // 超时也会触发 error（SIGKILL 后），此时已有结论，不覆盖
       if (timedOut) return;
       killProcessGroup(pidRef.current);
       const spawnError = err instanceof Error ? err : new Error(String(err));
-      finish({ code: null, stdout, stderr, timedOut: false, spawnError });
+      finish({ code: null, ...out.text(), timedOut: false, spawnError });
     });
 
     child.on('close', (code) => {
       if (timedOut) return;
       // 正常退出也要清孙进程：CLI 先退出、MCP server 后挂住是实测过的形态
       killProcessGroup(pidRef.current);
-      finish({ code, stdout, stderr, timedOut: false });
+      finish({ code, ...out.text(), timedOut: false });
     });
   });
+}
+
+/**
+ * stdout / stderr 的累积器：文本给 Agent 通道，字节给需要原文的调用方。
+ *
+ * 抽成独立对象是为了让 `runChild` 只留"进程生命周期"一条主线；两条流各自的
+ * 累积规则（尤其 `keepRawStdout` 这个开关）不该占在生命周期代码里。
+ */
+function makeStreamCollector(keepRaw: boolean) {
+  let stdout = '';
+  let stderr = '';
+  // 只有调用方要求时才累计字节：文本通道多存一份 Buffer 是纯浪费
+  const chunks: Buffer[] | null = keepRaw ? [] : null;
+
+  return {
+    onStdout(b: Buffer, cb?: (chunk: string) => void): void {
+      chunks?.push(b);
+      const chunk = b.toString('utf-8');
+      stdout += chunk;
+      cb?.(chunk);
+    },
+    onStderr(b: Buffer): void {
+      stderr += b.toString('utf-8');
+    },
+    /** 当前文本快照（spread 进 `RunChildResult`） */
+    text(): { stdout: string; stderr: string } {
+      return { stdout, stderr };
+    },
+    /** 补上字节副本；未开启则原样返回 */
+    attachRaw(r: RunChildResult): RunChildResult {
+      return chunks ? { ...r, stdoutBuffer: Buffer.concat(chunks) } : r;
+    },
+  };
 }

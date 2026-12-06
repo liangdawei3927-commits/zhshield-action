@@ -2497,6 +2497,7 @@
     "ledgerTitle": "本輪改動了 {count} 個檔案：",
     "ledgerUndo": "撤銷本輪",
     "ledgerUnavailable": "本輪改動無法撤銷：{reason}；請自行用 git 核對。",
+    "ledgerSkipped": "{count} 個檔案未進備份，撤銷時不會退回：{paths}",
     "roundCard": {
       "roundN": "第 {n} 輪",
       "statusAborted": "已中止",

@@ -125,6 +125,12 @@ export type ChatEvent =
       files: WriteLedgerFile[];
       /** 整轮不可撤销的原因（不是 git 仓库 / 脏文件过多 / 备份写失败） */
       unavailableReason?: string;
+      /**
+       * 轮前没进备份的文件（软链 / 目录 / 特殊文件 / 单条 IO 失败）。
+       *
+       * 与 `unavailableReason` 分开：这些文件退不回去，但同一轮其余文件照常能退。
+       */
+      skippedFiles?: Array<{ path: string; reason: string }>;
     }
   | {
       /**

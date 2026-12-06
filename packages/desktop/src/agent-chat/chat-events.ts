@@ -279,6 +279,7 @@ function handleWriteLedger(e: ChatEventPayload, sink: EventSink): void {
       changeKind: f.changeKind ?? 'modified',
     })),
     unavailableReason: e.unavailableReason ?? null,
+    skippedFiles: e.skippedFiles,
   });
 }
 

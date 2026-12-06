@@ -94,6 +94,9 @@ export async function recordWriteLedger(opts: RecordLedgerOpts): Promise<number>
         ? (opts.agents?.find((a) => a.key === e.agentKey)?.name ?? e.agentKey)
         : undefined,
     })),
+    // 文件级跳过与整轮级不可撤销是两件事：前者其余文件照常能退，
+    // 合并成一句话会让用户以为整轮都退不回去
+    skippedFiles: capture.skipped?.map((s) => ({ path: s.path, reason: s.reason })),
     unavailableReason: capture.unavailableReason ?? undefined,
   });
   return entries.length;

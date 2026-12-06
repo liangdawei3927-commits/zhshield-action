@@ -40,20 +40,27 @@
  * better-sqlite3 会把测试拖进真实建库。
  */
 
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { InsertChatWriteFileParams } from '@zh/db';
 import { runChild } from '../agent-spawn';
 import { normalizeAuditPath } from '../../src/agent-chat/chat-permission';
 import {
   findLedgerChanges,
+  LEDGER_ROOT,
   snapshotWorkspace,
   type FileStamp,
+  type StampKind,
   type WorkspaceSnapshot,
 } from './chat-write-audit';
 
-/** 账本根目录（项目内；`.zhshield/` 已在 gitignore 里，不会污染 `git status`） */
-export const LEDGER_ROOT = '.zhshield/chat-ledgers';
+/**
+ * 账本根目录（项目内；`.zhshield/` 已在 gitignore 里，不会污染 `git status`）。
+ *
+ * 真源在 `chat-write-audit.ts` —— 快照要在 `git status` 里排除它，而快照模块
+ * 不能反过来 import 本模块（循环依赖）。这里只做转出，既有引用不变。
+ */
+export { LEDGER_ROOT };
 
 /** 单轮最多备份多少个脏文件；超过则整轮不可撤销 */
 export const MAX_BACKUP_FILES = 200;
@@ -94,7 +101,14 @@ function ledgerDirOf(projectPath: string, roundId: string): string {
 
 // ───────────────────────── 轮前留底 ─────────────────────────
 
-/** 轮前留底结果；`unavailableReason` 非空表示这一轮已确定退不回去 */
+/**
+ * 轮前留底结果；`unavailableReason` 非空表示这一轮已确定退不回去。
+ *
+ * **整轮级**与**文件级**的区分是这套设计的核心纪律：一个符号链接没备份成功，
+ * 不该让同轮另外 199 个文件也退不回去。前者放进 `unavailableReason`（界面红条），
+ * 后者放进 `skipped`（界面逐条列出「这个没退回去」）。2026-12-06 的事故正是
+ * 把后者当成了前者 —— 整条 `try/catch` 包住循环，一条软链让整轮作废。
+ */
 export interface RoundCapture {
   roundId: string;
   projectPath: string;
@@ -104,7 +118,21 @@ export interface RoundCapture {
   before: readonly FileStamp[];
   /** 已备份原文的脏文件：路径 → 备份文件名 */
   backups: Readonly<Record<string, string>>;
+  /** 整轮级失败原因；非空时这一轮完全不可撤销 */
   unavailableReason: string | null;
+  /**
+   * 轮前备份阶段逐个失败的文件（非普通文件 / 单个文件 IO 错误）。
+   *
+   * 非空**不等于**整轮不可撤销：其余文件仍可正常退回去。界面按条展示，
+   * 撤销时这些路径会进 `skipped` 而不是被静默当成「已恢复」。
+   */
+  skipped?: readonly SkippedFile[];
+}
+
+/** 一个没法进备份的文件；`reason` 是给用户看的一句话，不是异常原文 */
+export interface SkippedFile {
+  path: string;
+  reason: string;
 }
 
 async function readHeadCommit(projectPath: string): Promise<string | null> {
@@ -165,42 +193,125 @@ export async function beginWriteRound(opts: {
   }
 
   const dir = join(ledgerDirOf(projectPath, roundId), 'files');
-  const backups: Record<string, string> = {};
-  let totalBytes = 0;
 
+  // 建目录本身失败才是整轮级故障：没有目录，谁都备份不了
   try {
     await mkdir(dir, { recursive: true });
-    for (const f of files) {
-      // size < 0：轮前就已被删掉，没有原文可备份（撤销时从 base_commit 建回来）
-      if (f.size < 0 || f.size > MAX_FILE_BYTES) continue;
-      totalBytes += f.size;
-      if (totalBytes > MAX_BACKUP_BYTES) {
-        return {
-          roundId,
-          projectPath,
-          baseCommit,
-          before: files,
-          backups: {},
-          unavailableReason: `轮前未提交改动合计超过 ${MAX_BACKUP_BYTES / 1024 / 1024} MB，未做备份`,
-        };
-      }
-      const name = backupNameOf(f.path);
-      await copyFile(join(projectPath, f.path), join(dir, name));
-      backups[f.path] = name;
-    }
   } catch (e) {
-    // 备份写失败不污染轮次本身：群聊照常跑，只是这一轮退不回去
     return {
       roundId,
       projectPath,
       baseCommit,
       before: files,
       backups: {},
-      unavailableReason: `备份写入失败：${errText(e)}`,
+      unavailableReason: `备份目录创建失败：${errText(e)}`,
     };
   }
 
-  return { roundId, projectPath, baseCommit, before: files, backups, unavailableReason: null };
+  const { backups, skipped } = await backupAll(projectPath, dir, files);
+
+  return {
+    roundId,
+    projectPath,
+    baseCommit,
+    before: files,
+    backups,
+    unavailableReason: null,
+    skipped,
+  };
+}
+
+/**
+ * 逐条备份；返回成功的映射与逐条跳过原因。
+ *
+ * **每个文件的失败互相隔离**：一个软链、一个 IO 错误只让它自己进 `skipped`，
+ * 其余文件照常备份 —— 整轮 `try/catch` 正是 2026-12-06 那次"一条软链让整轮
+ * 退不回去"的根源。
+ */
+async function backupAll(
+  projectPath: string,
+  dir: string,
+  files: readonly FileStamp[],
+): Promise<{ backups: Record<string, string>; skipped: SkippedFile[] }> {
+  const backups: Record<string, string> = {};
+  const skipped: SkippedFile[] = [];
+  let totalBytes = 0;
+
+  for (const f of files) {
+    // size < 0：轮前就已被删掉，没有原文可备份（撤销时从 base_commit 建回来）
+    if (f.size < 0) continue;
+
+    const refusal = refuseReason(f, totalBytes);
+    if (refusal !== null) {
+      skipped.push({ path: f.path, reason: refusal });
+      continue;
+    }
+
+    totalBytes += f.size;
+    const name = backupNameOf(f.path);
+    try {
+      await backupOne(projectPath, dir, f, name);
+      backups[f.path] = name;
+    } catch (e) {
+      skipped.push({ path: f.path, reason: `备份失败：${errText(e)}` });
+    }
+  }
+
+  return { backups, skipped };
+}
+
+/**
+ * 这个文件该不该被拒绝备份；能备份则返回 null。
+ *
+ * 类型判断先于体积：目录 / FIFO 的 `size` 没有意义，也绝不能进 `copyFile`。
+ */
+function refuseReason(f: FileStamp, totalBytes: number): string | null {
+  const byKind = refuseBackup(f.kind);
+  if (byKind !== null) return byKind;
+  if (f.size > MAX_FILE_BYTES) {
+    return `超过单文件备份上限 ${MAX_FILE_BYTES / 1024 / 1024} MB`;
+  }
+  if (totalBytes + f.size > MAX_BACKUP_BYTES) return '本轮备份总量已达上限，未再备份';
+  return null;
+}
+
+/**
+ * 这个类型能不能进备份流程；能则返回 null。
+ *
+ * 判据只看类型，不看大小与总量 —— 那些是调用方的策略，换策略不该改这里。
+ *
+ * `dir`（嵌套仓库 / 软链跟随后的目录）单独给一句可执行的话：从 git 的视角
+ * 它是一行未追踪条目，用户不改 `.gitignore` 它就一直在，每轮都会出现在清单里。
+ */
+function refuseBackup(kind: StampKind | undefined): string | null {
+  // 缺省按 file：旧快照与单测字面量没有 kind 字段，保持存量语义
+  if (kind === undefined || kind === 'file') return null;
+  if (kind === 'symlink') return '符号链接不进备份，撤销时按链接本身还原';
+  if (kind === 'dir') {
+    return '目录（如嵌套仓库）不进备份；若不希望它进改动清单，请加入 .gitignore';
+  }
+  if (kind === 'missing') return '轮前已不存在，无原文可备份';
+  return '不是普通文件（FIFO / 设备等），不进备份';
+}
+
+/**
+ * 备份单个条目：普通文件复制字节，符号链接只记目标路径。
+ *
+ * 软链不走 `copyFile`：macOS 对非普通文件返回 `ENOTSUP`（2026-12-06 的现场），
+ * 而 `readlink` + 还原时重建链接既便宜又不丢语义。
+ */
+async function backupOne(
+  projectPath: string,
+  dir: string,
+  f: FileStamp,
+  name: string,
+): Promise<void> {
+  if (f.kind === 'symlink') {
+    const target = await readlink(join(projectPath, f.path));
+    await writeFile(join(dir, name), JSON.stringify({ symlink: target }), 'utf-8');
+    return;
+  }
+  await copyFile(join(projectPath, f.path), join(dir, name));
 }
 
 // ───────────────────────── 轮后记账 ─────────────────────────
@@ -290,38 +401,127 @@ export interface UndoRoundResult {
   error?: string;
 }
 
-async function readBackup(dir: string, name: string): Promise<string | null> {
+/**
+ * 备份文件的**原始字节**。
+ *
+ * 不能用 `readFile(..., 'utf-8')`：二进制（图片、字体、`.db`）经字符串往返一次
+ * 必然损坏，而旧实现写完仍报"已恢复"—— 那比"退不回去"更糟。
+ * 符号链接的备份是一份 JSON（见 {@link backupOne}），这里原样回字节，
+ * 由 {@link restoreOne} 决定怎么解释。
+ */
+async function readBackup(dir: string, name: string): Promise<Buffer | null> {
   try {
-    return await readFile(join(dir, 'files', name), 'utf-8');
+    return await readFile(join(dir, 'files', name));
   } catch {
     return null;
   }
 }
 
-/** 从轮前 HEAD 取一篇的原文；该提交里不存在时返回 null */
+/** 从轮前 HEAD 取一篇的原文字节；该提交里不存在时返回 null */
 async function readFromCommit(
   projectPath: string,
   commit: string,
   relPath: string,
-): Promise<string | null> {
+): Promise<Buffer | null> {
   const raw = await runChild({
     bin: 'git',
     args: ['-c', 'core.quotePath=false', 'show', `${commit}:${relPath}`],
     cwd: projectPath,
     timeoutMs: GIT_TIMEOUT_MS,
+    // 原文可能是二进制；不走字符串
+    keepRawStdout: true,
   });
   if (raw.spawnError || raw.timedOut || raw.code !== 0) return null;
-  return raw.stdout;
+  return raw.stdoutBuffer ?? Buffer.from(raw.stdout, 'utf-8');
 }
 
-/** 写回一篇；父目录缺失时补建（撤销要恢复的可能是被删掉的整层新目录） */
-async function writeBack(projectPath: string, relPath: string, content: string): Promise<void> {
+/**
+ * 撤销一个文件：软链按链接还原，其余按字节写回。
+ *
+ * 两条来源（轮前备份 / base_commit）都可能是软链形态 —— 软链一旦被"恢复"成
+ * 一份内容是 JSON 的普通文件，下游读到的东西就全错了，所以形态判定必须先于写回。
+ */
+async function restoreOne(capture: RoundCapture, dir: string, entry: LedgerEntry): Promise<void> {
+  const abs = resolve(capture.projectPath, entry.path);
+  const backup =
+    entry.dirtyBefore && hasBackup(entry) && entry.backupRel
+      ? await readBackup(dir, entry.backupRel)
+      : null;
+
+  const target = backup === null ? null : symlinkTargetOf(backup);
+  if (target !== null) {
+    await restoreSymlink(abs, target);
+    return;
+  }
+
+  const content =
+    backup ?? (capture.baseCommit ? await readFromCommit(capture.projectPath, capture.baseCommit, entry.path) : null);
+  if (content === null) {
+    throw new BackupMissingError(entry.dirtyBefore);
+  }
+  await writeBack(capture.projectPath, entry.path, content);
+}
+
+/** 备份与 HEAD 都拿不到原文；调用方据此给用户一句能看懂的原因 */
+export class BackupMissingError extends Error {
+  constructor(readonly dirtyBefore: boolean) {
+    super(dirtyBefore ? '备份已缺失，且无 HEAD 版本可依' : '轮前 HEAD 中不存在该文件');
+    this.name = 'BackupMissingError';
+  }
+}
+
+/** 备份内容是否是我们写的 `{ "symlink": ... }` 形态 */
+function looksLikeSymlinkBackup(buf: Buffer): boolean {
+  // 软链备份必定是小 JSON；先按大小挡掉大文件，避免对大二进制做 JSON.parse
+  if (buf.length > 8192) return false;
+  try {
+    const parsed = JSON.parse(buf.toString('utf-8')) as { symlink?: unknown };
+    return typeof parsed.symlink === 'string';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 写回一篇；父目录缺失时补建（撤销要恢复的可能是被删掉的整层新目录）。
+ *
+ * 写完**回读比对字节**：写盘可能被截断（磁盘满、权限、外部进程并发改写），
+ * 而调用方据此报「已恢复」—— 不校验等于把"失败"说成"成功"。
+ */
+async function writeBack(projectPath: string, relPath: string, content: Buffer): Promise<void> {
   const abs = resolve(projectPath, relPath);
   // 二次确认：即使前面校验过，也不允许结果落到项目目录之外
   const rel = relative(projectPath, abs);
   if (rel.startsWith('..') || isAbsolute(rel)) throw new Error(`路径越界：${relPath}`);
   await mkdir(dirname(abs), { recursive: true });
-  await writeFile(abs, content, 'utf-8');
+  // 旧实现 / 外部进程可能留下了同名软链，直接写会穿透过去改到别处
+  await rm(abs, { force: true });
+  await writeFile(abs, content);
+  const back = await readFile(abs);
+  if (Buffer.compare(back, content) !== 0) {
+    throw new Error(`回读校验不一致（写入 ${content.length} 字节，读回 ${back.length} 字节）`);
+  }
+}
+
+/** 轮前备份里有没有这一条（含「轮前就脏但是软链」这类没有内容副本的） */
+function hasBackup(entry: LedgerEntry): boolean {
+  return entry.backupRel !== null && entry.backupRel !== undefined;
+}
+
+/** 从备份 JSON 里取符号链接目标；不是软链形态则返回 null */
+function symlinkTargetOf(backup: Buffer): string | null {
+  if (!looksLikeSymlinkBackup(backup)) return null;
+  const parsed = JSON.parse(backup.toString('utf-8')) as { symlink?: unknown };
+  return typeof parsed.symlink === 'string' ? parsed.symlink : null;
+}
+
+/** 按链接本身还原（不跟随），写完回读校验目标 */
+async function restoreSymlink(abs: string, target: string): Promise<void> {
+  await mkdir(dirname(abs), { recursive: true });
+  await rm(abs, { force: true, recursive: false });
+  await symlink(target, abs);
+  const back = await readlink(abs);
+  if (back !== target) throw new Error(`链接回读不一致（写入 ${target}，读回 ${back}）`);
 }
 
 /**
@@ -372,24 +572,14 @@ export async function undoWriteRound(opts: {
       continue;
     }
 
-    let content: string | null = null;
-    if (entry.dirtyBefore && entry.backupRel) content = await readBackup(dir, entry.backupRel);
-    if (content === null && capture.baseCommit) {
-      content = await readFromCommit(capture.projectPath, capture.baseCommit, entry.path);
-    }
-    if (content === null) {
-      result.skipped.push({
-        path: entry.path,
-        reason: entry.dirtyBefore ? '备份已缺失，且无 HEAD 版本可依' : '轮前 HEAD 中不存在该文件',
-      });
-      continue;
-    }
-
     try {
-      await writeBack(capture.projectPath, entry.path, content);
+      await restoreOne(capture, dir, entry);
       result.restored.push(entry.path);
     } catch (e) {
-      result.skipped.push({ path: entry.path, reason: `写回失败：${errText(e)}` });
+      result.skipped.push({
+        path: entry.path,
+        reason: e instanceof BackupMissingError ? e.message : `写回失败：${errText(e)}`,
+      });
     }
   }
 
@@ -417,14 +607,20 @@ async function unchangedSinceSnapshot(
 
   let size = -1;
   let mtimeMs = -1;
+  let kind: StampKind = 'missing';
   try {
-    const s = await stat(join(projectPath, relPath));
+    // lstat 与快照同口径：软链与它指向的目标是两种东西，
+    // 用 stat 会让「软链被换成普通文件」判成没变，撤销时静默覆盖
+    const s = await lstat(join(projectPath, relPath));
     size = s.size;
     mtimeMs = s.mtimeMs;
+    kind = s.isSymbolicLink() ? 'symlink' : s.isFile() ? 'file' : s.isDirectory() ? 'dir' : 'other';
   } catch {
     // 读不到就当作「文件不存在」：size/mtimeMs 保持 -1，与 snapshots 里的记法一致
   }
   if (size < 0 && recorded.size < 0) return true;
+  const recordedKind = recorded.kind ?? 'file';
+  if (kind !== recordedKind) return false;
   return size === recorded.size && mtimeMs === recorded.mtimeMs;
 }
 

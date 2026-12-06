@@ -2497,6 +2497,7 @@
     "ledgerTitle": "이번 라운드에서 {count}개 파일이 변경되었습니다: ",
     "ledgerUndo": "이 라운드 되돌리기",
     "ledgerUnavailable": "이 라운드는 되돌릴 수 없습니다: {reason}. git으로 직접 확인하세요.",
+    "ledgerSkipped": "{count}개 파일은 백업되지 않아 되돌려도 그대로 남습니다: {paths}",
     "roundCard": {
       "roundN": "{n}번째 라운드",
       "statusAborted": "중지됨",

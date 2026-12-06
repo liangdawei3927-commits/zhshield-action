@@ -92,6 +92,15 @@ export function WriteLedgerBanner({
     .slice(0, 3)
     .map((f) => (f.agentName ? `${f.path}（${f.agentName}）` : f.path));
   const more = ledger.files.length > 3 ? ` 等 ${ledger.files.length} 个文件` : '';
+  // 文件级跳过单独说一句：这些退不回去，但其余文件照常能退 ——
+  // 混进上面那句整轮警告会让用户以为按钮点了也没用，从而放弃本来能救的部分
+  const skipped = ledger.skippedFiles ?? [];
+  const skippedHint =
+    skipped.length === 0
+      ? null
+      : t('chat.ledgerSkipped')
+          .replace('{count}', String(skipped.length))
+          .replace('{paths}', skipped.slice(0, 3).map((s) => s.path).join('、'));
 
   return (
     <div
@@ -106,6 +115,11 @@ export function WriteLedgerBanner({
         {unavailable
           ? t('chat.ledgerUnavailable').replace('{reason}', ledger.unavailableReason as string)
           : `${t('chat.ledgerTitle').replace('{count}', String(ledger.files.length))}${shown.join('、')}${more}`}
+        {skippedHint !== null && !unavailable && (
+          <span className="ml-2 opacity-80" style={{ color: 'rgb(var(--zh-warning-700))' }}>
+            {skippedHint}
+          </span>
+        )}
       </span>
       {!unavailable && (
         <button

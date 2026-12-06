@@ -19,7 +19,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, symlink, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -369,5 +369,139 @@ describe('undoWriteRound：在真 git 仓库上验「退得回去」', () => {
 
     await removeRoundBackup(dir, 'r6');
     await expect(readFile(join(dir, LEDGER_ROOT, 'r6', 'files', backupName!), 'utf-8')).rejects.toThrow();
+  });
+});
+
+// ───────────────────────── 文件类型矩阵 ─────────────────────────
+
+/**
+ * 账本建立在「一条记录就是一个可字节读写的普通文件」上，这个前提在真实工作区
+ * 里经常不成立。2026-12-06 的整轮退不回去，就是快照用 `stat` 跟随了软链、
+ * 备份又拿目录去 `copyFile`（`ENOTSUP`）造成的。
+ *
+ * 这一组用例把「每种类型会发生什么」钉死成断言：不是所有类型都能退回去，
+ * 但**必须**做到「不抛、不挂、只跳过那一个文件、其余文件照常退」。
+ */
+describe('文件类型矩阵：非普通文件只跳过自己，不拖垮整轮', () => {
+  let dir: string;
+
+  const git = (...args: string[]): void => {
+    execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], {
+      cwd: dir,
+      stdio: 'ignore',
+    });
+  };
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'zh-ledger-kinds-'));
+    git('init', '-q');
+    await writeFile(join(dir, '.gitignore'), '.zhshield/\n', 'utf-8');
+    git('add', '-A');
+    git('commit', '-qm', 'init');
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('符号链接：不进备份，也不让同轮的普通文件失去撤销能力', async () => {
+    await writeFile(join(dir, 'plain.ts'), 'orig\n', 'utf-8');
+    await mkdir(join(dir, 'target'), { recursive: true });
+    await symlink('target', join(dir, 'linkdir'));
+
+    const before = await snapshotWorkspace(dir);
+    const cap = await beginWriteRound({ projectPath: dir, roundId: 'k1', snapshot: before });
+
+    // 整轮仍然是可撤销的 —— 这是 2026-12-06 那次事故的核心判据
+    expect(cap.unavailableReason).toBeNull();
+    // 软链单独进 skipped，且原因说得清「它是什么」
+    expect(cap.skipped?.map((s) => s.path)).toEqual(['linkdir']);
+    expect(cap.skipped?.[0]?.reason).toContain('符号链接');
+    // 普通文件照常备份
+    expect(cap.backups['plain.ts']).toBeDefined();
+
+    await writeFile(join(dir, 'plain.ts'), 'agent\n', 'utf-8');
+    const after = await snapshotWorkspace(dir);
+    const entries = collectLedgerEntries(cap, after.ok ? after.stamps : []);
+    const res = await undoWriteRound({ capture: cap, entries, after: after.ok ? after.stamps : null });
+
+    expect(res.restored).toEqual(['plain.ts']);
+    expect(await readFile(join(dir, 'plain.ts'), 'utf-8')).toBe('orig\n');
+    // 软链本身没有被撤销动作碰过
+    expect((await stat(join(dir, 'linkdir'))).isDirectory()).toBe(true);
+  });
+
+  it('嵌套 git 仓库（目录）：同样只跳过自己，并提示用户加 .gitignore', async () => {
+    await writeFile(join(dir, 'plain.ts'), 'orig\n', 'utf-8');
+    await mkdir(join(dir, 'inner'), { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: join(dir, 'inner'), stdio: 'ignore' });
+    await writeFile(join(dir, 'inner/x.txt'), 'x\n', 'utf-8');
+
+    const before = await snapshotWorkspace(dir);
+    const cap = await beginWriteRound({ projectPath: dir, roundId: 'k2', snapshot: before });
+
+    expect(cap.unavailableReason).toBeNull();
+    expect(cap.skipped?.map((s) => s.path)).toEqual(['inner']);
+    expect(cap.skipped?.[0]?.reason).toContain('嵌套仓库');
+    expect(cap.backups['plain.ts']).toBeDefined();
+  });
+
+  it('二进制文件：撤销按字节还原，而不是按 utf-8 往返（那样必然损坏）', async () => {
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe, 0x80]);
+    await writeFile(join(dir, 'pic.png'), bytes);
+    git('add', '-A');
+    git('commit', '-qm', 'add png');
+
+    // 轮前脏（用户改过），撤销必须回到**轮前那份字节**
+    const dirty = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]);
+    await writeFile(join(dir, 'pic.png'), dirty);
+
+    const before = await snapshotWorkspace(dir);
+    const cap = await beginWriteRound({ projectPath: dir, roundId: 'k3', snapshot: before });
+    expect(cap.unavailableReason).toBeNull();
+    expect(cap.backups['pic.png']).toBeDefined();
+
+    // Agent 覆盖成另一份二进制
+    await writeFile(join(dir, 'pic.png'), Buffer.from([0x00, 0x11, 0x22, 0x33]));
+    const after = await snapshotWorkspace(dir);
+    const entries = collectLedgerEntries(cap, after.ok ? after.stamps : []);
+    const res = await undoWriteRound({ capture: cap, entries, after: after.ok ? after.stamps : null });
+
+    expect(res.restored).toEqual(['pic.png']);
+    const back = await readFile(join(dir, 'pic.png'));
+    expect(Buffer.compare(back, dirty)).toBe(0);
+  });
+
+  it('轮前干净、被改成二进制：从 base_commit 取回的是原始字节', async () => {
+    const original = Buffer.from([0x00, 0x01, 0x02, 0x00, 0xff]);
+    await writeFile(join(dir, 'bin.dat'), original);
+    git('add', '-A');
+    git('commit', '-qm', 'add bin');
+
+    const before = await snapshotWorkspace(dir);
+    const cap = await beginWriteRound({ projectPath: dir, roundId: 'k4', snapshot: before });
+
+    await writeFile(join(dir, 'bin.dat'), Buffer.from([0x09, 0x09, 0x09]));
+    const after = await snapshotWorkspace(dir);
+    const entries = collectLedgerEntries(cap, after.ok ? after.stamps : []);
+    const res = await undoWriteRound({ capture: cap, entries, after: after.ok ? after.stamps : null });
+
+    expect(res.restored).toEqual(['bin.dat']);
+    expect(Buffer.compare(await readFile(join(dir, 'bin.dat')), original)).toBe(0);
+  });
+
+  it('备份目录与工具 store 目录不进快照（源头排除，不依赖用户 .gitignore）', async () => {
+    await mkdir(join(dir, '.pnpm-store/v11/projects'), { recursive: true });
+    await writeFile(join(dir, '.pnpm-store/v11/index.db'), 'db', 'utf-8');
+    await symlink('../..', join(dir, '.pnpm-store/v11/projects/hash'));
+    await mkdir(join(dir, '.zhshield/chat-ledgers/r/files'), { recursive: true });
+    await writeFile(join(dir, '.zhshield/chat-ledgers/r/files/b'), 'x', 'utf-8');
+    await writeFile(join(dir, 'real.ts'), 'x\n', 'utf-8');
+
+    const snap = await snapshotWorkspace(dir);
+    expect(snap.ok).toBe(true);
+    const paths = snap.ok ? snap.stamps.map((s) => s.path) : [];
+    // 两种目录都被 git 层的 exclude pathspec 挡掉，连"看见"都不会
+    expect(paths).toEqual(['real.ts']);
   });
 });

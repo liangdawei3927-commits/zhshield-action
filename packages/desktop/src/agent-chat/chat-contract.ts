@@ -270,6 +270,13 @@ export interface ChatEventPayload {
   // 与 `WriteLedgerFile`（内部已归一化）刻意不同形，不能合并。
   /** `write-ledger` 专用：整轮不可撤销的原因（非 git 仓库 / 备份失败等） */
   unavailableReason?: string;
+  /**
+   * `write-ledger` 专用：轮前没进备份的文件（软链 / 目录 / 特殊文件 / 单条 IO 失败）。
+   *
+   * 与 `unavailableReason` 刻意分开：这些文件退不回去，但**其余文件照常能退**。
+   * 合成一条整轮红条会让用户以为整轮作废，从而放弃本来能救的那部分改动。
+   */
+  skippedFiles?: Array<{ path: string; reason: string }>;
   /** `round-phase` 专用：本轮序号、总硬顶与阶段 */
   round?: number;
   cap?: number;
@@ -376,6 +383,12 @@ export interface WriteLedgerState {
   files: WriteLedgerFile[];
   /** 非空表示这一轮退不回去，界面要明说而不是给一个点不动的按钮 */
   unavailableReason: string | null;
+  /**
+   * 这些文件退不回去，但同一轮其余文件照常能退。
+   *
+   * 与 `unavailableReason` 分开显示：整轮红条会让人放弃本来能救的那部分。
+   */
+  skippedFiles?: Array<{ path: string; reason: string }>;
 }
 
 /**

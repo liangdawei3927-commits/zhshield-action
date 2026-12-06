@@ -19,8 +19,10 @@
  * - 不是 git 仓库、git 不可用、改动文件过多时明确返回「无法核对」，
  *   绝不静默跳过假装核对过了。
  */
-import { stat } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
+import type { Stats } from 'node:fs';
 import { join } from 'node:path';
+import { AUDIT_EXCLUDED_DIRS } from './audit-excluded-dirs';
 import { runChild } from '../agent-spawn';
 import {
   chatPermissionLabel,
@@ -48,7 +50,29 @@ export interface FileStamp {
    * `FileStamp` 字面量（单测与范围核对的调用方）不必全改。
    */
   xy?: string;
+  /**
+   * 磁盘上的条目类型（`lstat` 口径，**不跟随**符号链接）。
+   *
+   * ## 为什么必须区分
+   *
+   * 账本的备份与撤销建立在「每条记录都是一个能按字节读写的普通文件」上，
+   * 但这个前提在真实工作区里经常不成立：
+   *
+   * - 符号链接（`.pnpm-store/v11/projects/*` 这类）与目录：`copyFile` 直接
+   *   抛 `ENOTSUP`，2026-12-06 因此让整轮退不回去；
+   * - FIFO / 设备：`copyFile` 会**永久阻塞**，主进程跟着冻死；
+   * - 二进制文件：按 utf-8 往返一次必然损坏，而撤销会报告"成功"。
+   *
+   * 用 `stat` 时软链会被跟随，目录也因此被记成 `file` —— 正是它让上面第一条
+   * 混进了备份清单。这里改用 `lstat` 并用本字段如实记录。
+   *
+   * `undefined` 表示旧快照 / 单测字面量，调用方一律按 `file` 处理（保持存量语义）。
+   */
+  kind?: StampKind;
 }
+
+/** 快照里一条记录的类型；`missing` 表示取不到属性（已删除 / 无权限） */
+export type StampKind = 'file' | 'symlink' | 'dir' | 'other' | 'missing';
 
 /** 一条 porcelain 记录：路径 + 状态码 */
 export interface PorcelainEntry {
@@ -57,6 +81,15 @@ export interface PorcelainEntry {
 }
 
 export type WorkspaceSnapshot = { ok: true; stamps: FileStamp[] } | { ok: false; reason: string };
+
+/**
+ * 改动账本根目录（项目内相对路径）。
+ *
+ * 定义在这里而不是账本模块：快照要把它排除在 `git status` 之外，
+ * 而账本模块 import 本文件 —— 反过来引用会形成循环依赖。
+ * 账本模块再导出同一个常量，既有引用不受影响。
+ */
+export const LEDGER_ROOT = '.zhshield/chat-ledgers';
 
 const GIT_TIMEOUT_MS = 8_000;
 /** 脏文件过多时不做逐文件 stat，避免一轮结束卡住界面 */
@@ -199,12 +232,56 @@ export function findLedgerChanges(
   return out.sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
 }
 
+/**
+ * 由 `lstat` 结果判类型。
+ *
+ * 顺序不能换：`isDirectory()` 对软链恒为 false（lstat 不跟随），
+ * 所以软链必须先判 —— 把软链当文件正是 2026-12-06 那次整轮退不回去的直接原因。
+ */
+function kindOf(s: Stats): StampKind {
+  if (s.isSymbolicLink()) return 'symlink';
+  if (s.isFile()) return 'file';
+  if (s.isDirectory()) return 'dir';
+  return 'other';
+}
+
+/**
+ * 扫描时从 git 源头排除的目录 pathspec。
+ *
+ * ## 为什么在 git 这一层排除，而不是事后过滤
+ *
+ * 事后过滤必须依赖「用户仓库的 `.gitignore` 恰好写了这一条」—— 而账本服务的
+ * 项目千奇百怪，不能指望别人替我们写。2026-12-06 的现场就是这么来的：
+ * 内层仓库 ignore 了 `.pnpm-store/`，外层没有，同一个目录在两层里命运不同。
+ *
+ * `:(exclude)` 是 git 自带的判据，与 `.gitignore` 无关，两层行为一致。
+ * `glob` 形式匹配任意深度：回退 store 可能落在任意一层子目录。
+ */
+function excludedPathspecs(): string[] {
+  const out: string[] = [];
+  for (const dir of AUDIT_EXCLUDED_DIRS) {
+    out.push(`:(exclude,glob)**/${dir}`, `:(exclude,glob)**/${dir}/**`);
+  }
+  // 账本自己的备份目录：它是本模块刚建的，不该被当成「这一轮新建的文件」
+  out.push(`:(exclude)${LEDGER_ROOT}`, `:(exclude)${LEDGER_ROOT}/**`);
+  return out;
+}
+
 /** 取一次工作区快照。失败时给出可读原因，由调用方决定是否提示用户。 */
 export async function snapshotWorkspace(projectPath: string): Promise<WorkspaceSnapshot> {
   const raw = await runChild({
     bin: 'git',
     // 关掉路径转义：中文文件名否则会变成 \344\270\255 导致 stat 找不到
-    args: ['-c', 'core.quotePath=false', 'status', '--porcelain=v1', '-uall'],
+    args: [
+      '-c',
+      'core.quotePath=false',
+      'status',
+      '--porcelain=v1',
+      '-uall',
+      '--',
+      '.',
+      ...excludedPathspecs(),
+    ],
     cwd: projectPath,
     timeoutMs: GIT_TIMEOUT_MS,
   });
@@ -221,11 +298,19 @@ export async function snapshotWorkspace(projectPath: string): Promise<WorkspaceS
   const stamps = await Promise.all(
     entries.map(async (entry): Promise<FileStamp> => {
       try {
-        const s = await stat(join(projectPath, entry.path));
+        // lstat 而非 stat：软链必须按「链接本身」记，跟随过去会把它当普通文件，
+        // 备份阶段再拿它去 copyFile 就是 ENOTSUP / 阻塞
+        const s = await lstat(join(projectPath, entry.path));
         // 状态码必须带上：账本靠 `??` / ` D` 区分新增与删除
-        return { path: entry.path, size: s.size, mtimeMs: s.mtimeMs, xy: entry.xy };
+        return {
+          path: entry.path,
+          size: s.size,
+          mtimeMs: s.mtimeMs,
+          xy: entry.xy,
+          kind: kindOf(s),
+        };
       } catch {
-        return { path: entry.path, size: -1, mtimeMs: -1, xy: entry.xy };
+        return { path: entry.path, size: -1, mtimeMs: -1, xy: entry.xy, kind: 'missing' };
       }
     }),
   );

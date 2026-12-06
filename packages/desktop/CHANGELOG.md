@@ -1,5 +1,12 @@
 # @zh/desktop
 
+## 0.7.0
+
+### Minor Changes
+
+- feat(staff): 参谋接上态势、记忆、拟令与谏言，人格升级到 V7
+- refactor(shared): 收敛重复实现与类型别名，复用共享契约
+
 ## 0.6.2
 
 ### Patch Changes

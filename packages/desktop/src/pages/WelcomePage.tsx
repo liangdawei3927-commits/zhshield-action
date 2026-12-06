@@ -3,6 +3,7 @@ import {
   TRAFFIC_LIGHT_OFFSET,
 } from '../hooks/useMacOSTrafficLightInset';
 import { ShieldLogo } from '../components/ui/Icons';
+import { BrandLockup } from '../components/ui/BrandLockup';
 import { PrimaryButton } from '../components/ui/PrimaryButton';
 import { useT } from '../i18n';
 
@@ -37,18 +38,13 @@ function WelcomeCorners({ maximized }: { maximized: boolean }) {
   return (
     <>
       {/* 左上角：Logo + 智汇码盾 */}
-      <div
-        className="absolute top-4 flex items-center gap-2"
+      <BrandLockup
+        t={t}
         style={{
           left: maximized ? 20 : TRAFFIC_LIGHT_OFFSET,
           WebkitAppRegion: 'drag',
         }}
-      >
-        <ShieldLogo size={22} />
-        <span className="text-white text-sm font-semibold tracking-wide">
-          {t('page.welcome.brand')}
-        </span>
-      </div>
+      />
 
       {/* 右下角：云大脑状态 —— 样式对齐原右上角引擎徽章（绿色圆点 + 文字） */}
       <div

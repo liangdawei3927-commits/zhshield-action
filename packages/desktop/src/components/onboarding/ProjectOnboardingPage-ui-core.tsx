@@ -1,17 +1,14 @@
 // 项目引导页核心 UI 组件
+import { BrandLockup } from '../ui/BrandLockup';
 import { ShieldLogo } from '../ui/Icons';
 
 export function OnboardingLogo({ t }: { t: (key: string) => string }) {
   return (
-    <div
-      className="absolute top-4 left-5 flex items-center gap-2"
+    <BrandLockup
+      t={t}
+      className="left-5"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
-    >
-      <ShieldLogo size={22} />
-      <span className="text-white text-sm font-semibold tracking-wide">
-        {t('page.welcome.brand')}
-      </span>
-    </div>
+    />
   );
 }
 

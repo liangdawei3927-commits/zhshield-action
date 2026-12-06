@@ -15,6 +15,8 @@ function harness(): {
   sink: EventSink;
   status: () => AgentStatusMap;
   fire: (e: ChatEventPayload) => void;
+  order: () => unknown;
+  notice: () => unknown;
 } {
   let map: AgentStatusMap = initialAgentStatus([
     {
@@ -26,6 +28,8 @@ function harness(): {
       sessionId: null,
     },
   ]);
+  let orderState: unknown = null;
+  let noticeState: unknown = null;
   const sink: EventSink = {
     setStreaming: vi.fn(),
     setThinking: vi.fn(),
@@ -40,12 +44,24 @@ function harness(): {
     setTodos: vi.fn(),
     setHandoff: vi.fn(),
     setProfileProposal: vi.fn(),
+    setOrder: (v) => {
+      orderState = v;
+    },
+    setNotice: (v) => {
+      noticeState = v;
+    },
     setAgentStatus: (fn) => {
       map = fn(map);
     },
     reloadSessions: vi.fn(),
   };
-  return { sink, status: () => map, fire: (e) => applyChatEvent(e, sink) };
+  return {
+    sink,
+    status: () => map,
+    fire: (e) => applyChatEvent(e, sink),
+    order: () => orderState,
+    notice: () => noticeState,
+  };
 }
 
 describe('事件驱动的五态迁移', () => {
@@ -124,6 +140,34 @@ describe('事件驱动的五态迁移', () => {
     const h = harness();
     h.fire({ type: 'agent-start', agentKey: 'claude', name: 'Claude' });
     h.fire({ type: 'error', message: '已停止' });
+    expect(h.status().claude?.state).toBe('idle');
+  });
+
+  /**
+   * S3-2：拟令与过程提示走 `setOrder` / `setNotice` 两个独立槽位。
+   *
+   * 漏接的症状不是报错，而是「参谋明明拟了令、界面上什么都没有」——
+   * 26 号稿 S3-3 的横幅签发链正是连着这条事件。这里锁的是分发本身。
+   */
+  it('staff-order → setOrder（拟令进独立槽位，不动其它状态）', () => {
+    const h = harness();
+    h.fire({
+      type: 'staff-order',
+      order: { messageId: 'm1', instruction: '跑全量回归', acceptance: '全部通过' },
+    });
+    expect(h.order()).toEqual({
+      messageId: 'm1',
+      instruction: '跑全量回归',
+      acceptance: '全部通过',
+    });
+    // 拟令不是暂停点：不碰 running / 状态
+    expect(h.status().claude?.state).toBe('idle');
+  });
+
+  it('notice → setNotice（降级提示不打断运行态）', () => {
+    const h = harness();
+    h.fire({ type: 'notice', level: 'info', message: '参谋重开了新会话' });
+    expect(h.notice()).toBe('参谋重开了新会话');
     expect(h.status().claude?.state).toBe('idle');
   });
 });

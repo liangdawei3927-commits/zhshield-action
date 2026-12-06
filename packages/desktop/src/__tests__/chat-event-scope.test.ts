@@ -93,6 +93,7 @@ describe('事件打标', () => {
       'write-ledger',
       'handoff-proposed',
       'profile-proposal',
+      'staff-order',
       'notice',
       'error',
     ] as const;

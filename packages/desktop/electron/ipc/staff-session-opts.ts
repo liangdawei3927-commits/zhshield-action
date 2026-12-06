@@ -492,7 +492,7 @@ export async function staffRoundOpts(
   const memory = await readStaffMemory(query);
   const paths = await archivePaths();
   const config = await loadStaffConfig(paths.root);
-  const situationBlock = config.situationEnabled ? buildSituationBlock(db) : '';
+  const situationBlock = config.situationEnabled ? buildSituationBlock(db, query) : '';
 
   // 留痕只写不读，返回值与不写日志时**完全一致**——群聊侧的空对象语义
   // 也不能被这条副作用改变。await 是让「本轮已开始」与「留痕已落盘」同序；

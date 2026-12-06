@@ -109,8 +109,33 @@ function safe<T>(fn: () => T | undefined, fallback?: T): T | undefined {
 }
 
 function clip(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
+  const flat = scrubPaths(text.replace(/\s+/g, ' ').trim());
   return flat.length > LINE_MAX_CHARS ? `${flat.slice(0, LINE_MAX_CHARS)}…` : flat;
+}
+
+/**
+ * 绝对路径脱敏（26 号稿 §三 隐私硬条款：禁止发送完整文件路径）。
+ *
+ * 摘要字段由扫描器 / 群聊生成，任何一个都可能夹带 `src/pages/home.tsx`
+ * 的完整绝对路径（例如 eslint 报错摘要带行号定位）。卡是发给第三方模型的，
+ * 路径本身就是项目结构指纹——这里统一压成末段文件名。
+ *
+ * 为什么放在 `clip` 里：三条自由文本（扫描摘要、轮次备注、债务模块）
+ * 全部经过 `clip`，单点脱敏不会漏掉将来新增的字段；纯函数、无 IO。
+ */
+function scrubPaths(text: string): string {
+  return text
+    // POSIX 绝对路径（至少两段）：/Users/a/proj/src/x.ts → x.ts。
+    // 负向后行排除「前面仍是路径字符」与「第二个斜杠」：前者避免把相对路径
+    // 的中段当成绝对路径，后者避免把 https:// 的 URL 拆成 https:/b。
+    .replace(/(?<![\w.@+/-])(?:\/[\w.@+-]+){2,}\/?/g, tailOfPath)
+    // Windows 绝对路径：C:\proj\src\x.ts → x.ts
+    .replace(/[A-Za-z]:\\[^\s，。；：、）)]*/g, tailOfPath);
+}
+
+function tailOfPath(token: string): string {
+  const parts = token.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? '';
 }
 
 /** 评分行：分 + 等级 + 趋势 + 日期（不写 project_id，那是绝对路径） */
@@ -233,15 +258,21 @@ function recallOf(db: Db): SituationRecall[] {
 /**
  * 选「当前项目」并采集态势。
  *
- * 取 `listProjects` 首行（按 updated_at 倒序 = 最近活跃）。没有任何登记项目
- * 时返回 `undefined`——参谋没有项目可谈时，不该凭空造一张卡。
+ * 取 `listProjects` 首行（按 updated_at 倒序 = 最近活跃）。用户本轮提到
+ * 某个项目名时优先匹配它（26 号稿 §四 S1 第 1 条）——机器上登记多份项目
+ * 时，只认「最近活跃」会出现「他说的是 A，卡里是 B」的错位。
  *
- * 主语歧义（用户提到别的项目名）本轮不做自动切换：S1 先把「知道有一个项目」
- * 做对，多项目路由留给 S2（26 号稿 §四）。
+ * 匹配规则刻意保守：**完整包含**才认（大小写不敏感），不做模糊。项目名
+ * 通常 2–4 个汉字/词，包含匹配已足够；模糊匹配会在「他说『网关』，
+ * 机器上有『网关』与『网关服务』」时随机选一个，比不匹配更糟。
+ * 没有匹配或没登记项目时返回 `undefined`——参谋没有项目可谈时，不该
+ * 凭空造一张卡。
  */
-export function collectSituation(db: Db): StaffSituation | undefined {
+export function collectSituation(db: Db, query?: string): StaffSituation | undefined {
   const projects = safe(() => listProjects(db), []) as ProjectRow[];
-  const project = projects[0];
+  if (projects.length === 0) return undefined;
+  const named = query ? matchProjectByName(projects, query) : undefined;
+  const project = named ?? projects[0];
   if (!project) return undefined;
 
   // project_id 口径：评分/扫描/债务与群聊会话都锚定绝对路径（见
@@ -255,6 +286,21 @@ export function collectSituation(db: Db): StaffSituation | undefined {
     lastRound: lastRoundOf(db, projectId),
     recall: recallOf(db),
   };
+}
+
+/**
+ * 本轮发言里完整出现的项目名（大小写不敏感）；多个命中取最长的那个——
+ * 「网关服务」命中时不应退回到「网关」。
+ */
+function matchProjectByName(projects: readonly ProjectRow[], query: string): ProjectRow | undefined {
+  const flat = query.toLowerCase();
+  let best: ProjectRow | undefined;
+  for (const p of projects) {
+    const name = p.name.trim().toLowerCase();
+    if (name === '' || !flat.includes(name)) continue;
+    if (!best || name.length > best.name.trim().length) best = p;
+  }
+  return best;
 }
 
 /**
@@ -319,8 +365,8 @@ export function formatSituationCard(situation: StaffSituation): string {
  * 空串是硬约束：`chat-core` 的 `situationPromptBlock` 在空串时不产生任何
  * 字符，存量专家与参谋的既有提示词逐字不变。
  */
-export function buildSituationBlock(db: Db): string {
-  const situation = safe(() => collectSituation(db));
+export function buildSituationBlock(db: Db, query?: string): string {
+  const situation = safe(() => collectSituation(db, query));
   if (!situation) return '';
   try {
     return formatSituationCard(situation);

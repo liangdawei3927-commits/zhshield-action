@@ -72,6 +72,10 @@ function seedProject(): void {
   );
 }
 
+function seedProjectAt(path: string, name: string): void {
+  db.prepare('INSERT INTO projects (id, name, path) VALUES (?, ?, ?)').run(path, name, path);
+}
+
 describe('formatSituationCard（S1-2）', () => {
   it('缺数据时每一行都写「无数据」，不省略', () => {
     const card = formatSituationCard({ projectName: '智汇码盾' });
@@ -225,6 +229,39 @@ describe('collectSituation / buildSituationBlock（S1-1）', () => {
     createChatSession(db, { id: 'S-staff-1', projectId: null, title: '参谋闲聊' });
     const situation = collectSituation(db);
     expect(situation?.lastRound).toBeUndefined();
+  });
+
+  it('S1 第 1 条：本轮提到项目名时优先匹配，没提用时取最近活跃', () => {
+    seedProjectAt('/tmp/proj-a', '网关');
+    seedProjectAt('/tmp/proj-b', '指标服务');
+    seedProjectAt('/tmp/proj-c', 'OpsKit');
+    // 显式错开 updated_at：默认 CURRENT_TIMESTAMP 同秒无法比较，测试也不该依赖真实时钟
+    db.prepare("UPDATE projects SET updated_at = '2026-12-01 00:00:00' WHERE name = '网关'").run();
+    db.prepare("UPDATE projects SET updated_at = '2026-12-06 00:00:00' WHERE name = '指标服务'").run();
+    db.prepare("UPDATE projects SET updated_at = '2026-11-01 00:00:00' WHERE name = 'OpsKit'").run();
+
+    // 没提项目名：取最近活跃
+    expect(collectSituation(db)?.projectName).toBe('指标服务');
+    // 提到「网关」：即便它不是最近活跃，也优先匹配它
+    expect(collectSituation(db, '帮我看下网关那边的情况')?.projectName).toBe('网关');
+    // 大小写不敏感 + 完整包含
+    expect(collectSituation(db, 'opskit 最近怎么样')?.projectName).toBe('OpsKit');
+    // 都不匹配：回落最近活跃，不编造
+    expect(collectSituation(db, '随便聊聊')?.projectName).toBe('指标服务');
+  });
+
+  it('隐私：摘要里的绝对路径被压成文件名，不进卡', () => {
+    seedProject();
+    saveScanResult(db, {
+      projectId: PROJECT_PATH,
+      source: 'eslint',
+      passed: false,
+      summary: 'src/pages/home.tsx 报错 3 处，见 /Users/alice/secret-project/src/app/main.tsx',
+    });
+    const card = buildSituationBlock(db);
+    expect(card).toContain('main.tsx');
+    expect(card).not.toContain('/Users/alice');
+    expect(card).not.toContain('secret-project');
   });
 });
 

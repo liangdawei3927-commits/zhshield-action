@@ -1,5 +1,12 @@
 # @zh/desktop
 
+## 0.10.0
+
+### Minor Changes
+
+- feat(desktop): 轮次标签移入栏头「群管理」后，消息流撤掉历史轮次卡
+- fix(chat): Agent 气泡挂真实库 id，撤回连带删除即时生效
+
 ## 0.9.1
 
 ### Patch Changes

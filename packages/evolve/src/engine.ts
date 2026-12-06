@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
+import { writeJsonFile } from '@zh/shared';
 import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
 import type {
   ExperienceEntry,
   RuleStateEntry,
@@ -8,11 +8,6 @@ import type {
   Suggestion,
   SyncPayload,
 } from './types';
-
-async function writeJsonFile(filePath: string, data: unknown): Promise<void> {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, JSON.stringify(data, null, 2), 'utf-8');
-}
 
 export class EvolveEngine {
   private experiences = new Map<string, ExperienceEntry>();

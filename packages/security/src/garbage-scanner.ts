@@ -1,23 +1,12 @@
 import { randomUUID } from 'crypto';
 import type { GarbageItem } from './types';
 import type { Issue } from '@zh/shared';
-import { dirSizeOf, scanGarbageDir } from '@zh/shared';
+import { dirSizeOf, scanGarbageDir, REGENERABLE_BUILD_DIRS } from '@zh/shared';
 
 const IGNORE_DIRS = new Set(['node_modules', '.git']);
 
 const NODE_MODULES_DIR = new Set(['node_modules']);
 
-/** 可再生成的构建产物根目录（仅项目根级识别，嵌套同名目录不视为垃圾） */
-const BUILD_ARTIFACT_DIRS = new Set([
-  'dist',
-  'build',
-  '.next',
-  'coverage',
-  '.turbo',
-  '.cache',
-  'release',
-  'dist-electron',
-]);
 
 const JUNK_NAMES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
 const JUNK_EXTS = ['.log', '.tmp', '.bak', '.swp', '.swo'];
@@ -46,7 +35,7 @@ export function mapDepcheckIssuesToGarbage(issues: Issue[]): GarbageItem[] {
 export async function scanGarbage(projectPath: string): Promise<GarbageItem[]> {
   return scanGarbageDir(projectPath, {
     ignoreDirs: IGNORE_DIRS,
-    buildArtifactDirs: BUILD_ARTIFACT_DIRS,
+    buildArtifactDirs: REGENERABLE_BUILD_DIRS,
     isJunkFileName: isJunkFile,
     measureDirSize: dirSize,
   });

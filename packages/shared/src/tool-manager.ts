@@ -3,13 +3,9 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import type { ToolId, ToolAdapter, ToolVersionInfo } from './types';
 import { probeToolVersion } from './tool-probe';
+import { writeJsonFile } from './fs-safe';
 
 const VERSION_PATTERN = /(\d+\.\d+\.\d+[\w.-]*)/;
-
-async function writeJsonFile(filePath: string, data: unknown): Promise<void> {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, JSON.stringify(data, null, 2), 'utf-8');
-}
 
 export class ToolManager {
   private tools = new Map<ToolId, ToolAdapter>();

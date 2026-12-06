@@ -7,17 +7,11 @@
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BackupConfigManager } from '@zh/kernel';
+import type { BackupDataLike } from '@zh/scoring';
 import { loadRecordsFromDisk } from './backup-records';
 
-/** 备份健康快照：供 buildPipelineExtras 组装 @zh/scoring 的 BackupDataLike */
-export interface BackupHealthSnapshot {
-  /** 最近一次成功备份时间（ISO）；null = 从未成功 */
-  lastSuccessAt: string | null;
-  /** 最近 ≤10 条记录的 overallStatus（新→旧）：success / partial / failed */
-  recentStatuses: string[];
-  /** 是否启用了定时备份 */
-  scheduleEnabled: boolean;
-}
+/** 备份健康快照：直接复用 @zh/scoring 的 BackupDataLike 契约，避免两处字段漂移 */
+export type BackupHealthSnapshot = BackupDataLike;
 
 /**
  * 持久化备份记录的最小形状（与 @zh/kernel BackupRecord 字段契约对齐；

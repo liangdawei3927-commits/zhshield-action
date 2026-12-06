@@ -5,17 +5,8 @@
  * 复用同一套"什么可删"口径，若经 fs-detector 取规则会连带引入 node:fs 而无法打包。
  */
 
-/** 可证明再生成的目录名：构建产物，整棵子树都由构建重新产出 */
-export const REGENERABLE_DIRS: ReadonlySet<string> = new Set([
-  'dist',
-  'build',
-  '.next',
-  'coverage',
-  '.turbo',
-  '.cache',
-  'release',
-  'dist-electron',
-]);
+/** 可证明再生成的目录名：构建产物，整棵子树都由构建重新产出（名单由 @zh/shared 统一维护） */
+import { REGENERABLE_BUILD_DIRS as REGENERABLE_DIRS } from '@zh/shared';
 
 const JUNK_NAMES: ReadonlySet<string> = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
 const JUNK_EXTS: readonly string[] = ['.log', '.tmp', '.bak', '.swp', '.swo'];

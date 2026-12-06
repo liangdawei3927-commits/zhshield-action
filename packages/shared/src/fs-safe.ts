@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
@@ -32,4 +33,14 @@ export function safeReadDirEntries(dir: string): fs.Dirent[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * 写 JSON 文件：自动创建父目录，统一 2 空格缩进与 utf-8。
+ *
+ * 此前 tool-manager / wisdom-brain-sync / evolve-engine 三处逐字重复，收紧到此处。
+ */
+export async function writeJsonFile(filePath: string, data: unknown): Promise<void> {
+  await fsp.mkdir(path.dirname(filePath), { recursive: true });
+  await fsp.writeFile(filePath, JSON.stringify(data, null, 2), 'utf-8');
 }

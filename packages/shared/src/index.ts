@@ -266,7 +266,8 @@ export {
   clearRefactorBaseline,
 } from './refactor-baseline-io';
 export type { RefactorBaselineCounts, RefactorBaselineRecord } from './refactor-baseline-io';
-export { safeReadDirEntries, expandHome } from './fs-safe';
+export { safeReadDirEntries, expandHome, writeJsonFile } from './fs-safe';
+export { REGENERABLE_BUILD_DIRS } from './build-artifact-dirs';
 export { NOISE_DIRS } from './noise-dirs';
 export { NODE_BUILTIN_MODULES } from './node-builtins';
 export { constantTimeEqual } from './constant-time';

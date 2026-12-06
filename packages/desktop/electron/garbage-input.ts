@@ -7,15 +7,10 @@
  *
  * 本模块是**纯函数**模块：不 import electron、无任何副作用，可在 vitest node 环境下单测。
  */
+import type { GarbageCleanInput } from '@zh/garbage';
 
-/** 校验通过后的垃圾清理条目（与 @zh/garbage 的 GarbageCleanInput 结构一致） */
-export interface ValidGarbageCleanItem {
-  id: string;
-  path: string;
-  size: number;
-  type: string;
-  reason?: string;
-}
+/** 校验通过后的垃圾清理条目：直接复用 @zh/garbage 的 GarbageCleanInput */
+export type ValidGarbageCleanItem = GarbageCleanInput;
 
 /** 批量校验结果：ok=true 携带净化后的条目；ok=false 携带首条错误信息 */
 export type GarbageCleanItemsResult =

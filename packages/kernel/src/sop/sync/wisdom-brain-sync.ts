@@ -1,18 +1,13 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
-import { isToolInScope } from '@zh/shared';
+import { isToolInScope, writeJsonFile } from '@zh/shared';
 import { ToolRuleSync, EXPIRY_THRESHOLD_DAYS } from './tool-rule-sync';
 import type { ToolRuleSyncResult, ToolId as SyncToolId } from './tool-rule-sync';
 import { getReclaimingToolRuleSinces } from './capability-refs-reader';
 import { ExperienceReporter } from './experience-reporter';
 import type { ExperienceRecord, ExperienceReportResult } from './experience-reporter';
 import type { ProjectFeature } from '../_meta/sop-types';
-
-async function writeJsonFile(filePath: string, data: unknown): Promise<void> {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, JSON.stringify(data, null, 2), 'utf-8');
-}
 
 /** 工具标识：工具规则同步通道的工具 ID 联合类型 */
 export type ToolId = SyncToolId;

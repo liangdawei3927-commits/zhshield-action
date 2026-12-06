@@ -1,4 +1,4 @@
-import type { ScoreGrade } from '@zh/shared';
+import type { ScoreGrade, DimensionScore as SharedDimensionScore } from '@zh/shared';
 
 /** 总评等级：定义在 `@zh/shared`（与 inspect 共用同一份，勿在此重定义） */
 export type { ScoreGrade };
@@ -9,11 +9,7 @@ export type ScoreTrend = 'improving' | 'stable' | 'declining';
 export type DimensionStatus = 'scored' | 'not-run';
 
 /** 单维度得分：权重、得分、问题数与运行状态（not-run 维度不参与 overall 加权） */
-export interface DimensionScore {
-  name: string;
-  weight: number;
-  score: number;
-  issues: number;
+export interface DimensionScore extends SharedDimensionScore {
   /** 缺省 'scored'（旧字段保持兼容）；not-run 维度保留在返回数组但不参与 overall 加权 */
   status?: DimensionStatus;
   /**

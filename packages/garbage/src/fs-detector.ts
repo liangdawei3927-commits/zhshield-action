@@ -10,11 +10,11 @@
  *
  * 迁自 @zh/security/garbage-scanner.ts（T5）：垃圾 ≠ 安全，安全中心不再产出垃圾清单。
  * 目录遍历骨架与三类产项已收敛到 @zh/shared 的 scanGarbageDir；本文件只保留本域
- * 特有的忽略口径（IGNORE_DIRS / MAX_DEPTH / REGENERABLE_DIRS）与体积统计口径。
+ * 特有的忽略口径（IGNORE_DIRS / MAX_DEPTH / REGENERABLE_BUILD_DIRS）与体积统计口径。
  */
 import type { GarbageItem } from '@zh/shared';
-import { dirSizeOf, scanGarbageDir } from '@zh/shared';
-import { isJunkFileName, REGENERABLE_DIRS } from './junk-rules';
+import { dirSizeOf, scanGarbageDir, REGENERABLE_BUILD_DIRS } from '@zh/shared';
+import { isJunkFileName } from './junk-rules';
 
 /**
  * 扫描一律跳过的目录。
@@ -23,7 +23,7 @@ import { isJunkFileName, REGENERABLE_DIRS } from './junk-rules';
  * 把自己的回收站重新计成垃圾，点一次清理数字反而上升（回归锁 clean-must-not-inflate-count）。
  * `.turbo` 是机器缓存、永非用户源码：进本集合后任意层级都不展开，其 turbo-build.log
  * 不再被计成垃圾（回归锁 build-must-not-grow-count）。根级 `.turbo` 的清理能力
- * 由 REGENERABLE_DIRS 在 depth===0 处保留。
+ * 由 REGENERABLE_BUILD_DIRS 在 depth===0 处保留。
  */
 const IGNORE_DIRS = new Set(['node_modules', '.git', '.zhshield', '.turbo']);
 
@@ -33,7 +33,7 @@ const MAX_DEPTH = 14;
 export async function detectFsGarbage(projectPath: string): Promise<GarbageItem[]> {
   return scanGarbageDir(projectPath, {
     ignoreDirs: IGNORE_DIRS,
-    buildArtifactDirs: REGENERABLE_DIRS,
+    buildArtifactDirs: REGENERABLE_BUILD_DIRS,
     isJunkFileName,
     measureDirSize: dirSize,
   });

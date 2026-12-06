@@ -20,6 +20,7 @@ import type { ChatSessionMode } from './chat-session-mode';
 import type { ChatAgentRole } from './chat-role';
 import type { HandoffProposal } from './chat-handoff';
 import type { ProfileProposal } from './chat-profile';
+import type { OrderProposal } from './chat-order';
 
 /** 会话摘要（列表用）：直接取 DB 行形状，避免两处字段漂移 */
 export type SessionSummary = Pick<
@@ -299,6 +300,8 @@ export interface ChatEventPayload {
   proposal?: HandoffProposal;
   /** `profile-proposal` 专用：待确认的档案提案 */
   profileProposal?: ProfileProposal;
+  /** `staff-order` 专用：参谋拟令（可带走的执行指令） */
+  order?: OrderProposal;
 }
 
 /**

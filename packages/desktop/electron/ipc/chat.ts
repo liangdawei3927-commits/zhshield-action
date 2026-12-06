@@ -86,7 +86,7 @@ import { registerProfileProposalIpc } from './chat-profile-ipc';
 import { auditProfileProposal } from './staff-profile-write';
 import { STAFF_AGENT_KEY, ensureStaffGroup, isStaffGroupId } from './staff-group';
 import { staffModeRejection, staffRoundOpts } from './staff-session-opts';
-import { announceStaffMemory, announceStaffSameOrigin } from './staff-notices';
+import { announceStaffNotices, announceStaffSameOrigin } from './staff-notices';
 import { ensureStaffArchive, migrateStaffArchiveOnce } from './staff-archive';
 import { recordUserMessage } from './chat-user-message';
 import { withSessionId, type ChatEvent } from './chat-events-type';
@@ -428,7 +428,7 @@ async function handleSend(
     // 群公告：开轮时现读，之后每一轮（含自动续跑与收束轮）都由 RoundOpts 带下去。
     // 不在建会话时快照 —— 群主改了公告，现存话题也必须立刻按新约定办事。
     announcement: groupAnnouncementOf(db, session?.group_id),
-    ...announceStaffMemory(emit, win, payload.sessionId, staffOpts),
+    ...announceStaffNotices(emit, win, payload.sessionId, staffOpts),
     staffAgentKey: staffSession ? STAFF_AGENT_KEY : undefined,
     onProfileProposal: (proposal) => {
       void auditProfileProposal(proposal);

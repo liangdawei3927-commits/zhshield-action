@@ -13,8 +13,7 @@
  * 可以互相替代，所以按钮文案与说明都分开。
  */
 import type { ProfileProposal } from './chat-profile';
-import { PrimaryButton } from '../components/ui/PrimaryButton';
-import { SecondaryButton } from '../components/ui/SecondaryButton';
+import { BannerActionButtons, BannerShell } from './BannerActionButtons';
 
 export function ProfileProposalBanner({
   proposal,
@@ -27,10 +26,7 @@ export function ProfileProposalBanner({
 }) {
   const profile = proposal.kind === 'profile';
   return (
-    <div
-      className="px-4 py-2 shrink-0 flex items-center gap-3 border-b border-zh-line"
-      style={{ background: 'rgb(var(--zh-bg-tertiary))' }}
-    >
+    <BannerShell>
       <span className="flex-1 min-w-0">
         <span className="block text-[13px] font-medium text-zh-ink truncate">
           {profile
@@ -66,12 +62,7 @@ export function ProfileProposalBanner({
           </>
         )}
       </span>
-      <PrimaryButton onClick={onConfirm} className="shrink-0 h-7 px-3 text-[12px]">
-        确认写入
-      </PrimaryButton>
-      <SecondaryButton onClick={onDismiss} className="shrink-0 h-7 px-3 text-[12px]">
-        忽略
-      </SecondaryButton>
-    </div>
+      <BannerActionButtons primaryLabel="确认写入" onPrimary={onConfirm} onDismiss={onDismiss} />
+    </BannerShell>
   );
 }

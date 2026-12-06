@@ -20,6 +20,7 @@ import { listChatGroupMembers, getStaffGroup } from '@zh/db';
 import {
   ensureStaffGroup,
   isStaffGroupId,
+  STAFF_DUTY,
   STAFF_GREETING,
   STAFF_GROUP_ID,
   STAFF_MODEL_ANSWER,
@@ -227,6 +228,13 @@ describe('旧提示词升级', () => {
   // 但仍带着「依据不足就说没有依据」那条——用户实测「一句都聊不下去」，
   // 就是这一版。V5 必须认得它，否则存量机器升不上来。
   const V4_REAL = readFileSync(join(__dirname, 'fixtures/staff-prompt-v4.txt'), 'utf8');
+  // 真机上的 V5（1130 字，恢复闲聊档那版）：用户 12-06 质询「说个功能接不上、
+  // 不知道是什么项目」，指向的正是它里面「你看不到他的项目」那一句。
+  // V6 删掉该句并接上态势卡，本锚点让存量机器升得上来。
+  const V5_REAL = readFileSync(join(__dirname, 'fixtures/staff-prompt-v5.txt'), 'utf8');
+  // V6（1329 字，态势卡版）：S1 交付后装上的机器躺着的那版。它没有拟令出口；
+  // V7 加上 ORDER 段落，本锚点让停在 V6 的机器升得上来。
+  const V6_REAL = readFileSync(join(__dirname, 'fixtures/staff-prompt-v6.txt'), 'utf8');
 
   it('库里是 V1 → 升级到当前版', () => {
     const g = ensureStaffGroup(db);
@@ -296,6 +304,72 @@ describe('旧提示词升级', () => {
     // V5 的两个核心：恢复闲聊档、禁止把「没有依据」当万能回话
     expect(member?.system_prompt).toContain('陪他说话');
     expect(member?.system_prompt).toContain('不要用「档案里没有依据」当作结束对话的理由');
+  });
+
+  it('库里是真机上的 V5（说个功能接不上那版）→ 升级到 V6（接手态势卡）', () => {
+    expect(V5_REAL).toHaveLength(1130);
+    // 用当年的原话断言历史样本没被篡改：那一句正是用户 12-06 质询的靶心
+    expect(V5_REAL).toContain('你看不到他的项目');
+    expect(V5_REAL).toContain('陪他说话');
+
+    const g = ensureStaffGroup(db);
+    db.prepare('UPDATE chat_group_member SET system_prompt = ? WHERE group_id = ?').run(V5_REAL, g.id);
+
+    ensureStaffGroup(db);
+
+    const [member] = listChatGroupMembers(db, g.id);
+    expect(member?.system_prompt).not.toBe(V5_REAL);
+    expect(member?.system_prompt).toBe(STAFF_SYSTEM_PROMPT);
+    // V6 的核心：推翻「看不到项目」，改成「态势卡里的事实当已知」
+    expect(member?.system_prompt).not.toContain('你看不到他的项目');
+    expect(member?.system_prompt).toContain('项目态势');
+    expect(member?.system_prompt).toContain('加个功能');
+  });
+
+  it('库里是真机上的 V6（态势卡版）→ 升级到 V7（带拟令出口）', () => {
+    expect(V6_REAL).toHaveLength(1329);
+    expect(V6_REAL).toContain('项目态势');
+    expect(V6_REAL).not.toContain('ORDER:');
+
+    const g = ensureStaffGroup(db);
+    db.prepare('UPDATE chat_group_member SET system_prompt = ? WHERE group_id = ?').run(V6_REAL, g.id);
+
+    ensureStaffGroup(db);
+
+    const [member] = listChatGroupMembers(db, g.id);
+    expect(member?.system_prompt).not.toBe(V6_REAL);
+    expect(member?.system_prompt).toBe(STAFF_SYSTEM_PROMPT);
+    // V7 的核心：拟令出口
+    expect(member?.system_prompt).toContain('ORDER:');
+    expect(member?.system_prompt).toContain('拟令');
+  });
+
+  it('S4：旧默认 duty「只谈判断」随提示词升级一起换掉（注释承诺过、代码曾没做）', () => {
+    const g = ensureStaffGroup(db);
+    db.prepare(
+      "UPDATE chat_group_member SET system_prompt = ?, duty = '常驻参谋：只谈判断，不代你动手' WHERE group_id = ?",
+    ).run(V5_REAL, g.id);
+
+    ensureStaffGroup(db);
+
+    const [member] = listChatGroupMembers(db, g.id);
+    expect(member?.system_prompt).toBe(STAFF_SYSTEM_PROMPT);
+    // 话术不得落后于实现：duty 必须反映已交付能力
+    expect(member?.duty).toBe(STAFF_DUTY);
+    expect(member?.duty).toContain('拟指令');
+  });
+
+  it('S4：提示词是旧版但用户改过 duty → 只升提示词、不碰职责', () => {
+    const g = ensureStaffGroup(db);
+    db.prepare(
+      "UPDATE chat_group_member SET system_prompt = ?, duty = '我自己写的职责' WHERE group_id = ?",
+    ).run(V5_REAL, g.id);
+
+    ensureStaffGroup(db);
+
+    const [member] = listChatGroupMembers(db, g.id);
+    expect(member?.system_prompt).toBe(STAFF_SYSTEM_PROMPT);
+    expect(member?.duty).toBe('我自己写的职责');
   });
 
   it('用户基于 V2 改过（哪怕只加一个字）→ 原样保留', () => {

@@ -64,6 +64,24 @@ describe('logInjection', () => {
     expect(text).toContain('档案缺失或索引为空');
   });
 
+  it('S4：态势段一并入日志，能回答「参谋为什么知道项目分数」', async () => {
+    await logInjection('- 11-09 一条判断', {
+      sessionId: 's9',
+      situation: '- 项目：智汇码盾\n- 评分：78（B）',
+    });
+    const text = readFileSync(await logPath(), 'utf8');
+    expect(text).toContain('situation=');
+    expect(text).toContain('--- 态势');
+    expect(text).toContain('评分：78');
+  });
+
+  it('S4：没有态势时头部写「无」，与漏记可区分', async () => {
+    await logInjection('索引内容', { sessionId: 's10' });
+    const text = readFileSync(await logPath(), 'utf8');
+    expect(text).toContain('situation=无');
+    expect(text).not.toContain('--- 态势');
+  });
+
   it('多条按追加写，不覆盖前一条', async () => {
     await logInjection('第一条');
     await logInjection('第二条');

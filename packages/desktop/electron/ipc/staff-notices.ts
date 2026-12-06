@@ -81,8 +81,125 @@ export function announceStaffMemory<T extends StaffRoundParams>(
   return params;
 }
 
-/** 上一次已提示过的同源冲突：按会话记，冲突解除后清除，重新出现会再提示 */
+/** 上一次提示过的冲突集合：按会话记；集合没变就不重复提示 */
+const lastInterventionNotice = new Map<string, string>();
+
+/**
+ * 谏言：档案里命中的改判 / 矛盾条目主动说一声（26 号稿 S3）。
+ *
+ * ## 为什么值得主动提示
+ *
+ * 检索层已经把冲突条目排到最前并注入正文（`staff-retrieval.ts` 的
+ * 冲突 > 同场景 > 同标签 > 时间近），但「有冲突」这件事只存在于正文里：
+ * 模型可能读懂了也可能读漏了，用户更无从知道这条改判被参谋看没看到。
+ * 把命中事实摆到界面上，用户才有机会追问「那你觉得现在算数吗」。
+ *
+ * ## 为什么按「集合变化」去重，而不是每轮一条
+ *
+ * 同一批冲突条目会在连续多轮里反复命中（用户还在聊同一件事）。每轮弹一条
+ * 等于教用户无视通知（与档案缺失提示同一条理由）。判据取已提示过的
+ * entryId 集合：集合不变不提示；出现**新**冲突才补一条。没有冲突时清记录，
+ * 下次再命中会重新提示。
+ *
+ * ## 为什么只提示、不改提示词
+ *
+ * 冲突条目的正文已在注入里（模型看得到，注入顺序也靠前）；这里再加一段
+ * 提示词只会和档案段的「引用前先看来源标记」规则打架。提示词管判断纪律，
+ * 界面管可见性，两边不重复说同一件事。
+ */
+export function announceStaffIntervention<
+  T extends { staffConflicts?: readonly { entryId: string; summary: string; date: string }[] },
+>(emit: Emit, win: BrowserWindow, sessionId: string, params: T): T {
+  const conflicts = params.staffConflicts ?? [];
+  if (conflicts.length === 0) {
+    lastInterventionNotice.delete(sessionId);
+    return params;
+  }
+  const key = conflicts.map((c) => c.entryId).sort().join(',');
+  if (lastInterventionNotice.get(sessionId) === key) return params;
+  lastInterventionNotice.set(sessionId, key);
+
+  const latest = [...conflicts].sort((a, b) => b.date.localeCompare(a.date))[0];
+  const latestNote = latest ? `（最近一条：${latest.date} ${latest.summary}）` : '';
+  emit(win, {
+    type: 'notice',
+    level: 'info',
+    message: `档案里有 ${conflicts.length} 条与当前话题相关的改判 / 矛盾记录${latestNote}`,
+  });
+  return params;
+}
+
+/**
+ * 态势卡首次生效时的一次性说明（26 号稿 S1.5）。
+ *
+ * ## 为什么必须让用户知道
+ *
+ * S1 起参谋每轮会收到本机项目的诊断摘要（评分、扫描、技术债、最近结论），
+ * 而参谋固定跑在第三方厂商通道上——**注入即发送**。用户有权在一开始就
+ * 知道"这个开关存在、怎么关"。不说的话，等哪天发现聊天里冒出了项目分，
+ * 第一反应是"它怎么知道"。
+ *
+ * ## 为什么「只出现一次」而不是每次
+ *
+ * 它与档案缺失提示不同：那是**故障态**，要持续可见；这是一条**告知**，
+ * 说清楚一次就够了。反复弹等于教用户无视通知（与 `announceStaffMemory`
+ * 同一条理由）。「只提示一次」的判据落盘在档案目录（`situation-notice.json`，
+ * 见 `staff-session-opts.ts` 的 `claimSituationNotice`），重启不重复。
+ *
+ * ## 为什么只做副作用、原样返回入参
+ *
+ * 与 `announceStaffMemory` 同型：插在 `runAutoDiscussion` 的参数展开链上，
+ * 群聊侧字段缺省 = 什么都不做，语义不变。
+ */
+export function announceStaffSituation<T extends { staffSituationNotice?: boolean }>(
+  emit: Emit,
+  win: BrowserWindow,
+  params: T,
+): T {
+  if (params.staffSituationNotice !== true) return params;
+  emit(win, {
+    type: 'notice',
+    level: 'info',
+    message:
+      '参谋现在每轮能看到本机项目的诊断摘要（评分 / 扫描结论 / 技术债 / 最近讨论），' +
+      '会随对话发给你配置的参谋模型；只含摘要，不含源码与文件路径。' +
+      '不需要的话，可以在档案目录的 config.json 里把 situation.enabled 设为 false。' +
+      '这条说明只出现一次。',
+  });
+  return params;
+}
+
+/** 上一次提示过的同源冲突：按会话记，冲突解除后清除，重新出现会再提示 */
 const lastSameOriginNotice = new Map<string, string>();
+
+/**
+ * 三段参谋提示的**唯一入口**：档案状态 → 谏言 → 态势告知。
+ *
+ * ## 为什么合并成一个函数
+ *
+ * 三段的调用顺序在 `chat.ts` 里曾是一条嵌套调用链（每加一段再包一层），
+ * 那会把 `handleSend` 顶过 80 行门禁，也让「先说什么后说什么」散落在
+ * 参数位置里。顺序本身是有语义的：档案缺失（故障态）最先说，谏言（话题
+ * 相关）其次，态势告知（一次性）最后 —— 用户注意力有限，故障优先。
+ *
+ * 入参只要求各段需要的最小形状；群聊侧字段全缺省 = 三段都静默。
+ */
+export interface StaffNoticeParams {
+  staffMemory?: StaffMemory;
+  staffConflicts?: readonly { entryId: string; summary: string; date: string }[];
+  staffSituationNotice?: boolean;
+}
+
+export function announceStaffNotices<T extends StaffNoticeParams>(
+  emit: Emit,
+  win: BrowserWindow,
+  sessionId: string,
+  params: T,
+): T {
+  const afterMemory = announceStaffMemory(emit, win, sessionId, params);
+  const afterIntervention = announceStaffIntervention(emit, win, sessionId, afterMemory);
+  return announceStaffSituation(emit, win, afterIntervention);
+}
 
 /**
  * 参谋与群内专家同源时提示一次（16 号稿 §8.1 硬规则）。

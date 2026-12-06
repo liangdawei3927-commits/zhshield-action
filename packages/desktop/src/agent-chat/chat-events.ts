@@ -15,6 +15,7 @@ import type {
 } from './chat-contract';
 import type { HandoffProposal } from './chat-handoff';
 import type { ProfileProposal } from './chat-profile';
+import type { OrderProposal } from './chat-order';
 import type { StreamingMap } from './chat-logic';
 import { CHAT_MAX_ROUNDS } from './chat-session-mode';
 import {
@@ -56,6 +57,8 @@ export interface EventSink {
   setHandoff: (v: HandoffProposal | null) => void;
   /** 待确认的档案提案；null 表示没有 */
   setProfileProposal: (v: ProfileProposal | null) => void;
+  /** 参谋拟令；null 表示没有（它不是暂停点，只是可复制的指令） */
+  setOrder: (v: OrderProposal | null) => void;
   /**
    * 参与者运行状态（13 号稿五态）。
    *
@@ -164,6 +167,10 @@ export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
     case 'profile-proposal':
       // 只挂提案：确认后主进程才写档案；自动续跑不为它停下
       sink.setProfileProposal(e.profileProposal ?? null);
+      return;
+    case 'staff-order':
+      // 拟令：只挂横幅供复制带走；不跨群派发，签发权在用户手里
+      sink.setOrder(e.order ?? null);
       return;
     case 'notice':
       // 不碰 running / streaming / agentStatus：降级提示只是告知，

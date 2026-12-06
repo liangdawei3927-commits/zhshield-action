@@ -81,7 +81,9 @@ function configTemplate(): string {
       // maxEntries / maxTokens 已由 A1 检索消费；intervention 仍未消费，
       // 见 staff-config.ts 的登记。
       injection: { maxEntries: 5, maxTokens: 1200 },
-      intervention: { enabled: false },
+      // S1.5：态势卡开关。false 时参谋与 S1 之前逐字一致（不注入项目摘要）
+      situation: { enabled: true },
+      intervention: { enabled: true },
     },
     null,
     2,

@@ -27,7 +27,9 @@ export interface StaffScopedParams {
   workDir?: string;
   /** 每轮注入的记忆片段（参谋专用）；空串/缺省时提示词逐字不变 */
   memoryBlock?: string;
-  /** 上面两项归属于哪位发言人（参谋的 `agent_key`）；缺省 = 本轮无人可用 */
+  /** 每轮注入的项目态势卡（参谋专用，26 号稿 S1）；空串/缺省时逐字不变 */
+  situationBlock?: string;
+  /** 上面几项归属于哪位发言人（参谋的 `agent_key`）；缺省 = 本轮无人可用 */
   staffAgentKey?: string;
 }
 
@@ -35,7 +37,11 @@ export interface StaffScopedParams {
 export function staffMemoryFor(
   opts: StaffScopedParams,
   agentKey: string,
-): { workDir?: string; memoryBlock?: string } {
+): { workDir?: string; memoryBlock?: string; situationBlock?: string } {
   if (!opts.staffAgentKey || agentKey !== opts.staffAgentKey) return {};
-  return { workDir: opts.workDir, memoryBlock: opts.memoryBlock };
+  return {
+    workDir: opts.workDir,
+    memoryBlock: opts.memoryBlock,
+    situationBlock: opts.situationBlock,
+  };
 }

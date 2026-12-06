@@ -60,6 +60,7 @@ import {
 } from '../../src/agent-chat/chat-pipeline';
 import { parseTaskSignal, type TaskSignal } from '../../src/agent-chat/chat-task';
 import type { ChatAgent, ChatMessage } from '../../src/agent-chat/chat-core';
+import { orderFromMessages } from '../../src/agent-chat/chat-order';
 import {
   profileProposalFromMessages,
   type ProfileProposal,
@@ -354,12 +355,14 @@ function terminalAction(
 }
 
 /**
- * 本轮若有合法档案提案，挂给界面等用户确认。
+ * 本轮若有合法档案提案 / 拟令，挂给界面等用户处理。
  *
- * 它不是暂停点：自动续跑不为它停下，提案只是挂在会话上的一条待办。
- * 只认参谋的发言（`staffAgentKey` 缺省 = 项目群，不产生档案提案）。
+ * 两者同一次扫描完成：都是「参谋发言末尾的结构化出口」，都只认参谋本人
+ * （`staffAgentKey` 缺省 = 项目群，不产生任何提案）。档案提案要用户点确认
+ * 才写盘；拟令只是给界面上一条可复制的指令，主进程不发 IPC、不跨群开轮
+ * （签发权在用户手里，见 `chat-order.ts`）。
  */
-function announceProfileProposal(opts: AutoDiscussionOpts, summary: RoundSummary): void {
+function announceStaffOutputs(opts: AutoDiscussionOpts, summary: RoundSummary): void {
   if (!opts.staffAgentKey) return;
   const proposal = profileProposalFromMessages(summary.messages, {
     staffAgentKey: opts.staffAgentKey,
@@ -368,6 +371,8 @@ function announceProfileProposal(opts: AutoDiscussionOpts, summary: RoundSummary
     opts.emit(opts.win, { type: 'profile-proposal', profileProposal: proposal });
     opts.onProfileProposal?.(proposal);
   }
+  const order = orderFromMessages(summary.messages, { staffAgentKey: opts.staffAgentKey });
+  if (order) opts.emit(opts.win, { type: 'staff-order', order });
 }
 
 /** 再跑一轮并返回新状态；被中止时返回 undefined（半截轮次不写库） */
@@ -393,7 +398,7 @@ async function advanceOneRound(
     taskNextStep: state.task.nextStep,
   });
   if (opts.signal.aborted) return undefined;
-  announceProfileProposal(opts, summary);
+  announceStaffOutputs(opts, summary);
   setChatSessionRound(opts.db, opts.sessionId, round);
   const task = taskOf(summary);
   // 只有执行档用这个刹车：讨论档一轮没产出可能是正常的一问一答
@@ -541,7 +546,7 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
   // 被用户中止的轮次不算完成：它可能只落了几家的发言，记进去会让
   // 「10 轮封顶」提前耗尽，用户少看几轮
   if (!signal.aborted) setChatSessionRound(db, sessionId, startingRound);
-  if (!signal.aborted) announceProfileProposal(opts, opening);
+  if (!signal.aborted) announceStaffOutputs(opts, opening);
   await markColdStartAsked({ ...opts, opening });
 
   const handoff = proposeHandoff(opts, startingRound, opening);

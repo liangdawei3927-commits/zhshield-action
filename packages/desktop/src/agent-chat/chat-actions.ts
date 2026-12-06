@@ -20,6 +20,7 @@ import type {
 import type { PendingAttachment } from './chat-attachments';
 import type { ChatSessionMode } from './chat-session-mode';
 import type { ProfileProposal } from './chat-profile';
+import type { OrderProposal } from './chat-order';
 import type { StreamingMap } from './chat-logic';
 import { upsertAgentList } from './chat-events';
 import { leaveWorking, type AgentStatusMap } from './agent-status';
@@ -70,6 +71,8 @@ interface ChatActionsOpts {
   setHandoff: (v: null) => void;
   /** 清除待确认档案提案（发出新消息 / 已确认或忽略） */
   setProfileProposal: (v: ProfileProposal | null) => void;
+  /** 清除参谋拟令（发出新消息；横幅不是暂停点，只在换任务时作废） */
+  setOrder: (v: OrderProposal | null) => void;
   /** 写入成功后的过程提示（与错误条分开） */
   setNotice: (v: string | null) => void;
   /** 参与者运行状态：中止时把仍在工作的退回 idle */
@@ -311,12 +314,15 @@ async function dispatchStop(opts: ChatActionsOpts): Promise<void> {
 }
 
 /**
- * 发新消息前先作废待确认交接：用户亲自说了新要求，上一份提案不该压在上面。
+ * 发新消息前先作废待确认的交接与上一轮的结构化出口：用户亲自说了新要求，
+ * 上一份提案不该压在新任务上。
  */
 function sendResettingHandoff(opts: ChatActionsOpts, args: SendArgs): Promise<unknown> {
   opts.setHandoff(null);
   // 用户亲自说了新要求：上一份档案提案不该继续挂在新任务上
   opts.setProfileProposal(null);
+  // 拟令同理：旧指令留在横幅上，用户可能把它当新任务的结果复制走
+  opts.setOrder(null);
   return dispatchSend(opts, args);
 }
 

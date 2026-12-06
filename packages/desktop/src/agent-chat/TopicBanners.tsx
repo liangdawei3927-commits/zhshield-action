@@ -11,6 +11,7 @@ import { CHAT_ROUND_EXTEND_STEP } from './chat-session-mode';
 import type { useChat } from './chat-logic';
 import { HandoffBanner } from './HandoffBanner';
 import { ProfileProposalBanner } from './ProfileProposalBanner';
+import { StaffOrderBanner } from './StaffOrderBanner';
 import type { useT } from '../i18n';
 
 type T = ReturnType<typeof useT>;
@@ -209,6 +210,7 @@ export function TopicBanners({
 }) {
   const handoff = chat.handoff;
   const profileProposal = chat.profileProposal;
+  const order = chat.order;
   return (
     <>
       {/* 账本横幅在错误条之上：它比「某家报错」更需要被看见 —— 撤销窗口只有这一轮 */}
@@ -227,6 +229,11 @@ export function TopicBanners({
           onConfirm={() => void chat.confirmProfileProposal(profileProposal.messageId)}
           onDismiss={() => chat.setProfileProposal(null)}
         />
+      )}
+      {/* 拟令横幅：参谋收敛出的可带走指令。它在档案提案之下 ——
+          写档案是长期资产，指令只是一次性动作 */}
+      {order && (
+        <StaffOrderBanner order={order} onDismiss={() => chat.setOrder(null)} />
       )}
       {/* 交接提案需要用户点头才开下一轮：放在错误条之上，不让它被报错淹没 */}
       {handoff && (

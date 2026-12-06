@@ -13,8 +13,7 @@
  * 只读是调度层保证的，界面必须把这条保证说出来，否则他会因为不确定而放弃使用。
  */
 import type { HandoffProposal } from './chat-handoff';
-import { PrimaryButton } from '../components/ui/PrimaryButton';
-import { SecondaryButton } from '../components/ui/SecondaryButton';
+import { BannerActionButtons, BannerShell } from './BannerActionButtons';
 
 export function HandoffBanner({
   proposal,
@@ -29,10 +28,7 @@ export function HandoffBanner({
   onDismiss: () => void;
 }) {
   return (
-    <div
-      className="px-4 py-2 shrink-0 flex items-center gap-3 border-b border-zh-line"
-      style={{ background: 'rgb(var(--zh-bg-tertiary))' }}
-    >
+    <BannerShell>
       <span className="flex-1 min-w-0">
         <span className="block text-[13px] font-medium text-zh-ink truncate">
           交接：{proposal.fromName} → {proposal.targetName}
@@ -59,16 +55,12 @@ export function HandoffBanner({
           </span>
         )}
       </span>
-      <PrimaryButton
-        onClick={onConfirm}
+      <BannerActionButtons
+        primaryLabel="确认交接"
+        onPrimary={onConfirm}
+        onDismiss={onDismiss}
         disabled={running}
-        className="shrink-0 h-7 px-3 text-[12px]"
-      >
-        确认交接
-      </PrimaryButton>
-      <SecondaryButton onClick={onDismiss} disabled={running} className="shrink-0 h-7 px-3 text-[12px]">
-        忽略
-      </SecondaryButton>
-    </div>
+      />
+    </BannerShell>
   );
 }

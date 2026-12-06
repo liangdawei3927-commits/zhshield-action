@@ -14,6 +14,7 @@ import type {
 import type { ChatMessage } from './chat-core';
 import type { HandoffProposal } from './chat-handoff';
 import type { ProfileProposal } from './chat-profile';
+import type { OrderProposal } from './chat-order';
 import { applyChatEvent, eventViewScope, type ProgressMap, type TodoMap } from './chat-events';
 import type { AgentStatusMap } from './agent-status';
 
@@ -63,6 +64,8 @@ export interface ChatSubscriptionDeps {
   setHandoff: (v: HandoffProposal | null) => void;
   /** 待确认的档案提案；null 表示没有 */
   setProfileProposal: (v: ProfileProposal | null) => void;
+  /** 参谋拟令（可带走的执行指令）；null 表示没有 */
+  setOrder: (v: OrderProposal | null) => void;
   /** 参与者运行状态（13 号稿五态） */
   setAgentStatus: (fn: (prev: AgentStatusMap) => AgentStatusMap) => void;
   loadSessions: () => Promise<void>;
@@ -252,6 +255,7 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
     setTodos,
     setHandoff,
     setProfileProposal,
+    setOrder,
     setAgentStatus,
     loadSessions,
   } = deps;
@@ -285,6 +289,7 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
         setTodos,
         setHandoff,
         setProfileProposal,
+        setOrder,
         setAgentStatus,
         reloadSessions: () => void loadSessions(),
       });

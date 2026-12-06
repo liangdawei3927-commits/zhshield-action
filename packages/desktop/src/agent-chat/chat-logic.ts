@@ -192,6 +192,7 @@ function useChatEffects(
     setTodos,
     setHandoff,
     setProfileProposal,
+    setOrder,
     setAgentStatus,
   } = store;
 
@@ -221,6 +222,7 @@ function useChatEffects(
     setTodos,
     setHandoff,
     setProfileProposal,
+    setOrder,
     setAgentStatus,
     loadSessions,
   });
@@ -259,6 +261,9 @@ function pickChatView(store: ChatStore) {
     setHandoff: store.setHandoff,
     profileProposal: store.profileProposal,
     setProfileProposal: store.setProfileProposal,
+    // 参谋拟令：横幅只读展示 + 复制，不接任何 IPC
+    order: store.order,
+    setOrder: store.setOrder,
     agentStatus: store.agentStatus,
     toolProgress: store.toolProgress,
     todos: store.todos,
@@ -297,6 +302,7 @@ function useChatActionBindings(store: ChatStore, projectPath: string) {
     setTodos,
     setHandoff,
     setProfileProposal,
+    setOrder,
     setNotice,
     setAgentStatus,
   } = store;
@@ -319,6 +325,7 @@ function useChatActionBindings(store: ChatStore, projectPath: string) {
     setTodos,
     setHandoff,
     setProfileProposal,
+    setOrder,
     setNotice,
     setAgentStatus,
   });

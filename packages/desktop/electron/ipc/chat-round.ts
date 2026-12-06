@@ -110,6 +110,8 @@ export interface RoundOpts extends TurnShape {
   staffAgentKey?: string;
   /** 每轮注入的记忆片段（参谋专用）；空串时提示词逐字不变 */
   memoryBlock?: string;
+  /** 每轮注入的项目态势卡（参谋专用，26 号稿 S1）；空串时提示词逐字不变 */
+  situationBlock?: string;
   speakers: readonly ChatAgent[];
   /**
    * 群里全部参与者（不只是本轮发言的这几个）。
@@ -404,6 +406,8 @@ function makePromptBuilder(
       // 档案片段：只给参谋本人（归属判据见 `staff-speaker-scope.ts`）。
       // 2026-12-02 之前这里整个漏传 —— 算好了、记了日志，却没进提示词
       memoryBlock: staffMemoryFor(opts, agent.key).memoryBlock,
+      // 项目态势卡（26 号稿 S1）：同一条归属判据，先给战场再给档案
+      situationBlock: staffMemoryFor(opts, agent.key).situationBlock,
     });
     if (!opts.mcp) return base;
     const configPath = mcpConfigPathFor(opts.mcp.prepared, agent.provider);

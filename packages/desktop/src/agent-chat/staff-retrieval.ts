@@ -50,6 +50,13 @@ export interface StaffRetrievalOptions {
 export interface StaffRetrievalResult {
   /** 选中的索引条目（按排序后的顺序） */
   entries: StaffIndexEntry[];
+  /**
+   * 已注入条目里带「改判 / 矛盾」标记的那部分（26 号稿 S3 谏言）。
+   *
+   * 只算**已注入**的：模型看不到的条目谈不上提示；也不能把预算外的
+   * 冲突条目标出来让参谋指着它说话——那是让它引用不存在的依据。
+   */
+  conflicts: StaffIndexEntry[];
   /** 直接拼进 `memoryBlock` 的正文段；没有命中时为空串 */
   body: string;
   /** 估算 token 数（只算正文，不含索引） */
@@ -289,6 +296,8 @@ function rankCandidates(candidates: Candidate[]): Candidate[] {
 
 interface FittedBody {
   selected: StaffIndexEntry[];
+  /** 与 selected 对齐：这一条是否带改判 / 矛盾标记 */
+  conflictFlags: boolean[];
   bodyParts: string[];
   tokens: number;
   skipped: number;
@@ -299,7 +308,13 @@ function fitBudget(
   maxEntries: number,
   maxTokens: number,
 ): FittedBody {
-  const fitted: FittedBody = { selected: [], bodyParts: [], tokens: 0, skipped: 0 };
+  const fitted: FittedBody = {
+    selected: [],
+    conflictFlags: [],
+    bodyParts: [],
+    tokens: 0,
+    skipped: 0,
+  };
   for (const candidate of ranked) {
     if (fitted.selected.length >= maxEntries) {
       fitted.skipped += 1;
@@ -312,6 +327,7 @@ function fitBudget(
       continue;
     }
     fitted.selected.push(candidate.index);
+    fitted.conflictFlags.push(candidate.conflict);
     fitted.bodyParts.push(text);
     fitted.tokens += cost;
   }
@@ -353,12 +369,14 @@ export function selectStaffEntries(
   const query = options.query.trim();
   const terms = queryTerms(query);
   const fitted = fitBudget(rankCandidates(buildCandidates(index, log, query, terms)), maxEntries, maxTokens);
+  const conflicts = fitted.selected.filter((_, i) => fitted.conflictFlags[i] === true);
 
   if (fitted.selected.length === 0) {
-    return { entries: [], body: '', tokens: 0, skipped: fitted.skipped };
+    return { entries: [], conflicts: [], body: '', tokens: 0, skipped: fitted.skipped };
   }
   return {
     entries: fitted.selected,
+    conflicts,
     body: renderBody(fitted.bodyParts, fitted.skipped),
     tokens: fitted.tokens,
     skipped: fitted.skipped,

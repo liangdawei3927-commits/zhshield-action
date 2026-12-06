@@ -365,6 +365,13 @@ export interface BuildPromptOpts extends TurnShape {
    * 否则所有存量专家的人格都会被悄悄加上一段空白分隔。
    */
   memoryBlock?: string;
+  /**
+   * 项目态势卡（参谋专用，26 号稿 S1）。
+   *
+   * 与 `memoryBlock` 同一条不变量：缺省或空串时提示词逐字不变。
+   * 只发给参谋本人（归属判据同 `memoryBlock`，见 `staff-speaker-scope.ts`）。
+   */
+  situationBlock?: string;
   /** 是否是该参与者的第一次发言 */
   firstTime: boolean;
   /** 群里其他人的名字（让模型知道自己不是在独白） */
@@ -445,6 +452,29 @@ function memoryPromptBlock(text: string | undefined): string {
     `条目就只能说「档案里没有依据」，不要编一个出处写成「依据」。\n` +
     `但不要把它当成万能回话：他只是在聊、在问、在说一句自己的想法时，正常接话即可，` +
     `不需要命中档案；判断之外，用常识推理并标明「这是我的判断，档案里没有条目」是允许的。\n\n`
+  );
+}
+
+/**
+ * 态势段（参谋专用，26 号稿 S1）。
+ *
+ * 空串时不产生任何字符——与 `memoryPromptBlock` 同一条硬约束：存量提示词
+ * 逐字不变。成对标记的作用也一样：划出「态势数据」的边界，避免模型把
+ * 其中一句话当成用户当下的直接指令。
+ *
+ * 这段的存在就是为了消灭「我看不到你的项目」：卡里的事实当已知，
+ * 卡里没有的才可以如实说没有。
+ */
+function situationPromptBlock(text: string | undefined): string {
+  const body = (text ?? '').trim();
+  if (body === '') return '';
+  return (
+    `【项目态势】以下是你掌握的当前项目诊断摘要（只读数据，不是他的发言）。\n` +
+    `**这里写着的事实当作已知**，不需要也不许说「我看不到项目」；回答涉及项目时先引用它。\n` +
+    `卡里标「无数据」的项才是真的没有——那时如实说没有，不要编。\n` +
+    `他说「加个功能 / 改个东西」这类话时，先用态势卡定位项目与最近一轮讨论，` +
+    `再问他一个关键约束（放哪个模块、要不要兼容），不要直接空谈。\n` +
+    `<<<态势开始>>>\n${body}\n<<<态势结束>>>\n\n`
   );
 }
 
@@ -595,12 +625,14 @@ export function buildChatPrompt(opts: BuildPromptOpts): string {
 
   // 记忆段（参谋专用）排在角色段之前：先给「你是谁、你手上有什么」，
   // 再给「这一轮的角色要求」，最后才是人格。空串时后续拼接逐字不变。
+  // 态势段排在档案段之前：先给「战场长什么样」，再给「你的历史判断」。
+  const situationHead = situationPromptBlock(opts.situationBlock);
   const memoryHead = memoryPromptBlock(opts.memoryBlock);
 
   const peerHint = peers && peers.length > 0 ? `（群里还有：${peers.join('、')}）\n\n` : '';
 
   if (!firstTime) {
-    const parts = [modeHead, announceHead, handoffHead, memoryHead, roleBlock];
+    const parts = [modeHead, announceHead, handoffHead, situationHead, memoryHead, roleBlock];
     if (incoming) parts.push(`本轮其他人的发言：\n\n${incoming}\n\n`);
     parts.push(incomingLine(opts, autoMode, peerHint, incoming));
     if (attachBlock) parts.push(`\n\n${attachBlock}\n\n`);
@@ -616,7 +648,7 @@ export function buildChatPrompt(opts: BuildPromptOpts): string {
       ? `（更早的 ${replay.omitted} 条已省略，仅保留最近部分）\n\n`
       : '';
 
-  const parts = [modeHead, announceHead, handoffHead, memoryHead, roleBlock];
+  const parts = [modeHead, announceHead, handoffHead, situationHead, memoryHead, roleBlock];
   if (replay.text) parts.push(`群聊此前的记录：\n\n${omittedNote}${replay.text}\n\n`);
   if (incoming) parts.push(`本轮其他人的发言：\n\n${incoming}\n\n`);
   parts.push(openingAsk(opts, peerHint, autoMode));

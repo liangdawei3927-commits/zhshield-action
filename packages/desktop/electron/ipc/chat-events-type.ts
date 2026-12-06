@@ -14,6 +14,7 @@
  */
 import type { WriteLedgerFile } from '../../src/agent-chat/chat-contract';
 import type { ProfileProposal } from '../../src/agent-chat/chat-profile';
+import type { OrderProposal as StaffOrderProposal } from '../../src/agent-chat/chat-order';
 
 export interface AgentEventBase {
   agentKey: string;
@@ -158,6 +159,16 @@ export type ChatEvent =
        */
       type: 'profile-proposal';
       profileProposal: ProfileProposal;
+    }
+  | {
+      /**
+       * 参谋拟令（26 号稿 S3）：一条可带走的执行指令，等用户决定怎么用。
+       *
+       * 它不是「派发」——主进程不跨群开轮、不给参谋写权限；
+       * 界面只提供「复制」与「忽略」，签发权在用户手里。
+       */
+      type: 'staff-order';
+      order: StaffOrderProposal;
     }
   | {
       /**

@@ -26,8 +26,10 @@ vi.mock('electron', () => ({
 
 import {
   DEFAULT_INDEX_MAX_LINES,
+  DEFAULT_INTERVENTION_ENABLED,
   DEFAULT_MAX_ENTRIES,
   DEFAULT_MAX_TOKENS,
+  DEFAULT_SITUATION_ENABLED,
   loadStaffConfig,
 } from '../../electron/ipc/staff-config';
 import { readStaffMemory } from '../../electron/ipc/staff-session-opts';
@@ -103,8 +105,33 @@ describe('loadStaffConfig：读不到就回落默认，绝不抛错', () => {
       indexMaxLines: DEFAULT_INDEX_MAX_LINES,
       maxEntries: DEFAULT_MAX_ENTRIES,
       maxTokens: DEFAULT_MAX_TOKENS,
+      situationEnabled: DEFAULT_SITUATION_ENABLED,
+      interventionEnabled: DEFAULT_INTERVENTION_ENABLED,
     });
     expect((await loadStaffConfig(archiveRoot())).indexMaxLines).toBe(DEFAULT_INDEX_MAX_LINES);
+  });
+
+  it('S3：intervention.enabled 缺省 true，显式 false 生效，脏值回落 true', async () => {
+    expect((await loadStaffConfig(archiveRoot())).interventionEnabled).toBe(true);
+
+    writeConfig({ intervention: { enabled: false } });
+    expect((await loadStaffConfig(archiveRoot())).interventionEnabled).toBe(false);
+
+    writeConfig({ intervention: { enabled: 'false' } });
+    expect((await loadStaffConfig(archiveRoot())).interventionEnabled).toBe(true);
+  });
+
+  it('S1.5：situation.enabled 缺省 true，显式 false 生效，脏值（字符串）回落 true', async () => {
+    // 缺文件：默认开（态势卡是 S1 的主交付，默认关等于功能没上）
+    expect((await loadStaffConfig(archiveRoot())).situationEnabled).toBe(true);
+
+    writeConfig({ situation: { enabled: false } });
+    expect((await loadStaffConfig(archiveRoot())).situationEnabled).toBe(false);
+
+    // 脏值必须回落默认，而不是被 Boolean("false") 静默当成 true —— 那会让
+    // 「关了但还在发」成为最难排查的一类失效
+    writeConfig({ situation: { enabled: 'false' } });
+    expect((await loadStaffConfig(archiveRoot())).situationEnabled).toBe(true);
   });
 
   it('脏值（负数 / 字符串 / NaN）逐字段回落，不把注入截成 0 行', async () => {

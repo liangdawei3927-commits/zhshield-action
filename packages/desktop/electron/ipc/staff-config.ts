@@ -8,9 +8,10 @@
  * 但没有任何代码读取它们。这在工程上是最危险的一种假象 —— 维护者会以为
  * 这些闸在生效，实际行为却是把整个 `index.md` 全文注入。
  *
- * A1 检索已接入 `injection.maxEntries` / `maxTokens`；其余字段仍只登记、
- * 不读取。处置纪律不变：**只读真正会生效的字段**，读进来但不生效，等于
- * 换一种方式制造假象。
+ * A1 检索已接入 `injection.maxEntries` / `maxTokens`；S1.5 起 `situation.enabled`
+ * 也已生效（26 号稿 §四）；S3 起 `intervention.enabled` 生效（谏言开关）。
+ * 其余字段仍只登记、不读取。处置纪律不变：
+ * **只读真正会生效的字段**，读进来但不生效，等于换一种方式制造假象。
  *
  * ## 为什么传入 root 而不是自己调 `archivePaths()`
  *
@@ -43,6 +44,10 @@ export const DEFAULT_INDEX_MAX_LINES = 200;
 export const DEFAULT_MAX_ENTRIES = 5;
 /** 正文注入的默认 token 估算上限（16 号稿 §7.1） */
 export const DEFAULT_MAX_TOKENS = 1200;
+/** 项目态势卡默认开启（26 号稿 S1.5：缺省 true，可关） */
+export const DEFAULT_SITUATION_ENABLED = true;
+/** 矛盾主动提示默认开启（26 号稿 S3 谏言：缺省 true，可关） */
+export const DEFAULT_INTERVENTION_ENABLED = true;
 
 export interface StaffConfig {
   /** `ledger.indexMaxLines`：每轮注入的索引行数上限 */
@@ -51,6 +56,22 @@ export interface StaffConfig {
   maxEntries: number;
   /** `injection.maxTokens`：每轮正文 token 估算上限 */
   maxTokens: number;
+  /**
+   * `situation.enabled`：是否把项目态势卡注入给参谋（26 号稿 S1.5）。
+   *
+   * 缺省 true：态势卡是 S1 的主交付，默认关等于功能没上。
+   * 关掉之后行为与 S1 之前逐字一致（`situationBlock` 为空串）。
+   */
+  situationEnabled: boolean;
+  /**
+   * `intervention.enabled`：检出的改判 / 矛盾条目是否主动提示（26 号稿 S3 谏言）。
+   *
+   * 缺省 true。注意它与注入本身是两件事：关掉后冲突条目的**正文照旧注入**
+   * （模型仍看得到），只是界面不再弹「档案里有一条与当前话题相关的改判」。
+   * 拆开的理由：注入是数据通路，提示是注意力管理，用户想静音通知不应
+   * 连带失去依据。
+   */
+  interventionEnabled: boolean;
 }
 
 /**
@@ -59,7 +80,6 @@ export interface StaffConfig {
  * | 字段 | 归属条款 | 计划 |
  * |---|---|---|
  * | `injection.order` / `hardExclusions` | A1 检索排序 | 当前排序写死在 `staff-retrieval`；这两项接入前不得宣称可调 |
- * | `intervention.*` | M3 矛盾提示 | 与矛盾自动化同批 |
  * | `provider.reviewer` / `sameOriginCheck` | C1/C4 | 二审通道接入时移入；未接前不得对外宣称 |
  * | `output.tiers` | 待产品裁决 | 接线或从 config 删除，二选一，不允许长期悬空 |
  *
@@ -67,7 +87,7 @@ export interface StaffConfig {
  * 上线任何一项时，把它从本注释移进 `StaffConfig` 并补测试。
  */
 export const UNCONSUMED_FIELDS =
-  'injection.order/hardExclusions→待接入；intervention.*→M3 矛盾提示；provider.reviewer/sameOriginCheck→C1/C4；output.tiers→待产品裁决；均未消费，接入时移入 StaffConfig 并补测试';
+  'injection.order/hardExclusions→待接入；provider.reviewer/sameOriginCheck→C1/C4；output.tiers→待产品裁决；均未消费，接入时移入 StaffConfig 并补测试';
 
 /**
  * 路径是否存在；异常一律当「不存在」。
@@ -90,7 +110,6 @@ export async function pathExists(path: string): Promise<boolean> {
 const MIN_INDEX_LINES = 1;
 const MAX_INDEX_LINES = 2000;
 
-
 /**
  * 读 `config.json`；文件缺失、非法 JSON、字段类型不对一律回落默认。
  *
@@ -106,11 +125,15 @@ export async function loadStaffConfig(root: string): Promise<StaffConfig> {
       indexMaxLines: DEFAULT_INDEX_MAX_LINES,
       maxEntries: DEFAULT_MAX_ENTRIES,
       maxTokens: DEFAULT_MAX_TOKENS,
+      situationEnabled: DEFAULT_SITUATION_ENABLED,
+      interventionEnabled: DEFAULT_INTERVENTION_ENABLED,
     };
   }
   const cfg = parsed as {
     ledger?: { indexMaxLines?: unknown };
     injection?: { maxEntries?: unknown; maxTokens?: unknown };
+    situation?: { enabled?: unknown };
+    intervention?: { enabled?: unknown };
   } | null;
   return {
     indexMaxLines: clampInt(
@@ -131,5 +154,15 @@ export async function loadStaffConfig(root: string): Promise<StaffConfig> {
       MIN_MAX_TOKENS,
       MAX_MAX_TOKENS,
     ),
+    // 只认布尔：字符串 "false" 当成脏值回落 true——`Boolean("false") === true`
+    // 是这类开关最经典的静默失效，宁可忽略脏值也不反着来
+    situationEnabled:
+      typeof cfg?.situation?.enabled === 'boolean'
+        ? cfg.situation.enabled
+        : DEFAULT_SITUATION_ENABLED,
+    interventionEnabled:
+      typeof cfg?.intervention?.enabled === 'boolean'
+        ? cfg.intervention.enabled
+        : DEFAULT_INTERVENTION_ENABLED,
   };
 }

@@ -32,6 +32,7 @@ import type {
 } from './chat-contract';
 import type { HandoffProposal } from './chat-handoff';
 import type { ProfileProposal } from './chat-profile';
+import type { OrderProposal } from './chat-order';
 import { DEFAULT_CHAT_SESSION_MODE, type ChatSessionMode } from './chat-session-mode';
 import { initialAgentStatus, type AgentStatusMap } from './agent-status';
 import { loadChatMode, loadChatPermission, saveChatMode, saveChatPermission } from './chat-prefs';
@@ -97,6 +98,14 @@ export interface ChatStore {
    */
   profileProposal: ProfileProposal | null;
   setProfileProposal: React.Dispatch<React.SetStateAction<ProfileProposal | null>>;
+  /**
+   * 参谋拟令（26 号稿 S3）；null = 当前没有。
+   *
+   * 与档案提案一样不是暂停点：它只是「参谋收敛出一条可以带走的指令」，
+   * 界面提供复制与忽略，不发 IPC、不跨群开轮 —— 签发权在用户手里。
+   */
+  order: OrderProposal | null;
+  setOrder: React.Dispatch<React.SetStateAction<OrderProposal | null>>;
   /**
    * 执行者自报的待办清单（按 agentKey 分组、全量覆盖）。
    *
@@ -177,17 +186,14 @@ function useStateBundle() {
   const [roundInfo, setRoundInfo] = useState<RoundInfo | null>(null);
   const [handoff, setHandoff] = useState<HandoffProposal | null>(null);
   const [profileProposal, setProfileProposal] = useState<ProfileProposal | null>(null);
+  const [order, setOrder] = useState<OrderProposal | null>(null);
   const [agentStatus, setAgentStatus] = useState<AgentStatusMap>({});
   const [toolProgress, setToolProgress] = useState<Record<string, ToolProgressItem[]>>({});
   const [todos, setTodos] = useState<Record<string, TodoItemView[]>>({});
   const [totalCost, setTotalCost] = useState(0);
   const [totalTokens, setTotalTokens] = useState(0);
-  const [mode, setMode] = useState<ChatSessionMode>(() => loadChatMode(DEFAULT_CHAT_SESSION_MODE));
-  const [permission, setPermission] = useState<ChatPermission>(() =>
-    loadChatPermission(DEFAULT_CHAT_PERMISSION),
-  );
-  const [channels, setChannels] = useState<ChannelProbeInfo[]>([]);
-  const [loading, setLoading] = useState(true);
+  // 模式 / 权限 / 通道 / 加载态与应用级偏好同组：与话题无关，单独拆出
+  const prefs = useChatPreferenceState();
 
   return {
     sessions,
@@ -220,6 +226,8 @@ function useStateBundle() {
     setHandoff,
     profileProposal,
     setProfileProposal,
+    order,
+    setOrder,
     agentStatus,
     setAgentStatus,
     toolProgress,
@@ -230,15 +238,27 @@ function useStateBundle() {
     setTotalCost,
     totalTokens,
     setTotalTokens,
-    mode,
-    setMode,
-    permission,
-    setPermission,
-    channels,
-    setChannels,
-    loading,
-    setLoading,
+    ...prefs,
   };
+}
+
+/**
+ * 应用级偏好与加载态：模式、权限档、通道探测结果、首屏加载。
+ *
+ * 与话题状态分开的理由不是行数，而是语义：这几项**跨话题沿用**
+ * （落 localStorage），而 resetSession / loadSessionData 清的是话题态。
+ * 混在一个函数里时，每次加一个话题态字段都要重新读一遍这条边界。
+ */
+function useChatPreferenceState() {
+  const [mode, setMode] = useState<ChatSessionMode>(() =>
+    loadChatMode(DEFAULT_CHAT_SESSION_MODE),
+  );
+  const [permission, setPermission] = useState<ChatPermission>(() =>
+    loadChatPermission(DEFAULT_CHAT_PERMISSION),
+  );
+  const [channels, setChannels] = useState<ChannelProbeInfo[]>([]);
+  const [loading, setLoading] = useState(true);
+  return { mode, setMode, permission, setPermission, channels, setChannels, loading, setLoading };
 }
 
 export function useChatStore(): ChatStore {
@@ -272,6 +292,8 @@ export function useChatStore(): ChatStore {
     s.setHandoff(null);
     // 档案提案同样属于上一个话题：留着会让用户确认一条已经不在眼前的提案
     s.setProfileProposal(null);
+    // 拟令属于上一个话题：复制去别的群时，会把上一个话题的指令带过去
+    s.setOrder(null);
     // 「已达上限」属于上一个话题的额度：留着会让新话题一打开就挂着一颗
     // 「再续 10 轮」的按钮，而它对应的会话已经不在了
     s.setCapBlock(null);
@@ -302,6 +324,8 @@ export function useChatStore(): ChatStore {
       s.setHandoff(null);
       // 档案提案同样属于上一个话题：留着会让用户确认一条已经不在眼前的提案
       s.setProfileProposal(null);
+      // 拟令同理：别的话题的指令留在横幅上，用户会把它当成本话题的结论复制走
+      s.setOrder(null);
       // 换话题时这条必须清：「已达上限」对应的是**上一个话题**的额度，
       // 留着会让新话题一打开就挂着一颗指向别人的「再续 10 轮」
       s.setCapBlock(null);

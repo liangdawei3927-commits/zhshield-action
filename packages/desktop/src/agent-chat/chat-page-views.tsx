@@ -161,6 +161,12 @@ function TopicHeader({
   /** 参谋单聊：没有成员可管、没有公告、也没有「缺了谁要补」 */
   solo?: boolean;
 }) {
+  // 空闲态轮次标签的数字兜底：roundInfo 在切会话 / 重启时会被清空，
+  // 顶部标签「第几轮」靠库里最新一轮（轮次卡新→旧的第一张）接上。
+  // 拉取时机不变：切会话 + 一轮结束（见 useRoundCards 的文件头）。
+  const roundCards = useRoundCards(solo ? null : chat.activeId, chat.running);
+  const latest = roundCards.cards[0];
+  const lastRound = latest ? { round: latest.round, mode: latest.mode } : null;
   return (
     <>
       <AgentBar
@@ -173,6 +179,7 @@ function TopicHeader({
         status={chat.agentStatus}
         running={chat.running}
         roundInfo={chat.roundInfo}
+        lastRound={lastRound}
         openDocs={docsEntry.count}
         onOpenDocs={docsEntry.open}
         onToggleManage={onToggleManage}
@@ -223,20 +230,11 @@ interface MessageAreaProps {
  * 撤销本身要几秒（复核磁盘 + 写回文件），等它回来再刷新整表会让用户
  * 以为按钮没反应。抽成函数而不是内联，是为了让 `MessageArea` 的 JSX
  * 保持「传什么、画什么」，不被一段带注释的回调撑长。
+ *
+ * 2026-12-06 起轮次卡整排从消息流撤走（轮次数字改挂在栏头「群管理」后面），
+ * 这张卡的撤销入口随之失效 —— 当前轮的「撤销本轮」仍在顶部账本横幅，
+ * 历史轮的已没有界面入口，故此函数整体删除（保留注释供追溯）。
  */
-function undoWithCardSync(
-  chat: MessageAreaProps['chat'],
-  cards: ReturnType<typeof useRoundCards>,
-): (roundId: string) => void {
-  return (roundId) => {
-    // 先等结果再更新卡片：撤销可能一个文件都没退成（备份缺失 / 文件在轮后
-    // 被外部改过 / 路径越界）。无条件标成「已撤销」就是假开关
-    void chat.undoRound(roundId).then((res) => {
-      if (res) cards.markUndone(roundId, res);
-    });
-  };
-}
-
 export function MessageArea({
   chat,
   showAgents,
@@ -261,9 +259,6 @@ export function MessageArea({
   // 参谋单聊没有「成员」这个概念：面板即便是被残留状态打开着也不渲染，
   // 否则用户会在这块只有一个 AI 的窗口里看到「邀请 Agent」的勾选框
   const managing = showAgents && !solo;
-  // 历史轮次的任务卡：按「当前会话 + 一轮结束」两个信号拉取。
-  // 参谋不拉：它没有任务轮这回事，多一次 IPC 只为了空着不渲染
-  const roundCards = useRoundCards(solo ? null : chat.activeId, chat.running);
   return (
     /* 滚动条占最右缘，导航浮在它的**左边**（用户 2026-11-25 要求两者换位）。
        做法：外层不再做 flex 两列，滚动区铺满整栏（滚动条自然贴到最右），
@@ -301,8 +296,6 @@ export function MessageArea({
         onRetractMessage={onRetractMessage}
         actionsDisabledReason={actionsDisabledReason}
         scrollRef={scrollRef}
-        roundCards={roundCards.cards}
-        onUndoRound={undoWithCardSync(chat, roundCards)}
       />
 
       {/* 贴在滚动区内侧：`right-2`（8px）让开 6px 宽的滚动条，两者不叠在一起 */}

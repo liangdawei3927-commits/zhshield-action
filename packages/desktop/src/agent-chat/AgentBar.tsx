@@ -181,6 +181,53 @@ function RoundBadge({ info }: { info: RoundInfo }) {
 }
 
 /**
+ * 空闲态的轮次标签：本会话打到第几轮。
+ *
+ * 2026-12-06 用户要求：轮次数字不再记在聊天记录下方（历史轮次卡整排撤掉），
+ * 收成一枚标签贴在「群管理」后面。运行中由 `RoundBadge` 带上限与阶段；
+ * 这里只回答「现在到第几轮」，不再带阶段词 —— 停着的轮次没有阶段可言。
+ */
+function IdleRoundBadge({ round, mode }: { round: number; mode: RoundInfo['mode'] }) {
+  const stepping = mode === 'execute' || mode === 'pipeline';
+  return (
+    <span
+      className={ROUND_BADGE}
+      title="本会话已打到这一轮；新的一轮开始后，这里的数字会前进"
+      data-testid="round-badge"
+    >
+      {stepping ? `第 ${round} 步` : `第 ${round} 轮`}
+      {' · '}
+      {chatModeLabel(mode)}
+    </span>
+  );
+}
+
+/**
+ * 轮次标签：两副面孔的取舍只在这里 —— 运行中带阶段与上限（自动续跑时
+ * 用户没有输入，必须能看出还在自己跑、跑到第几轮）；空档时退化为静态的
+ * 「到第几轮」，不挂阶段词，免得让人以为还在跑。
+ *
+ * 数字来源：本轮 `roundInfo` 优先；切会话 / 重启后它被清空，退回库里
+ * 最新一轮（`lastRound`，由 TopicHeader 从轮次摘要拉取）。什么都不知道
+ * （全新会话还没跑过一轮）时整枚不画。
+ */
+function RoundLabel({
+  running,
+  roundInfo,
+  lastRound,
+}: {
+  running: boolean;
+  roundInfo?: RoundInfo | null;
+  lastRound?: { round: number; mode: RoundInfo['mode'] } | null;
+}) {
+  if (running && roundInfo) return <RoundBadge info={roundInfo} />;
+  const round = roundInfo?.round ?? lastRound?.round;
+  const mode = roundInfo?.mode ?? lastRound?.mode;
+  if (round === undefined || mode === undefined) return null;
+  return <IdleRoundBadge round={round} mode={mode} />;
+}
+
+/**
  * 13px 线性图标：不引图标库，随 currentColor 变色。
  *
  * 只剩「滑块 = 配置」一种。原先的并行箭头 / 折返箭头随「并发 / 串行」开关
@@ -234,6 +281,7 @@ export function AgentBar({
   status,
   running,
   roundInfo,
+  lastRound,
   openDocs = 0,
   onOpenDocs,
   onToggleManage,
@@ -254,6 +302,8 @@ export function AgentBar({
   running: boolean;
   /** 轮次指示（第 N/10 轮 + 阶段）；null 时不显示 */
   roundInfo?: RoundInfo | null;
+  /** 库里最近一轮：roundInfo 被清空（切会话/重启）时标签数字靠它兜底 */
+  lastRound?: { round: number; mode: RoundInfo['mode'] } | null;
   /** 已打开的文档数：为 0 时不显示「去文档」按钮（点过去只有一片空白） */
   openDocs?: number;
   onOpenDocs?: () => void;
@@ -279,14 +329,12 @@ export function AgentBar({
       )}
       <AgentChips agents={agents} channels={channels} status={status} />
 
-      {/* 轮次指示：自动续跑时用户没有输入，必须能看出「还在自己跑、跑到第几轮」。
-          只在运行中出现；轮次结束后留着会让人以为还在跑。 */}
-      {running && roundInfo && (
-        <RoundBadge info={roundInfo} />
-      )}
-
       {/* 参谋单聊整颗不画：这颗按钮唯一的用途就是邀请/移出 Agent */}
       {!solo && <ManageButton onClick={onToggleManage} />}
+
+      {/* 第几轮标签：贴在「群管理」后面（2026-12-06 用户要求）。运行中带
+          阶段与上限；空档时退化为静态「到第几轮」，取舍见 RoundLabel。 */}
+      <RoundLabel running={running} roundInfo={roundInfo} lastRound={lastRound} />
 
       {/* 去文档：只在确实开着文档时出现，点过去就是那几篇（不是一片空白）。
           位置与阅读区那枚回聊天图标**逐像素相同**：同一条 `VIEW_SLOT`（贴右端）

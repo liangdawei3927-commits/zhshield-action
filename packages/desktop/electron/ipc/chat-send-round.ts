@@ -48,7 +48,7 @@ export interface StartAutoDiscussionParams {
   startingRound: number;
   roundCap: number;
   announcement: string;
-  handoffChain: RoundOpts['handoffChain'];
+  handoffChain: AutoDiscussionOpts['handoffChain'];
   staffAgentKey?: string;
   staffParams: StaffNoticeParams;
   onProfileProposal: (proposal: ProfileProposal) => void;

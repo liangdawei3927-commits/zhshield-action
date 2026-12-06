@@ -14,8 +14,6 @@ import type { ChatMessage } from './chat-core';
 import type { useT } from '../i18n';
 import { MessageStream } from './MessageStream';
 import { ExecuteWorkbench, TodoPanel, ToolTrace } from './ExecWorkbench';
-import { RoundCardList } from './RoundCard';
-import type { RoundCardView } from './chat-contract';
 
 type T = ReturnType<typeof useT>;
 
@@ -28,8 +26,7 @@ type T = ReturnType<typeof useT>;
  *
  * 参谋单聊（`solo`）走另一句：这里是个人参谋的一对一对话，不该出现
  * 「用 @ 指定由哪些 Agent 回答」这种面向群聊的引导。
- */
-function MessageEmptyHint({ centered, t, solo }: { centered: boolean; t: T; solo: boolean }) {
+ */function MessageEmptyHint({ centered, t, solo }: { centered: boolean; t: T; solo: boolean }) {
   return (
     <div
       className={
@@ -62,32 +59,14 @@ function MessageEmptyHint({ centered, t, solo }: { centered: boolean; t: T; solo
 }
 
 /**
- * 历史轮次的任务卡的挂载点。
+ * 历史轮次卡（`RoundCardList`）曾挂在这里 —— 2026-12-06 用户要求撤掉：
+ * 「第几轮次数，不要在聊天记录下面记录，要在顶部导航栏的群管理后面显示
+ * 一个当前为第几轮的标签」。数字改挂栏头 `AgentBar` 的轮次标签；
+ * 卡片的逐轮明细随之不再有界面入口。
  *
- * 参谋单聊不渲染：它的对话是连续的一问一答，没有「任务轮」这个概念，
- * 挂上去只会让人以为自己在执行任务。
- *
- * 抽成组件只为把 `MessageScrollBody` 的 JSX 压回 80 行门禁内 ——
- * 它本来就在临界线上（那是「滚动区里画什么」的清单）。
+ * 数据层（`useRoundCards` / `listRoundCards`）保留：切会话 / 重启后
+ * `roundInfo` 会被清空，栏头标签的数字要靠库里最新一轮兜底。
  */
-function HistoryCards({
-  solo,
-  cards,
-  t,
-  onUndo,
-}: {
-  solo: boolean;
-  cards?: readonly RoundCardView[];
-  t: T;
-  onUndo?: (roundId: string) => void;
-}) {
-  if (solo || !cards || cards.length === 0) return null;
-  return (
-    <div className="mt-3.5">
-      <RoundCardList cards={cards} t={t} onUndo={onUndo} />
-    </div>
-  );
-}
 
 /**
  * 讨论档顶部的「待办 + 工具调用」两块。
@@ -116,8 +95,6 @@ export function MessageScrollBody({
   onRetractMessage,
   actionsDisabledReason,
   scrollRef,
-  roundCards,
-  onUndoRound,
 }: {
   chat: ReturnType<typeof useChat>;
   empty: boolean;
@@ -131,10 +108,6 @@ export function MessageScrollBody({
   /** 这些按钮当前不可用的原因；有值时变灰并把它挂成悬停说明 */
   actionsDisabledReason?: string;
   scrollRef: RefObject<HTMLDivElement>;
-  /** 历史轮次的任务卡（新→旧）；空数组时不占位 */
-  roundCards?: readonly RoundCardView[];
-  /** 卡片里的「撤销本轮」；与顶部横幅共用同一个动作 */
-  onUndoRound?: (roundId: string) => void;
 }) {
   return (
     <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto flex flex-col">
@@ -172,10 +145,8 @@ export function MessageScrollBody({
             />
           </div>
         )}
-        {/* 历史轮次的任务卡：与上面的工作台同一个挂载点，但它讲的是**已经过去**
-            的每一轮，而工作台讲的是「现在这一轮在干什么」。工作台一轮结束就空，
-            卡片则持久存在 —— 两个时段互不重叠，放在一起读着是连续的。 */}
-        <HistoryCards solo={solo} cards={roundCards} t={t} onUndo={onUndoRound} />
+        {/* 轮次卡的挂载点已撤（2026-12-06）：第几轮改挂栏头标签，
+            见上方关于 RoundCardList 的注释 — 这里不再有「过去每一轮」的卡片。 */}
       </div>
     </div>
   );

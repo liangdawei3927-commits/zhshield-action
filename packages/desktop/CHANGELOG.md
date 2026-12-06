@@ -1,5 +1,11 @@
 # @zh/desktop
 
+## 0.9.1
+
+### Patch Changes
+
+- fix(staff): 谏言不再把 ⚠ 未验证条目当矛盾提示
+
 ## 0.9.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @zh/desktop
 
+## 0.6.2
+
+### Patch Changes
+
+- fix(desktop): 改动账本按文件类型分派，一条软链不再让整轮退不回去
+
 ## 0.6.1
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @zh/desktop
 
+## 0.9.0
+
+### Minor Changes
+
+- feat(desktop): 自动模式下交接直接触发，不再等手动确认
+
 ## 0.8.0
 
 ### Minor Changes

@@ -39,9 +39,8 @@ import {
   type ChatBudgetLimits,
 } from '../../src/agent-chat/chat-budget';
 import {
-  namedChain,
-  parseHandoff,
-  validateHandoff,
+  detectHandoffFromMessages,
+  lastStatementOf,
   type HandoffLink,
   type HandoffProposal,
 } from '../../src/agent-chat/chat-handoff';
@@ -61,6 +60,7 @@ import {
 import { parseTaskSignal, type TaskSignal } from '../../src/agent-chat/chat-task';
 import type { ChatAgent, ChatMessage } from '../../src/agent-chat/chat-core';
 import { orderFromMessages } from '../../src/agent-chat/chat-order';
+import { isAutoPermission } from '../../src/agent-chat/chat-permission';
 import {
   profileProposalFromMessages,
   type ProfileProposal,
@@ -102,6 +102,17 @@ export type AutoDiscussionOpts = Omit<RoundOpts, 'round' | 'autoTurn' | 'closing
    * 发送路径显式传 true 才生效；传 false 或不传即回到旧行为。
    */
   ruleConvergence?: boolean;
+  /**
+   * 自动模式下的交接触发（2026-12-06 用户要求）。
+   *
+   * 用户已在自动模式明确授权「Agent 自行决定改哪些文件、跑哪些命令」，
+   * 此时再挂一张「确认交接」横幅，等于让用户为同一份授权点第二次头：
+   * Codex 开发完 → Claude 测试 / 审查 / 合并推送这条主路径必须无人值守。
+   *
+   * 只在 `permission === 'auto'` 时调用；手动 / 规划档仍走横幅确认，
+   * 那条「执行者交接必须人点头」的安全边界原样保留。
+   */
+  autoHandoff?: (proposal: HandoffProposal) => void;
 };
 
 /** 广播轮次指示（第 N/有效上限 轮 + 阶段 + 本轮说明）；没有模式（旧调用方）时不发 */
@@ -136,60 +147,6 @@ async function runClosingRound(
   await runRound({ ...roundOpts, userInput: '', round, autoTurn: true, closing: true });
 }
 
-/** 本轮最后一段有效发言（执行者自报 / 审查者验收标记都在它末尾） */
-/** 本轮最后一条有效发言的整条消息（自报标记与交接标记都在它末尾） */
-function lastMessageOf(messages: readonly ChatMessage[]): ChatMessage | undefined {
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const m = messages[i];
-    if (!m.failed && m.content.trim() !== '') return m;
-  }
-  return undefined;
-}
-
-/** 只要正文：标记解析的入参。基于 `lastMessageOf`，两处不会各判一套「有效」 */
-export function lastStatementOf(messages: readonly ChatMessage[]): string {
-  return lastMessageOf(messages)?.content ?? '';
-}
-
-/**
- * 从一轮的总结里识别交接提案。
- *
- * 返回 null = 没有交接；`{ ok:false }` = 写了标记但校验不过（不产生任何动作，
- * 调用方按普通轮次继续）；`{ ok:true }` = 合法提案，交给界面确认。
- *
- * 导出给 `chat.ts` 的确认流复用：两条路径必须用同一套解析与校验，
- * 否则「界面上确认了、主进程却按另一套规则放行」只是时间问题。
- */
-export function detectHandoffFromSummary(
-  summary: RoundSummary,
-  speakers: readonly ChatAgent[],
-  chain: readonly HandoffLink[] = [],
-): { ok: true; proposal: HandoffProposal } | { ok: false; reason: string } | null {
-  const msg = lastMessageOf(summary.messages);
-  if (!msg) return null;
-  const handoff = parseHandoff(msg.content);
-  if (!handoff) return null;
-  const from = speakers.find((s) => s.key === msg.agentKey);
-  if (!from) return null;
-
-  const decision = validateHandoff({ handoff, from, agents: speakers, chain });
-  if (!decision.ok) return { ok: false, reason: decision.reason };
-  return {
-    ok: true,
-    proposal: {
-      fromKey: from.key,
-      fromName: from.name,
-      targetKey: decision.target.key,
-      targetName: decision.target.name,
-      reason: handoff.reason,
-      next: handoff.next,
-      requiresConfirm: decision.requiresConfirm,
-      // 已发生的链一起下发：用户要能看出这是第几次交接、有没有来回绕
-      chain: namedChain(chain, speakers),
-    },
-  };
-}
-
 /** 识别并把「为什么拒绝」播给用户；没有交接或校验不过都返回 null */
 function proposeHandoff(
   opts: AutoDiscussionOpts,
@@ -197,8 +154,8 @@ function proposeHandoff(
   summary: RoundSummary,
 ): HandoffProposal | null {
   // 用全员名单校验：流水线的目标（审查者）不在本轮 speakers 里
-  const d = detectHandoffFromSummary(
-    summary,
+  const d = detectHandoffFromMessages(
+    summary.messages,
     opts.groupAgents ?? opts.speakers,
     opts.handoffChain ?? [],
   );
@@ -570,10 +527,15 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
       announceRound(opts, state.round, false, budgetNote(hit, limits));
       return;
     }
-    // 合法交接：停止自动续跑，把「要不要花下一轮的钱」交给用户确认。
+    // 合法交接：停止自动续跑。自动模式下直接交给主进程开下一轮（无人值守
+    // 流水线的主路径）；手动 / 规划档仍挂提案等用户点头。
     // 放在 terminal 之前是刻意的 —— 执行者自报 DONE 后交接给审查者，
     // 正是这个功能的主路径，不能被 done 提前吞掉。
     if (state.handoff) {
+      if (opts.autoHandoff && isAutoPermission(opts.permission)) {
+        opts.autoHandoff(state.handoff);
+        return;
+      }
       opts.emit(opts.win, { type: 'handoff-proposed', proposal: state.handoff });
       return;
     }

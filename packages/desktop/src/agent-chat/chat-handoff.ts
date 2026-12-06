@@ -29,6 +29,7 @@
  * 所以只要目标是执行者，无论发起者是谁，都必须由用户点确认。
  */
 import { normalizeChatAgentRole, type ChatAgentRole } from './chat-role';
+import type { ChatMessage } from './chat-core';
 
 /** 一条解析出来的交接 */
 export interface Handoff {
@@ -201,6 +202,56 @@ export function extendChain(
   to: string,
 ): HandoffLink[] {
   return [...chain, { from, to }];
+}
+
+/** 本轮最后一条有效发言：跳过失败占位与空正文（交接 / TASK / VERDICT 共用同一口径） */
+export function lastEffectiveMessage(messages: readonly ChatMessage[]): ChatMessage | undefined {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (!m.failed && m.content.trim() !== '') return m;
+  }
+  return undefined;
+}
+
+/** 只要正文：标记解析的入参。与 `lastEffectiveMessage` 同一判据，不各判一套「有效」 */
+export function lastStatementOf(messages: readonly ChatMessage[]): string {
+  return lastEffectiveMessage(messages)?.content ?? '';
+}
+
+/**
+ * 从一轮发言里识别交接提案。
+ *
+ * 返回 null = 没有交接；`{ ok:false }` = 写了标记但校验不过；`{ ok:true }` =
+ * 合法提案。自动续跑与确认轮共用这一处解析 + 校验：两条路径若各有一套规则，
+ * 「界面上确认了、自动走的是另一套」只是时间问题。
+ */
+export function detectHandoffFromMessages(
+  messages: readonly ChatMessage[],
+  speakers: readonly HandoffAgent[],
+  chain: readonly HandoffLink[] = [],
+): { ok: true; proposal: HandoffProposal } | { ok: false; reason: string } | null {
+  const msg = lastEffectiveMessage(messages);
+  if (!msg) return null;
+  const handoff = parseHandoff(msg.content);
+  if (!handoff) return null;
+  const from = speakers.find((s) => s.key === msg.agentKey);
+  if (!from) return null;
+  const decision = validateHandoff({ handoff, from, agents: speakers, chain });
+  if (!decision.ok) return { ok: false, reason: decision.reason };
+  return {
+    ok: true,
+    proposal: {
+      fromKey: from.key,
+      fromName: from.name,
+      targetKey: decision.target.key,
+      targetName: decision.target.name,
+      reason: handoff.reason,
+      next: handoff.next,
+      requiresConfirm: decision.requiresConfirm,
+      // 已发生的链一起下发：用户要能看出这是第几次交接、有没有来回绕
+      chain: namedChain(chain, speakers),
+    },
+  };
 }
 
 /** 交接提示词段：告诉模型可用的目标与格式；执行者之外的角色不给这个入口 */

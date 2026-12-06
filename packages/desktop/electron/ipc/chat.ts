@@ -67,13 +67,13 @@ import type { ChatAttachmentRef } from '@zh/db';
 import { importAttachments } from '../chat-attachment-store';
 import { registerChatAttachmentIpc } from './chat-attachments';
 import { registerChatProbeIpc } from './chat-probe';
-import { runAutoDiscussion } from './chat-autorounds';
 import {
   handoffChainOf,
   invalidateChainOnStop,
   registerHandoffIpc,
   resetHandoffChain,
 } from './chat-handoff-ipc';
+import { startAutoDiscussion } from './chat-send-round';
 import { prepareMcpConfigs, type PreparedMcp } from '../mcp-prepare';
 import { resolveMcpServerPath } from '../agent-channels/mcp-injection';
 import { normalizeMcpTier, type McpTier } from '../mcp-tier';
@@ -406,50 +406,39 @@ async function handleSend(
   if (!planned.ok) return { ok: false, error: planned.error };
   const { mode, speakers, staffOpts } = planned;
 
-  void runAutoDiscussion({
-    startingRound,
-    // 有效上限跟着开轮参数走：自动续跑、收敛判定与提示词三处都用它，
-    // 否则用户点了「再续 10 轮」，这轮讨论照样在第 10 轮就被自己收尾
-    roundCap,
-    shouldConclude: () => running.isConcludeRequested(win.id),
+  // 开轮与自动交接接力的细节在 `chat-send-round.ts`：自动模式下交接不再挂横幅，
+  // 一轮结束、槽位释放后直接跑下一轮（2026-12-06 用户要求）。
+  startAutoDiscussion({
     win,
     db,
+    running,
+    controller,
     sessionId: payload.sessionId,
     projectPath: payload.projectPath ?? null,
     speakers,
-    // 全员名单：流水线的交接目标（审查者）不在本轮 speakers 里，
-    // 没有它 HANDOFF 会被判成「目标不在群里」
     groupAgents: agents,
     // 历史里已包含用户刚说的这句，而 buildChatPrompt 会单独带上 userInput，
     // 故这里排除它，避免同一句话出现两次让模型以为是重复提问
     history: history.filter((m) => m.id !== userMessage.id),
     userInput: text,
     attachments,
-    // 群公告：开轮时现读，之后每一轮（含自动续跑与收束轮）都由 RoundOpts 带下去。
-    // 不在建会话时快照 —— 群主改了公告，现存话题也必须立刻按新约定办事。
-    announcement: groupAnnouncementOf(db, session?.group_id),
-    ...announceStaffNotices(emit, win, payload.sessionId, staffOpts),
-    staffAgentKey: staffSession ? STAFF_AGENT_KEY : undefined,
-    onProfileProposal: (proposal) => {
-      void auditProfileProposal(proposal);
-    },
-    signal: controller.signal,
     mode,
     permission,
     mcp,
-    emit,
+    signal: controller.signal,
+    startingRound,
+    roundCap,
+    announcement: groupAnnouncementOf(db, session?.group_id),
     handoffChain: handoffChainOf(db, payload.sessionId),
-    // C4：判定者不可用时启用重复度规则降级。该规则在 AutoDiscussionOpts 里
-    // 默认关闭，发送路径显式开启；要关掉改这一行或传 false。
-    ruleConvergence: true,
-  })
-    .catch((err: unknown) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      emit(win, { type: 'error', message: `群聊异常终止：${msg}` });
-    })
-    .finally(() => {
-      running.done(win.id);
-    });
+    staffAgentKey: staffSession ? STAFF_AGENT_KEY : undefined,
+    staffParams: staffOpts,
+    onProfileProposal: (proposal) => {
+      void auditProfileProposal(proposal);
+    },
+    shouldConclude: () => running.isConcludeRequested(win.id),
+    handoffDeps: { running, emit, prepareMcp: prepareRoundMcp, announcementOf: groupAnnouncementOf },
+    emit,
+  });
 
   return { ok: true, userMessage };
 }

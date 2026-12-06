@@ -27,12 +27,14 @@ import {
 import { ensureAgents, toChatMessage } from './chat-agents';
 import { runRound, type RoundSummary } from './chat-round';
 import { recordRoundOutcome, verdictSignalToOutcome } from './chat-round-summary';
-import { detectHandoffFromSummary, lastStatementOf } from './chat-autorounds';
 import {
+  detectHandoffFromMessages,
+  lastStatementOf,
   parseHandoff,
   validateHandoff,
   type Handoff,
   type HandoffLink,
+  type HandoffProposal,
 } from '../../src/agent-chat/chat-handoff';
 import { normalizeChatPermission, type ChatAgent, type ChatMessage } from '../../src/agent-chat/chat-core';
 import {
@@ -166,8 +168,8 @@ function reportConfirmRound(ctx: ConfirmRoundContext, summary: RoundSummary): vo
   setChatSessionRound(ctx.db, ctx.sessionId, ctx.round);
   // 这一轮若又提出交接，同样停下来等下一次确认。
   // 用全员名单校验：审查者退回执行者时，执行者不在本轮 speakers 里
-  const next = detectHandoffFromSummary(
-    summary,
+  const next = detectHandoffFromMessages(
+    summary.messages,
     ctx.agents,
     handoffChainOf(ctx.db, ctx.sessionId),
   );
@@ -198,7 +200,14 @@ function reportConfirmRound(ctx: ConfirmRoundContext, summary: RoundSummary): vo
   });
 }
 
-async function handleConfirmHandoff(
+/**
+ * 确认交接的业务主体：用户点按钮走 IPC，自动模式下由 `chat.ts` 直接调用。
+ *
+ * 导出是为了让自动触发复用同一套「读库 → 重新解析 → 校验 → 开轮」，
+ * 而不是另写一条只信事件内容的捷径：两条路径若各有一套规则，
+ * 「界面上确认了、自动的是另一套」只是时间问题。
+ */
+export async function handleConfirmHandoff(
   db: Db,
   win: BrowserWindow,
   payload: ConfirmHandoffPayload,
@@ -277,6 +286,41 @@ async function handleConfirmHandoff(
   } finally {
     deps.running.done(win.id);
   }
+}
+
+/**
+ * 自动模式下的交接接力：一轮结束后由 `chat.ts` 调用，把提案直接跑成下一轮。
+ *
+ * 只在 `permission === 'auto'` 时到达这里（判断在 `chat-autorounds.ts`）。
+ * 调用方必须保证 `running.done` 已经执行 —— 同一窗口只允许一个进行中的任务，
+ * 提前接力会被「上一轮还在进行」挡回来。
+ */
+export function relayAutoHandoff(opts: {
+  db: Db;
+  win: BrowserWindow;
+  proposal: HandoffProposal;
+  payload: ConfirmHandoffPayload;
+  deps: HandoffIpcDeps;
+  emit: (win: BrowserWindow, e: ChatEvent) => void;
+}): void {
+  const { proposal } = opts;
+  opts.emit(opts.win, {
+    type: 'notice',
+    level: 'info',
+    message: `自动模式：${proposal.fromName} 把下一步交给 ${proposal.targetName}（${
+      proposal.reason !== '' ? proposal.reason : '继续推进'
+    }），正在自动开始下一轮。`,
+  });
+  void handleConfirmHandoff(opts.db, opts.win, opts.payload, opts.deps)
+    .then((res) => {
+      if (!res.ok) {
+        opts.emit(opts.win, { type: 'error', message: `自动交接失败：${res.error}` });
+      }
+    })
+    .catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      opts.emit(opts.win, { type: 'error', message: `自动交接失败：${msg}` });
+    });
 }
 
 export function registerHandoffIpc(deps: HandoffIpcDeps): void {

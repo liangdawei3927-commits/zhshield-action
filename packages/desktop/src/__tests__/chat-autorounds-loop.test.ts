@@ -90,6 +90,8 @@ function makeOpts(
     handoffChain?: AutoDiscussionOpts['handoffChain'];
     /** C4：启用重复度规则降级 */
     ruleConvergence?: boolean;
+    /** 本轮写权限档（自动模式下交接应直接触发，不等确认） */
+    permission?: AutoDiscussionOpts['permission'];
   } = {},
 ): { arg: AutoDiscussionOpts; events: ChatEventPayload[]; controller: AbortController } {
   const events: ChatEventPayload[] = [];
@@ -115,6 +117,7 @@ function makeOpts(
     userInput: '开始',
     signal: controller.signal,
     mode,
+    permission: over.permission,
     startingRound: 1,
     shouldConclude: over.conclude ?? (() => false),
     limits: over.limits,
@@ -378,6 +381,33 @@ describe('自动续跑循环：交接提案', () => {
     const props = events.filter((e) => e.type === 'handoff-proposed');
     expect(props).toHaveLength(1);
     expect(props[0].proposal?.requiresConfirm).toBe(true);
+  });
+
+  it('自动模式：合法交接直接触发 autoHandoff，不再发横幅提案', async () => {
+    hoisted.produce = () => summaryOf([msg('实现完了。\nHANDOFF: Reviewer | 实现结束 | 请验收')]);
+    const fired: string[] = [];
+    const { arg, events } = makeOpts('debate', {
+      speakers: [claude, reviewer],
+      permission: 'auto',
+    });
+    arg.autoHandoff = (p) => fired.push(p.targetKey);
+    await runAutoDiscussion(arg);
+    // 无人值守主路径：Codex 开发完 → 直接触发 Claude 验收
+    expect(fired).toEqual(['review']);
+    expect(events.some((e) => e.type === 'handoff-proposed')).toBe(false);
+  });
+
+  it('手动档：同一条交接仍挂横幅等用户确认', async () => {
+    hoisted.produce = () => summaryOf([msg('实现完了。\nHANDOFF: Reviewer | 实现结束 | 请验收')]);
+    const fired: string[] = [];
+    const { arg, events } = makeOpts('debate', {
+      speakers: [claude, reviewer],
+      permission: 'manual',
+    });
+    arg.autoHandoff = (p) => fired.push(p.targetKey);
+    await runAutoDiscussion(arg);
+    expect(fired).toEqual([]);
+    expect(events.filter((e) => e.type === 'handoff-proposed')).toHaveLength(1);
   });
 
   it('目标不存在：拒绝并继续普通轮次，不发提案', async () => {

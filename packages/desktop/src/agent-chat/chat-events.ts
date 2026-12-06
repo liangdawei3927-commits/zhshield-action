@@ -161,7 +161,8 @@ export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
       handleWriteLedger(e, sink);
       return;
     case 'handoff-proposed':
-      // 只落提案，不自动开轮：确认动作在用户点按钮之后（见 chat:confirmHandoff）
+      // 只落提案，不自动开轮：确认动作在用户点按钮之后（见 chat:confirmHandoff）。
+      // 自动模式不产生这条事件 —— 主进程直接开确认轮（见 chat.ts 的 autoHandoff）。
       sink.setHandoff(e.proposal ?? null);
       return;
     case 'profile-proposal':

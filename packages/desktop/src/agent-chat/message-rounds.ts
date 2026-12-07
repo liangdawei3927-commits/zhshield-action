@@ -128,7 +128,8 @@ export function splitMessagesByRound(
     if (round !== null && lastRound !== null && round < lastRound) {
       round = lastRound;
     }
-    const resolvedCard = round === lastRound ? lastCard : card;
+    // 显式标注打破推断环：`lastCard` 在循环回边依赖本变量，靠推断会报 TS7022
+    const resolvedCard: RoundCardView | null = round === lastRound ? lastCard : card;
     pushSegment(segments, message, round, resolvedCard);
     lastRound = round;
     lastCard = resolvedCard;

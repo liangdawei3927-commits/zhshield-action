@@ -67,6 +67,14 @@ describe('核实落地：一次性标记必须是 ref', () => {
   it('只往刚建的那个群发：用户切走后不许乱塞清单', () => {
     expect(launch).toContain('chat.activeGroupId !== group');
   });
+
+  it('核实提示词固定用辩论档发出，不继承应用级「流水线 / 执行」偏好', () => {
+    // 核实群公告是只读契约；跑执行 / 流水线会让执行者一边拒绝改文件
+    // 一边报 CONTINUE，循环无限续跑（2026-12-07 现场）
+    const code = readCode('agent-verify/use-verify-launch.ts');
+    expect(code).toContain("sendMode: 'debate'");
+    expect(code).not.toContain('sendMode: chat.mode');
+  });
 });
 
 describe('核实落地：页面挂载不许替用户建群', () => {

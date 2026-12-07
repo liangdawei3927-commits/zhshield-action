@@ -99,6 +99,9 @@ export function startAutoDiscussion(p: StartAutoDiscussionParams): void {
     ruleConvergence: true,
   };
 
+  // 整场讨论的运行态由 run-start / run-end 一对事件表达，而不是每轮的 round-done：
+  // 自动续跑期间暂停 / 收束按钮必须始终可见，否则用户找不到停止入口（2026-12-07 现场）
+  p.emit(p.win, { type: 'run-start' });
   void runAutoDiscussion(opts)
     .catch((err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
@@ -106,7 +109,12 @@ export function startAutoDiscussion(p: StartAutoDiscussionParams): void {
     })
     .finally(() => {
       p.running.done(p.win.id);
-      if (!autoHandoffProposal || p.controller.signal.aborted) return;
+      if (!autoHandoffProposal || p.controller.signal.aborted) {
+        // 没有接力才算整场结束；有接力时由 handleConfirmHandoff 自带一对起止，
+        // 这里不先发 run-end，避免按钮在两个事件之间闪一下
+        p.emit(p.win, { type: 'run-end' });
+        return;
+      }
       relayAutoHandoff({
         db: p.db,
         win: p.win,

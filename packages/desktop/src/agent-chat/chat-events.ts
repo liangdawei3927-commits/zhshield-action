@@ -146,20 +146,18 @@ export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
     case 'agent-done':
       handleAgentDone(e, sink);
       return;
-    case 'tool-progress':
-      handleToolProgress(e, sink);
-      return;
-    case 'tool-result':
-      handleToolResult(e, sink);
-      return;
-    case 'todo-list':
-      // 全量替换：执行者重写清单，谁被删掉就该从界面上消失
-      sink.setTodos((prev) => ({ ...prev, [e.agentKey ?? '']: e.todos ?? [] }));
-      // 重写清单也是它还在推进的证据：执行档长时间不吐正文时，靠这类事件续命
-      sink.setAgentStatus((prev) => touchAgent(prev, e.agentKey ?? ''));
-      return;
     case 'round-phase':
       handleRoundPhase(e, sink);
+      return;
+    case 'run-start':
+      // 整场讨论开始：确认交接、自动续跑等不由用户发送发起的轮次，
+      // 运行态只能靠这条事件置回 true（否则暂停 / 收束按钮整段不可见）
+      sink.setRunning(true);
+      return;
+    case 'run-end':
+      // 整场结束才清运行态：round-done 是每轮都发的，用它清会让续跑
+      // 期间的停止入口消失（见 chat-events-type.ts 的 run-start 注释）
+      sink.setRunning(false);
       return;
     case 'round-done':
       handleRoundDone(e, sink);
@@ -187,6 +185,34 @@ export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
       return;
     case 'error':
       handleError(e, sink);
+      return;
+    default:
+      // 执行过程事件（工具开始 / 结果 / 待办清单）：归一组处理，把分派表里
+      // 的空间留给用户与轮次级关键事件（整场运行事件加入后这里曾超复杂度门禁）
+      handleExecutorProgress(e, sink);
+      return;
+  }
+}
+
+/**
+ * 执行过程事件：工具开始 / 工具结果 / 待办清单。
+ *
+ * 三者都是「执行者在动手」的证据，与轮次推进无关，由 `applyChatEvent` 的
+ * default 分派到这里 —— 分派表只留需要一眼看见的关键事件，圈复杂度也守住阈值。
+ */
+function handleExecutorProgress(e: ChatEventPayload, sink: EventSink): void {
+  switch (e.type) {
+    case 'tool-progress':
+      handleToolProgress(e, sink);
+      return;
+    case 'tool-result':
+      handleToolResult(e, sink);
+      return;
+    case 'todo-list':
+      // 全量替换：执行者重写清单，谁被删掉就该从界面上消失
+      sink.setTodos((prev) => ({ ...prev, [e.agentKey ?? '']: e.todos ?? [] }));
+      // 重写清单也是它还在推进的证据：执行档长时间不吐正文时，靠这类事件续命
+      sink.setAgentStatus((prev) => touchAgent(prev, e.agentKey ?? ''));
       return;
     default:
       return;
@@ -321,12 +347,15 @@ function handleRoundPhase(e: ChatEventPayload, sink: EventSink): void {
  *
  * `round-done` 带的是本轮汇总；逐条的 `agent-done` 已经累加过，
  * 这里只用来兜底与刷新会话列表。
+ *
+ * **不在这里清 `running`**：它是「整场讨论」的运行态，而 `round-done` 每轮
+ * 都发。自动续跑时在轮次之间清掉，暂停 / 收束按钮会在续跑全程消失
+ * （2026-12-07 现场）。整场结束由 `run-end` 负责，见 `applyChatEvent`。
  */
 function handleRoundDone(e: ChatEventPayload, sink: EventSink): void {
   // 一轮收尾：还停在 working 的（被中止 / 没回话的）不能留在闪烁态
   sink.setAgentStatus(leaveWorking);
   sink.setThinking(null);
-  sink.setRunning(false);
   sink.setStreaming(() => ({}));
   sink.reloadSessions();
   // 写档的范围核对结论走这里：不冒充「讨论失败」，但必须让用户看见

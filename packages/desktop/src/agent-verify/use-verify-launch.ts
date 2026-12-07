@@ -153,13 +153,16 @@ function useVerifySend(opts: {
 
     sentRef.current = true;
     setSent(true);
-    // 探测发起的是**项目群**的讨论，档位沿用应用级偏好（与用户手发一条一致）；
-    // 参谋单聊才需要显式不带模式，见 `dispatchPageSend` 的注释
+    // 核实群是只读契约（群公告与提示词都写明「核实阶段不允许修改任何文件」），
+    // 不能继承应用级偏好里的「执行 / 流水线」档：那两档要求执行者直接改文件
+    // 并按验收通过收尾，与公告正面对撞 —— 模型只能一边拒绝改动一边报 CONTINUE，
+    // 循环无限续跑（2026-12-07 现场，核实群跑到 50+ 步仍未停）。
+    // 固定用辩论档：串行发言，后发言者能看到前一位的判断并直接反驳/纠正。
     void chat.send({
       text: buildVerifyPrompt(projectPath, request),
       mention: [],
       attachments: [],
-      sendMode: chat.mode,
+      sendMode: 'debate',
     });
   }, [request, group, chat, projectPath]);
 

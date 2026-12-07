@@ -201,6 +201,26 @@ function reportConfirmRound(ctx: ConfirmRoundContext, summary: RoundSummary): vo
 }
 
 /**
+ * 确认交接的读取与校验：会话 → 群成员 → 目标 → 交接链。
+ *
+ * 抽出来是为了把 `handleConfirmHandoff` 压在长方法门禁阈值内 ——
+ * 那个函数的主体是开轮参数与执行，前置校验各占一行才看得清。
+ */
+async function resolveConfirmTargets(db: Db, payload: ConfirmHandoffPayload) {
+  const session = getChatSession(db, payload.sessionId);
+  if (!session) return { ok: false as const, error: '会话不存在' };
+  const agents = await ensureAgents(db, payload.sessionId, session.group_id);
+  const target = agents.find((a) => a.key === payload.targetKey);
+  if (!target) return { ok: false as const, error: '交接目标不在群里' };
+
+  const resolved = resolveHandoff(db, payload.sessionId, agents, target.key);
+  if ('error' in resolved) return { ok: false as const, error: resolved.error };
+  // chain 不在这里取：新边直接落库（appendChatHandoffLink），校验时读的是库里的现行值
+  const { from, handoff, messages } = resolved;
+  return { ok: true as const, session, agents, target, from, handoff, messages };
+}
+
+/**
  * 确认交接的业务主体：用户点按钮走 IPC，自动模式下由 `chat.ts` 直接调用。
  *
  * 导出是为了让自动触发复用同一套「读库 → 重新解析 → 校验 → 开轮」，
@@ -213,16 +233,9 @@ export async function handleConfirmHandoff(
   payload: ConfirmHandoffPayload,
   deps: HandoffIpcDeps,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const session = getChatSession(db, payload.sessionId);
-  if (!session) return { ok: false, error: '会话不存在' };
-  const agents = await ensureAgents(db, payload.sessionId, session.group_id);
-  const target = agents.find((a) => a.key === payload.targetKey);
-  if (!target) return { ok: false, error: '交接目标不在群里' };
-
-  const resolved = resolveHandoff(db, payload.sessionId, agents, target.key);
-  if ('error' in resolved) return { ok: false, error: resolved.error };
-  // chain 不在这里取：新边直接落库（appendChatHandoffLink），校验时读的是库里的现行值
-  const { from, handoff, messages } = resolved;
+  const targets = await resolveConfirmTargets(db, payload);
+  if (!targets.ok) return { ok: false, error: targets.error };
+  const { session, agents, target, from, handoff, messages } = targets;
 
   const startingRound = getChatSessionRound(db, payload.sessionId) + 1;
   const mode = normalizeSessionMode(payload.mode);
@@ -247,6 +260,9 @@ export async function handleConfirmHandoff(
   });
   const mcp = await deps.prepareMcp(permission);
 
+  // 确认轮同样是一整场运行：渲染层据此把暂停 / 收束按钮放回输入框
+  // （自动接力时上一场故意没发 run-end，靠这对事件接续运行态）
+  emitForSession(win, { type: 'run-start' });
   try {
     const summary = await runRound({
       win,
@@ -285,6 +301,7 @@ export async function handleConfirmHandoff(
     return { ok: true };
   } finally {
     deps.running.done(win.id);
+    emitForSession(win, { type: 'run-end' });
   }
 }
 
@@ -315,11 +332,15 @@ export function relayAutoHandoff(opts: {
     .then((res) => {
       if (!res.ok) {
         opts.emit(opts.win, { type: 'error', message: `自动交接失败：${res.error}` });
+        // 校验在开轮前失败时 handleConfirmHandoff 没发过起止事件，
+        // 而上一场又跳过了 run-end —— 不在这里补，运行态会永远挂着
+        opts.emit(opts.win, { type: 'run-end' });
       }
     })
     .catch((err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
       opts.emit(opts.win, { type: 'error', message: `自动交接失败：${msg}` });
+      opts.emit(opts.win, { type: 'run-end' });
     });
 }
 

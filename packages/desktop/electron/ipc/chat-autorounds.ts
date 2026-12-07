@@ -262,6 +262,18 @@ const NO_PROGRESS_NOTE =
   '连续两步没有改动任何文件，已停下：请把任务拆小，或直接在消息里告诉它下一步做什么';
 
 /**
+ * 这个档位是否「改了文件才算推进」。
+ *
+ * 执行与流水线都是执行者动手写字的档位，共用同一条打转刹车。流水线此前
+ * 只认 `VERDICT: PASS`：执行者若被群公告 / 授权限制卡住（一步接一步地
+ * 复述同一个阻塞、一个文件都不改），循环会无限续跑，直到预算或墙钟硬限
+ * 才停（2026-12-07 现场，50+ 步仍在继续）。
+ */
+function tracksFileProgress(mode: AutoDiscussionOpts['mode']): boolean {
+  return mode === 'execute' || mode === 'pipeline';
+}
+
+/**
  * 一轮跑完后的滚动状态。
  *
  * 主循环只做「再来一轮 / 收尾 / 收工」的决定，状态怎么变交给 `advanceOneRound`，
@@ -306,7 +318,9 @@ function terminalAction(
   state: LoopState,
 ): 'done' | 'no-progress' | 'converged' | undefined {
   if (opts.mode === 'execute' && state.task.status === 'done') return 'done';
-  if (opts.mode === 'execute' && state.noProgress >= 2) return 'no-progress';
+  // 流水线也接这道打转刹车：它同样是一步一步写文件的档位，只认验收通过
+  // 而没有别的刹车时，被只读约束卡住的执行步会无限复述同一个阻塞
+  if (tracksFileProgress(opts.mode) && state.noProgress >= 2) return 'no-progress';
   if (shouldStopByConvergence(state.noNewStreak)) return 'converged';
   return undefined;
 }
@@ -358,13 +372,12 @@ async function advanceOneRound(
   announceStaffOutputs(opts, summary);
   setChatSessionRound(opts.db, opts.sessionId, round);
   const task = taskOf(summary);
-  // 只有执行档用这个刹车：讨论档一轮没产出可能是正常的一问一答
-  const noProgress =
-    opts.mode === 'execute'
-      ? summary.changedFiles === 0
-        ? state.noProgress + 1
-        : 0
-      : state.noProgress;
+  // 只有执行与流水线用这个刹车：讨论档一轮没产出可能是正常的一问一答
+  const noProgress = tracksFileProgress(opts.mode)
+    ? summary.changedFiles === 0
+      ? state.noProgress + 1
+      : 0
+    : state.noProgress;
   // 有交接就不再花一次收敛判定的钱：这一轮已经确定要停下来等用户确认
   const handoff = proposeHandoff(opts, round, summary);
   const check = handoff
@@ -414,8 +427,8 @@ function initialState({ opts, round, opening, firstCheck, handoff }: OpeningStat
     round,
     summary: opening,
     task: taskOf(opening),
-    // 执行档的「无进展刹车」：连续两步一个文件都没改，说明它在打转
-    noProgress: opts.mode === 'execute' && opening.changedFiles === 0 ? 1 : 0,
+    // 执行 / 流水线的「无进展刹车」：连续两步一个文件都没改，说明它在打转
+    noProgress: tracksFileProgress(opts.mode) && opening.changedFiles === 0 ? 1 : 0,
     noNewStreak: absorbConvergence(opts, round, firstCheck, 0),
     spentUsd: opening.costUsd + firstCheck.costUsd,
     handoff,

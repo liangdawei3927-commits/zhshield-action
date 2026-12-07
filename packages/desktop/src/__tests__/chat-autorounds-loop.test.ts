@@ -473,6 +473,33 @@ describe('自动续跑循环：流水线', () => {
     expect(notes.some((e) => e.note?.includes('验收通过'))).toBe(true);
   });
 
+  it('连续两步没有改动任何文件就停（流水线的打转刹车）', async () => {
+    // 2026-12-07 现场：核实群的只读公告与执行步的写文件指令冲突，
+    // 执行者每步都复述同一个阻塞、一个文件都不改。流水线此前只认
+    // VERDICT: PASS，这种执行步会无限续跑（跑到 50+ 步仍未停）
+    hoisted.produce = () =>
+      summaryOf([msg('仍被群公告的只读约束卡住。\nTASK: CONTINUE 等待授权实施')], 0);
+    const { arg, events } = pipelineOpts();
+    await runAutoDiscussion(arg);
+    expect(hoisted.calls).toHaveLength(2);
+    const notes = events.filter((e) => e.type === 'round-phase' && e.note);
+    expect(notes.some((e) => e.note?.includes('拆小'))).toBe(true);
+  });
+
+  it('执行者确实在写文件时不会误停（有改动就重置无进展计数）', async () => {
+    // 第 1 步只读代码（计数 1），第 2、3 步都有改动（清零），第 4 步 PASS
+    hoisted.produce = (o) => {
+      const round = (o as RoundOpts).round;
+      if (round === 4) return summaryOf([msg('做完了。\nVERDICT: PASS')], 1);
+      const changed = round === 1 ? 0 : 1;
+      return summaryOf([msg('继续。\nTASK: CONTINUE 下一步')], changed);
+    };
+    const { arg } = pipelineOpts();
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls).toHaveLength(4);
+  });
+
   it('没有验收结论不算通过：继续跑，而不是一轮就收工', async () => {
     // 前两步不给结论，第三步才 PASS —— 否则不设上限的循环永远不会停
     hoisted.produce = (o) =>
@@ -503,11 +530,13 @@ describe('自动续跑循环：流水线', () => {
   });
 
   it('流水线不设步数上限：跑过第 40 步仍然继续，只由验收通过收尾', async () => {
-    // 第 60 步才 PASS：旧实现会在第 40 步被「死循环保险」掐断
+    // 第 60 步才 PASS：旧实现会在第 40 步被「死循环保险」掐断。
+    // 每步都有实际改动 —— 不设上限的前提是任务在推进，打转另有刹车
     hoisted.produce = (o) =>
-      summaryOf([
-        msg((o as RoundOpts).round < 60 ? '还在做。' : '做完了。\nVERDICT: PASS'),
-      ]);
+      summaryOf(
+        [msg((o as RoundOpts).round < 60 ? '还在做。' : '做完了。\nVERDICT: PASS')],
+        1,
+      );
     const { arg } = pipelineOpts();
     await runAutoDiscussion(arg);
     const calls = hoisted.calls as unknown as RoundOpts[];
@@ -541,8 +570,13 @@ describe('自动续跑循环：流水线', () => {
       { hasNewEvidence: false, reason: '没有新论据' },
       { hasNewEvidence: false, reason: '没有新论据' },
     ];
+    // 每步都有实际改动：这里要验的是「判定者没被调用」，
+    // 不能让打转刹车先停（那是另一条独立的终止线）
     hoisted.produce = (o) =>
-      summaryOf([msg((o as RoundOpts).round < 5 ? '继续。' : '继续。\nVERDICT: PASS')]);
+      summaryOf(
+        [msg((o as RoundOpts).round < 5 ? '继续。' : '继续。\nVERDICT: PASS')],
+        1,
+      );
     const { arg } = pipelineOpts();
     await runAutoDiscussion(arg);
     const calls = hoisted.calls as unknown as RoundOpts[];

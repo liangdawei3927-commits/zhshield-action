@@ -13,8 +13,15 @@
  * 这些都不发真实请求，纯解析与参数断言。
  */
 import { describe, expect, it } from 'vitest';
-import { buildClaudeArgs, toResult } from '../../electron/agent-channels/claude';
-import { buildCodexArgs, consumeCodexEvent } from '../../electron/agent-channels/codex';
+import {
+  buildClaudeArgs,
+  collectToolCalls,
+  collectToolResults,
+  toResult,
+  type ClaudeState,
+} from '../../electron/agent-channels/claude';
+import { buildCodexArgs, consumeCodexEvent, type CodexState } from '../../electron/agent-channels/codex';
+import { TOOL_DIFF_SEPARATOR } from '../agent-chat/chat-contract';
 import {
   buildGeminiArgs,
   consumeGeminiLine,
@@ -152,7 +159,14 @@ describe('Codex 通道：参数（差异最大的地方）', () => {
 });
 
 describe('Codex 通道：输出解析', () => {
-  const empty = () => ({ threadId: null, text: '', tokens: 0, error: null });
+  const empty = () => ({
+    threadId: null,
+    text: '',
+    tokens: 0,
+    error: null,
+    tools: [],
+    results: [],
+  });
 
   it('从 thread.started 取会话 id（续聊钥匙）', () => {
     const s = empty();
@@ -440,5 +454,188 @@ describe('通道注册表', () => {
     for (const p of PROVIDER_ORDER) {
       expect(getChannel(p)?.provider).toBe(p);
     }
+  });
+});
+
+// ─── 工具过程（27 号稿 M1） ──────────────────────────────
+
+describe('Claude 通道：工具过程', () => {
+  const state = (): ClaudeState => ({
+    accumulated: '',
+    final: undefined,
+    sessionId: null,
+    tools: [],
+    seenTools: new Set<string>(),
+    results: [],
+    seenResults: new Set<string>(),
+    startedAt: new Map<string, number>(),
+  });
+
+  const toolUse = (id: string, name: string, input: Record<string, unknown>) => ({
+    type: 'assistant',
+    message: { content: [{ type: 'tool_use', id, name, input }] },
+  });
+
+  it('Edit 的 old/new 变成片段与「本次编辑」增删', () => {
+    const s = state();
+    collectToolCalls(
+      toolUse('tu-1', 'Edit', {
+        file_path: 'src/a.ts',
+        old_string: 'const a = 1\nconst b = 2',
+        new_string: 'const a = 1\nconst b = 3\nconst c = 4',
+      }),
+      s,
+    );
+    expect(s.tools[0]).toMatchObject({
+      kind: 'edit',
+      stepId: 'tu-1',
+      removedLines: 2,
+      addedLines: 3,
+    });
+    expect(s.tools[0].diffExcerpt).toContain('const b = 2');
+    expect(s.tools[0].diffExcerpt).toContain(TOOL_DIFF_SEPARATOR);
+  });
+
+  it('tool_result 与 tool_use 按 id 配对：状态、耗时、输出尾', () => {
+    const s = state();
+    collectToolCalls(toolUse('tu-2', 'Bash', { command: 'pnpm test' }), s);
+    collectToolResults(
+      {
+        type: 'user',
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'tu-2',
+              is_error: true,
+              content: 'boom sk-abcdefghijklmnop1234',
+            },
+          ],
+        },
+      },
+      s,
+    );
+    expect(s.results[0]).toMatchObject({ stepId: 'tu-2', status: 'fail' });
+    expect(s.results[0].durationMs).toBeGreaterThanOrEqual(0);
+    // 密钥在归一化时消掉，展示与落库共用这一份文本
+    expect(s.results[0].outputTail).toContain('sk-***');
+    expect(s.results[0].outputTail).not.toContain('abcdefghijklmnop');
+  });
+
+  it('文本块数组形态的 tool_result 也能拼出输出', () => {
+    const s = state();
+    collectToolCalls(toolUse('tu-3', 'Bash', { command: 'echo hi' }), s);
+    collectToolResults(
+      {
+        type: 'user',
+        message: {
+          content: [
+            { type: 'tool_result', tool_use_id: 'tu-3', content: [{ type: 'text', text: 'hi' }] },
+          ],
+        },
+      },
+      s,
+    );
+    expect(s.results[0].outputTail).toBe('hi');
+    expect(s.results[0].status).toBe('ok');
+  });
+
+  it('读文件的 tool_result 不落输出尾（整篇文件会淹没时间线）', () => {
+    const s = state();
+    collectToolCalls(toolUse('tu-4', 'Read', { file_path: 'README.md' }), s);
+    collectToolResults(
+      {
+        type: 'user',
+        message: {
+          content: [{ type: 'tool_result', tool_use_id: 'tu-4', content: '整篇文件内容' }],
+        },
+      },
+      s,
+    );
+    expect(s.results[0].status).toBe('ok');
+    expect(s.results[0].outputTail).toBeUndefined();
+  });
+
+  it('重复的 tool_result 只记一次（不能把耗时覆盖成第二次）', () => {
+    const s = state();
+    collectToolCalls(toolUse('tu-5', 'Bash', { command: 'ls' }), s);
+    const result = {
+      type: 'user',
+      message: { content: [{ type: 'tool_result', tool_use_id: 'tu-5', content: 'ok' }] },
+    };
+    collectToolResults(result, s);
+    collectToolResults(result, s);
+    expect(s.results).toHaveLength(1);
+  });
+});
+
+describe('Codex 通道：工具过程', () => {
+  const state = (): CodexState => ({
+    threadId: null,
+    text: '',
+    tokens: 0,
+    error: null,
+    tools: [],
+    results: [],
+  });
+
+  it('command_execution 记退出码与输出尾', () => {
+    const s = state();
+    consumeCodexEvent(
+      JSON.stringify({
+        type: 'item.completed',
+        item: {
+          id: 'cmd_1',
+          type: 'command_execution',
+          command: 'pnpm test',
+          exit_code: 0,
+          aggregated_output: 'all tests passed',
+        },
+      }),
+      s,
+    );
+    expect(s.tools[0]).toMatchObject({ kind: 'run', stepId: 'cmd_1' });
+    expect(s.results[0]).toMatchObject({ stepId: 'cmd_1', status: 'ok', exitCode: 0 });
+    expect(s.results[0].outputTail).toContain('all tests passed');
+  });
+
+  it('非零退出码记失败；缺结局字段时记 unknown 不冒充成功', () => {
+    const s = state();
+    consumeCodexEvent(
+      JSON.stringify({
+        type: 'item.completed',
+        item: { id: 'cmd_2', type: 'command_execution', command: 'false', exit_code: 2 },
+      }),
+      s,
+    );
+    expect(s.results[0].status).toBe('fail');
+    expect(s.results[0].exitCode).toBe(2);
+
+    const s2 = state();
+    consumeCodexEvent(
+      JSON.stringify({
+        type: 'item.completed',
+        item: { id: 'cmd_3', type: 'command_execution', command: 'maybe' },
+      }),
+      s2,
+    );
+    expect(s2.results[0].status).toBe('unknown');
+  });
+
+  it('file_change 记全量文件数，成败不冒充', () => {
+    const s = state();
+    consumeCodexEvent(
+      JSON.stringify({
+        type: 'item.completed',
+        item: {
+          id: 'fc_1',
+          type: 'file_change',
+          changes: [{ path: 'a.ts' }, { path: 'b.ts' }],
+        },
+      }),
+      s,
+    );
+    expect(s.tools[0]).toMatchObject({ kind: 'edit', detail: 'a.ts', fileCount: 2, stepId: 'fc_1' });
+    expect(s.results[0]).toMatchObject({ stepId: 'fc_1', status: 'unknown' });
   });
 });

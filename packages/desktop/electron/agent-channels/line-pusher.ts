@@ -13,7 +13,7 @@
  *
  * 只搬不改：函数体、注释、闭包状态一字未动。
  */
-import type { TodoItem, ToolCall } from './types';
+import type { TodoItem, ToolCall, ToolCallResult } from './types';
 
 /**
  * 每读到一行，判断要不要推流 / 推工具 / 推待办。
@@ -29,11 +29,14 @@ export function makeLinePusher<S>(opts: {
   onStream?: (accumulated: string) => void;
   onTool?: (call: ToolCall) => void;
   readTools?: (state: S) => readonly ToolCall[];
+  onToolResult?: (result: ToolCallResult) => void;
+  readToolResults?: (state: S) => readonly ToolCallResult[];
   onTodo?: (todos: readonly TodoItem[]) => void;
   readTodos?: (state: S) => readonly TodoItem[] | undefined;
 }): (line: string) => void {
   // 已报过多少条工具调用：state 里可能已经有历史（续聊），从当前长度起算
   let toolsBefore = opts.readTools ? opts.readTools(opts.state).length : 0;
+  let resultsBefore = opts.readToolResults ? opts.readToolResults(opts.state).length : 0;
   let todosJson = '';
 
   return (line: string) => {
@@ -46,6 +49,14 @@ export function makeLinePusher<S>(opts: {
       const tools = opts.readTools(opts.state);
       for (let i = toolsBefore; i < tools.length; i += 1) opts.onTool(tools[i]);
       toolsBefore = tools.length;
+    }
+    // 结果与开始同构的差分：解析器只管追加，两条通道各自按长度报新增
+    if (opts.onToolResult && opts.readToolResults) {
+      const results = opts.readToolResults(opts.state);
+      for (let i = resultsBefore; i < results.length; i += 1) {
+        opts.onToolResult(results[i]);
+      }
+      resultsBefore = results.length;
     }
     if (opts.onTodo && opts.readTodos) {
       const todos = opts.readTodos(opts.state);

@@ -19,6 +19,7 @@ import {
   type AgentChannel,
   type ChannelRunResult,
   type ToolCall,
+  type ToolCallResult,
   type TodoItem,
 } from './types';
 import {
@@ -29,6 +30,7 @@ import {
   type ParsedStreamLine,
   type StreamingChannelState,
 } from './streaming-protocol';
+import { editPreview, resultTail, toolResultText } from './step-text';
 import { mcpArgs, mcpEnvFor } from './mcp-injection';
 
 /** 构造 Claude 调用参数（与 Gemini 共用「Claude 风格」基座） */
@@ -89,6 +91,12 @@ export interface ClaudeState extends StreamingChannelState {
   seenTools: Set<string>;
   /** 执行者自己维护的待办（来自 TodoWrite）；没调用过就是 undefined */
   todos?: TodoItem[];
+  /** 工具结果的累计（差分推送的数据源，按 stepId 与 tools 配对） */
+  results: ToolCallResult[];
+  /** 已报过结果：CLI 偶发重复行时不能推两遍，否则耗时会被第二次覆盖 */
+  seenResults: Set<string>;
+  /** 每个 step 的开始时刻：结果到达时算耗时 */
+  startedAt: Map<string, number>;
 }
 
 /** 工具名 → 五类归一化。界面只关心「读了 / 改了 / 跑了 / 查了」。 */
@@ -131,8 +139,12 @@ export function readTodoInput(input: Record<string, unknown>): TodoItem[] {
   return items;
 }
 
-/** 从 `assistant` 行里收集 tool_use 块（只取完整消息，`stream_event` 里的输入还不全） */
-function collectToolCalls(rec: Record<string, unknown>, s: ClaudeState): void {
+/**
+ * 从 `assistant` 行里收集 tool_use 块（只取完整消息，`stream_event` 里的输入还不全）。
+ *
+ * 导出供单测直接喂一行 JSON 断言解析结果，不必起子进程。
+ */
+export function collectToolCalls(rec: Record<string, unknown>, s: ClaudeState): void {
   if (rec.type !== 'assistant') return;
   const message = rec.message as Record<string, unknown> | undefined;
   const content = message?.content;
@@ -150,7 +162,75 @@ function collectToolCalls(rec: Record<string, unknown>, s: ClaudeState): void {
       s.todos = readTodoInput(input);
       continue;
     }
-    s.tools.push(toolCallOf(b.name, input));
+    s.tools.push(enrichToolCall(b.name, input, id, s));
+  }
+}
+
+/**
+ * 把一次 `tool_use` 补成带 stepId 与可展示片段的条目（27 号稿 §4.2）。
+ *
+ * 编辑类的 old / new 入参在**开始**时就已经完整，片段与「本次编辑」的增删
+ * 在这里生成 —— 等结果再补，用户在编辑进行中就看不到改了什么。
+ */
+function enrichToolCall(
+  name: string,
+  input: Record<string, unknown>,
+  stepId: string,
+  s: ClaudeState,
+): ToolCall {
+  const now = Date.now();
+  const call: ToolCall = { ...toolCallOf(name, input), stepId, startedAt: now };
+  s.startedAt.set(stepId, now);
+  if (name === 'Edit') {
+    Object.assign(call, editPreview({ oldText: input.old_string, newText: input.new_string }));
+  } else if (name === 'Write') {
+    Object.assign(call, editPreview({ oldText: '', newText: input.content }));
+  } else if (name === 'MultiEdit' && Array.isArray(input.edits)) {
+    // 多次编辑合并成一段片段：逐条拼接 old / new，段间换行分隔。
+    // 不展开成多个步骤 —— 时间线上一次调用就是一行，与 CLI 的语义一致。
+    const edits = input.edits as Array<Record<string, unknown>>;
+    const oldText = edits
+      .map((e) => (typeof e.old_string === 'string' ? e.old_string : ''))
+      .join('\n');
+    const newText = edits
+      .map((e) => (typeof e.new_string === 'string' ? e.new_string : ''))
+      .join('\n');
+    Object.assign(call, editPreview({ oldText, newText }));
+  }
+  return call;
+}
+
+/**
+ * 从 `user` 行收集 `tool_result`（27 号稿 §4.2）：输出、成败、耗时。
+ *
+ * Claude 的 stream-json 里，工具结果不在 `assistant` 行，而是在随后一条
+ * `user` 行的 `message.content` 里，以 `tool_result` 块 + `tool_use_id` 出现。
+ * 此前这段完全没解析 —— 这正是「只知道改了哪个文件、不知道改成了什么」的根因。
+ */
+export function collectToolResults(rec: Record<string, unknown>, s: ClaudeState): void {
+  if (rec.type !== 'user') return;
+  const message = rec.message as Record<string, unknown> | undefined;
+  const content = message?.content;
+  if (!Array.isArray(content)) return;
+  for (const block of content) {
+    const b = block as Record<string, unknown>;
+    if (b.type !== 'tool_result' || typeof b.tool_use_id !== 'string') continue;
+    const stepId = b.tool_use_id;
+    if (s.seenResults.has(stepId)) continue;
+    s.seenResults.add(stepId);
+    const call = s.tools.find((t) => t.stepId === stepId);
+    const started = s.startedAt.get(stepId);
+    s.results.push({
+      stepId,
+      status: b.is_error === true ? 'fail' : 'ok',
+      durationMs: started === undefined ? undefined : Date.now() - started,
+      // 输出尾只对「跑命令」有意义：读文件的结果可能是整篇文件，存下来
+      // 既费空间又淹没时间线。成败与耗时对读 / 查仍然保留。
+      outputTail: call?.kind === 'run' ? resultTail(toolResultText(b.content)) : undefined,
+      addedLines: call?.addedLines,
+      removedLines: call?.removedLines,
+      diffExcerpt: call?.diffExcerpt,
+    });
   }
 }
 
@@ -189,21 +269,29 @@ export const claudeChannel: AgentChannel = defineAgentChannel<ClaudeState>({
   // 档位必须同时进 env：MCP server 是 CLI 的孙进程，它读的是自己 env 里的
   // ZH_SHIELD_MCP_TIER。只写参数不同步 env，服务端会回落到默认档，裁剪失效。
   envFor: (o) => mcpEnvFor('claude', o.mcp),
+  supportsTools: true,
   initState: (sessionId) => ({
     accumulated: '',
     final: undefined,
     sessionId,
     tools: [],
     seenTools: new Set<string>(),
+    results: [],
+    seenResults: new Set<string>(),
+    startedAt: new Map<string, number>(),
   }),
   consumeLine: (line, s) => {
     const rec = tryParseJsonObject(line);
-    if (rec) collectToolCalls(rec, s);
+    if (rec) {
+      collectToolCalls(rec, s);
+      collectToolResults(rec, s);
+    }
     const parsed = parseClaudeLine(line);
     if (parsed) applyParsedLine(s, parsed);
   },
   readText: (s) => s.accumulated,
   readTools: (s) => s.tools,
+  readToolResults: (s) => s.results,
   readTodos: (s) => s.todos,
   read: (s) => ({
     // 终态 result 行优先：实测出现过 result 有正文而流式 delta 未解析到的情况

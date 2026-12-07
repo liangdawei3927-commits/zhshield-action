@@ -31,18 +31,22 @@ import {
   type AgentChannel,
   type ChannelArgsOpts,
   type ToolCall,
+  type ToolCallResult,
 } from './types';
 import { pushModelAndPrompt } from './arg-tail';
 import { mcpArgs, mcpEnvFor } from './mcp-injection';
+import { resultTail } from './step-text';
 
 /** 解析后的 codex 会话状态 */
-interface CodexState {
+export interface CodexState {
   threadId: string | null;
   text: string;
   tokens: number;
   error: string | null;
   /** 本轮工具调用（界面进度时间线）；Codex 的 item 事件天然一条一次，不需要去重 */
   tools: ToolCall[];
+  /** 工具结果：Codex 的 item 是**完成态**，开始与结果在同一行走出 */
+  results: ToolCallResult[];
 }
 
 /**
@@ -65,8 +69,28 @@ interface CodexState {
  * 不进时间线 —— 把思考过程混进去会让进度条变成噪声。
  */
 function collectCodexTool(item: Record<string, unknown>, state: CodexState): void {
+  // Codex 的 item 自带 id（实测 `item.completed` 有）；没有时用序号合成，
+  // 保证每条都有稳定 stepId 可配对 —— 结果是同 tick 发出的，配对不会丢。
+  const stepId = typeof item.id === 'string' ? item.id : `codex-${state.tools.length}`;
   if (item.type === 'command_execution' && typeof item.command === 'string') {
-    state.tools.push({ kind: 'run', detail: item.command, raw: 'command_execution' });
+    const exitCode = typeof item.exit_code === 'number' ? item.exit_code : undefined;
+    // 字段名 `aggregated_output` 待实测 fixture 确认；拿不到就降级为无输出，
+    // 不猜别的字段名 —— 猜错时会静默显示成「没有输出」。
+    const output = typeof item.aggregated_output === 'string' ? item.aggregated_output : undefined;
+    state.tools.push({
+      kind: 'run',
+      detail: item.command,
+      raw: 'command_execution',
+      stepId,
+      startedAt: Date.now(),
+    });
+    state.results.push({
+      stepId,
+      // 退出码缺省 = 通道没报；此时记 unknown，不当成成功
+      status: exitCode === undefined ? 'unknown' : exitCode === 0 ? 'ok' : 'fail',
+      exitCode,
+      outputTail: resultTail(output),
+    });
     return;
   }
   if (item.type === 'file_change') {
@@ -75,7 +99,10 @@ function collectCodexTool(item: Record<string, unknown>, state: CodexState): voi
       ? (changes[0] as Record<string, unknown> | undefined)
       : undefined;
     const path = typeof first?.path === 'string' ? first.path : '';
-    state.tools.push({ kind: 'edit', detail: path, raw: 'file_change' });
+    const fileCount = Array.isArray(changes) ? changes.length : 0;
+    state.tools.push({ kind: 'edit', detail: path, raw: 'file_change', stepId, fileCount });
+    // `file_change` 不报成败：status 记 unknown（中性灰点），不冒充成功
+    state.results.push({ stepId, status: 'unknown' });
   }
 }
 
@@ -174,18 +201,21 @@ export const codexChannel: AgentChannel = defineAgentChannel<CodexState>({
   label: 'Codex',
   envVar: 'ZH_CODEX_BIN',
   fallbackBin: 'codex',
+  supportsTools: true,
   initState: (sessionId) => ({
     threadId: sessionId,
     text: '',
     tokens: 0,
     error: null,
     tools: [],
+    results: [],
   }),
   buildArgs: buildCodexArgs,
   envFor: (o) => mcpEnvFor('codex', o.mcp),
   consumeLine: consumeCodexEvent,
   readText: (s) => s.text,
   readTools: (s) => s.tools,
+  readToolResults: (s) => s.results,
   read: (s) => ({
     text: s.text,
     sessionId: s.threadId,

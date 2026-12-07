@@ -224,12 +224,35 @@ export interface ChannelProbeInfo extends ChannelProbeResult {
 }
 
 /**
+ * 工具结果类字段：实时条目、历史步骤、通道结果共用一份定义（27 号稿）。
+ *
+ * 以前同一组字段在 `ChatEventPayload` / `ToolProgressItem` / `RoundStepView`
+ * 里各写一遍，被 zhcheck 判成多处重复；更要紧的是「加一个字段只改两处」
+ * 会让 IPC 两端悄悄漂移（边界是 any，编译器抓不到）。
+ */
+export interface ToolOutcomeFields {
+  /** 通道明确给出的退出码；缺省 = 不提供（不是 0） */
+  exitCode?: number;
+  /** 开始 → 结果耗时；缺省 = 通道不回报或无法配对 */
+  durationMs?: number;
+  /** 编辑类：本次编辑的增 / 删行数（不是文件级） */
+  addedLines?: number;
+  removedLines?: number;
+  /** 编辑片段（old / new 以 `TOOL_DIFF_SEPARATOR` 分隔） */
+  diffExcerpt?: string;
+  /** 输出尾（已脱敏 + 截断）；缺省 = 通道不提供 */
+  outputTail?: string;
+  /** 本次动作涉及的文件数 */
+  fileCount?: number;
+}
+
+/**
  * 群聊事件：主进程 → 渲染进程的推送形状。
  *
  * 字段全部可选：IPC 边界是 any，渲染层只能按「可能缺」来写，
  * 硬标成必填会给出虚假的类型安全。
  */
-export interface ChatEventPayload {
+export interface ChatEventPayload extends ToolOutcomeFields {
   type: string;
   /**
    * 这条事件所属的会话。
@@ -286,9 +309,14 @@ export interface ChatEventPayload {
    * 合成一条整轮红条会让用户以为整轮作废，从而放弃本来能救的那部分改动。
    */
   skippedFiles?: Array<{ path: string; reason: string }>;
-  /** `round-phase` 专用：本轮序号、总硬顶与阶段 */
+  /**
+   * 本轮序号：`round-phase` 用它画「第 N/10 轮」；`tool-progress` / `tool-result`
+   * 用它给步骤分段（27 号稿 §6 M1），同一条字段两种事件共用。
+   */
   round?: number;
+  /** `round-phase` 专用：总硬顶 */
   cap?: number;
+  /** `round-phase` 专用：阶段 */
   phase?: 'normal' | 'overdue' | 'closing';
   /** `round-phase` 专用：当前会话模式 */
   mode?: ChatSessionMode;
@@ -302,6 +330,12 @@ export interface ChatEventPayload {
   detail?: string;
   /** `tool-progress` 专用：原生工具名（排查用） */
   raw?: string;
+  /** `tool-progress` / `tool-result` 专用：步骤 id（按它原地合并） */
+  stepId?: string;
+  /** `tool-progress` 专用：开始时刻（主进程时钟） */
+  startedAt?: number;
+  /** `tool-result` 专用：结果状态 */
+  status?: 'ok' | 'fail' | 'unknown';
   /** `todo-list` 专用：执行者当前的待办快照（全量） */
   todos?: Array<{ content: string; status: TodoStatus }>;
   /** `handoff-proposed` 专用：合法交接提案，等待用户确认 */
@@ -327,8 +361,17 @@ export interface TodoItemView {
   status: TodoStatus;
 }
 
+/**
+ * 编辑片段里 old / new 两段的分隔符（27 号稿 §6 M1）。
+ *
+ * 用不可见控制区字符而不是 `---`：编辑内容里本身就可能出现 `---`（文件头
+ * 注释、YAML），普通分隔符会让界面把正文切成三段。U+241E 在正常源码里
+ * 不会出现，分隔语义不会歧义。
+ */
+export const TOOL_DIFF_SEPARATOR = '\n␞\n';
+
 /** 界面上的工具调用进度条目（执行档的「做了什么」） */
-export interface ToolProgressItem {
+export interface ToolProgressItem extends ToolOutcomeFields {
   agentKey: string;
   name: string;
   provider: string;
@@ -337,6 +380,14 @@ export interface ToolProgressItem {
   detail: string;
   /** 发生时刻（毫秒）；工作台按它显示时间列，缺省时显示空 */
   at?: number;
+  /** 稳定的步骤 id；与 `tool-result` 事件按它原地合并 */
+  stepId?: string;
+  /** 发生时刻（主进程时钟）；耗时计算与时间列共用它 */
+  startedAt?: number;
+  /** 这一条属于第几轮；工作台按轮分段、不再随新一轮清空 */
+  round?: number;
+  /** 结果状态；开始态缺省（画中性灰点），收到 tool-result 后填充 */
+  status?: 'ok' | 'fail' | 'unknown';
 }
 
 /** 界面上的轮次指示（第 N/10 轮 + 阶段） */
@@ -465,9 +516,38 @@ export interface RoundCardView {
   createdAt: string;
   /** 这一轮改动的文件；无账本时为空数组 */
   files: RoundCardFile[];
+  /**
+   * 这一轮记录了几步工具调用（迁移 028，27 号稿 M2）。
+   *
+   * 收起态只显示数字；明细走 `chat:listRoundSteps` 展开时才拉，
+   * 否则 20 张卡 × 200 条会把一次刷新变成几 MB 的 IPC 载荷。
+   */
+  stepCount: number;
+  /** 其中跑命令的步数（收起态「N 步 · M 命令」） */
+  commandCount: number;
   /** 整轮能不能撤销；false 时 `undoBlockedReason` 说明为什么 */
   undoable: boolean;
   undoBlockedReason?: string;
+}
+
+/**
+ * 轮次过程里的一步（迁移 028，27 号稿 M2/M3）。
+ *
+ * 与实时事件 `ToolProgressItem` 字段基本同形，但来源是库：`stepId` 必填、
+ * 没有「渲染层时钟」，历史回看也不需要 `at`。单独命名而不是复用，是为了
+ * 让「实时」与「回看」两条链各自演进时不互相绑架。
+ */
+export interface RoundStepView extends ToolOutcomeFields {
+  stepId: string;
+  /** 轮内顺序（1 起） */
+  seq: number;
+  agentKey: string;
+  /** 显示名；查不到时缺省（不猜） */
+  agentName?: string;
+  provider: string;
+  kind: 'read' | 'edit' | 'run' | 'search' | 'other';
+  detail: string;
+  status: 'ok' | 'fail' | 'unknown';
 }
 
 /** 卡片里的一行文件改动 */

@@ -63,19 +63,13 @@ export type AgentProvider =
   | 'deepseek'
   | 'glm';
 
-/**
- * 一次工具调用的归一化描述（界面上的进度时间线就靠它）。
- *
- * 五家的工具名五花八门（Read / Bash / command_execution / shell …），
- * 界面只需要五类。归一化放在各通道的解析器里，因为只有那一层知道原生名字。
- */
-export interface ToolCall {
-  kind: 'read' | 'edit' | 'run' | 'search' | 'other';
-  /** 具体对象：文件路径 / 命令 / 网址；界面上直接展示 */
-  detail: string;
-  /** 原生工具名（排查「它到底调了什么」时要看原始值） */
-  raw?: string;
-}
+/** 工具调用的开始态单独成文件（减行门禁）；从这里重导出，调用方路径不变 */
+import type { ToolCall } from './types-tool-call';
+export type { ToolCall } from './types-tool-call';
+
+/** 结果类型单独成文件（减行门禁）；从本模块重导出，调用方导入路径不变 */
+import type { ToolCallResult } from './types-result';
+export type { ToolCallResult } from './types-result';
 
 /** 执行者自己维护的一条待办（界面按 status 打勾） */
 export interface TodoItem {
@@ -103,6 +97,13 @@ export interface ChannelRunOpts {
    * 用户看不出这十分钟里到底做了什么 —— 执行档最需要的恰恰是这个。
    */
   onTool?: (call: ToolCall) => void;
+  /**
+   * 每出现一次新的工具**结果**回调一次（与 `onTool` 按 `stepId` 配对）。
+   *
+   * 与 `onTool` 同样只报新增。没有它，界面只能看到「读/改/跑」的开始态 ——
+   * 用户知道它动了哪个文件，但不知道改成了什么、命令输出什么、成没成。
+   */
+  onToolResult?: (result: ToolCallResult) => void;
   /**
    * 待办清单的最新快照（不是增量）。
    *
@@ -151,6 +152,13 @@ export interface AgentChannel {
   readonly provider: AgentProvider;
   /** 界面展示名 */
   readonly label: string;
+  /**
+   * 这家是否解析工具过程（27 号稿 §4.1）。
+   *
+   * false 时界面显示「该通道不提供过程明细」，而不是留一片空白让人
+   * 以为任务没动。新通道接入时显式声明，避免静默地什么都不显示。
+   */
+  readonly supportsTools?: boolean;
   /** 发一次言 */
   run(opts: ChannelRunOpts): Promise<ChannelRunResult>;
   /** 能否跑（只检查可执行文件，不发真实请求） */
@@ -245,23 +253,9 @@ export function callTimeoutMs(permission?: ChatPermission): number {
  */
 export const PROBE_TIMEOUT_MS = 90_000;
 
-/**
- * 起子进程的公共参数：可执行文件、参数、工作目录、取消信号。
- *
- * 流式通道（`runChannelLines`）与一次性子进程（`agent-spawn.ts` 的
- * `RunChildOptions`）都要这几项，各写一份会被重复代码巡检判成重复区，
- * 且改字段时要记得改两处。这里作为单一事实源。
- */
-export interface SpawnBase {
-  /** 可执行文件名或绝对路径 */
-  bin: string;
-  /** 已构造好的 CLI 参数 */
-  args: string[];
-  /** 工作目录，默认继承主进程 */
-  cwd?: string;
-  /** 取消信号：中止时杀掉子进程 */
-  signal?: AbortSignal;
-}
+/** 起子进程的公共参数单独成文件（减行门禁）；从这里重导出 */
+import type { SpawnBase } from './types-spawn';
+export type { SpawnBase } from './types-spawn';
 
 /**
  * 构造各家 CLI 参数的公共入参。
@@ -344,41 +338,9 @@ export function failedResult(opts: {
   };
 }
 
-/**
- * 「Claude 风格」参数构造的入参（Claude / Gemini 共用，也用于各自的导出签名）。
- *
- * 提取成类型而不是各写一遍结构化签名：门禁实测到同一段字面量出现四次，
- * 更要紧的是给某个通道加参数时（如 model 改成必填）会漏改其中一处。
- */
-export interface PromptStyleArgsOpts {
-  prompt: string;
-  model?: string;
-  sessionId: string | null;
-  newSessionId: string;
-  /** 权限档位；缺省 discuss，保证旧调用方逐字不变 */
-  permission?: ChatPermission;
-  /** 码盾 MCP 注入；缺省不注入 */
-  mcp?: { configPath: string | null; tier: McpTier };
-}
-
-/**
- * 构造「Claude 风格」CLI 的参数。
- *
- * Claude 与 Gemini 的接口几乎同构（实测 2026-11-24）：
- * 都用 `-p <prompt>`、`--session-id` / `--resume`、`--output-format stream-json`、`--model`。
- * 差异只有权限模式与额外的 flag，故共用这段，各自再追加。
- *
- * 单独提取的理由不只是去重：两家的**参数顺序若不一致**，
- * 排查问题时很容易以为是某家 CLI 的怪癖，实际是我们自己写歪了。
- */
-export function buildPromptStyleArgs(opts: PromptStyleArgsOpts): string[] {
-  const args = ['-p', opts.prompt];
-  if (opts.sessionId) args.push('--resume', opts.sessionId);
-  else args.push('--session-id', opts.newSessionId);
-  args.push('--output-format', 'stream-json');
-  if (opts.model?.trim()) args.push('--model', opts.model.trim());
-  return args;
-}
+/** 「Claude 风格」参数构造单独成文件（减行门禁）；从这里重导出 */
+import type { PromptStyleArgsOpts } from './prompt-style-args';
+export { buildPromptStyleArgs, type PromptStyleArgsOpts } from './prompt-style-args';
 
 /** 探测失败原因的截断长度：首行通常就是结论，堆栈没必要整段塞进界面 */
 const PROBE_ERROR_MAX = 300;
@@ -466,7 +428,7 @@ export async function probeByVersion(bin: string, label: string): Promise<Channe
  * - `readText`：从 state 读出「当前可见正文」，用于判断要不要推流
  * - 其余同 {@link finishChannelRun}
  */
-export async function runChannelLines<S>(opts: SpawnBase & {
+export interface RunChannelLinesOpts<S> extends SpawnBase {
   /** 追加给子进程的环境变量（如 Gemini 的 GEMINI_CLI_TRUST_WORKSPACE） */
   env?: Record<string, string>;
   state: S;
@@ -504,10 +466,20 @@ export async function runChannelLines<S>(opts: SpawnBase & {
    * 比对前后长度、只报新增 —— 各家不必自己记住「报过哪些」。
    */
   readTools?: (state: S) => readonly ToolCall[];
+  /** 从状态里读工具结果（同样差分推送） */
+  readToolResults?: (state: S) => readonly ToolCallResult[];
+  onToolResult?: (result: ToolCallResult) => void;
   /** 从状态里读待办清单；没有 todo 概念的厂商不实现即可 */
   readTodos?: (state: S) => readonly TodoItem[] | undefined;
   onTodo?: (todos: readonly TodoItem[]) => void;
-}): Promise<ChannelRunResult> {
+}
+
+export function runChannelLines<S>(opts: RunChannelLinesOpts<S>): Promise<ChannelRunResult> {
+  return execChannelLines(opts);
+}
+
+/** 具体实现：单独拆出是为了让入口函数保持「一行转交」，不再触长方法门禁 */
+async function execChannelLines<S>(opts: RunChannelLinesOpts<S>): Promise<ChannelRunResult> {
   const push = createLineSplitter(
     makeLinePusher({
       state: opts.state,
@@ -516,6 +488,8 @@ export async function runChannelLines<S>(opts: SpawnBase & {
       onStream: opts.onStream,
       onTool: opts.onTool,
       readTools: opts.readTools,
+      onToolResult: opts.onToolResult,
+      readToolResults: opts.readToolResults,
       onTodo: opts.onTodo,
       readTodos: opts.readTodos,
     }),
@@ -700,8 +674,12 @@ export interface ChannelSpec<S> {
    */
   presetSessionId?: boolean;
   initState: (sessionId: string | null) => S;
+  /** 这家是否解析工具过程；缺省按不解析处理 */
+  supportsTools?: boolean;
   /** 从解析状态读全部工具调用（配合 `runChannelLines` 的差分推流） */
   readTools?: (state: S) => readonly ToolCall[];
+  /** 从解析状态读工具结果（同样差分推送） */
+  readToolResults?: (state: S) => readonly ToolCallResult[];
   /** 从解析状态读待办清单；只有支持 todo 工具的厂商实现 */
   readTodos?: (state: S) => readonly TodoItem[] | undefined;
   consumeLine: (line: string, state: S) => void;
@@ -779,6 +757,7 @@ export function defineAgentChannel<S>(spec: ChannelSpec<S>): AgentChannel {
     return {
       bin,
       onTool: opts.onTool,
+      onToolResult: opts.onToolResult,
       onTodo: opts.onTodo,
       args: spec.buildArgs({
         prompt: opts.prompt,
@@ -795,6 +774,7 @@ export function defineAgentChannel<S>(spec: ChannelSpec<S>): AgentChannel {
       env: mergeEnv(spec.env, await spec.envFor?.(opts)),
       state: spec.initState(spec.presetSessionId ? newSessionId : opts.sessionId),
       readTools: spec.readTools,
+      readToolResults: spec.readToolResults,
       readTodos: spec.readTodos,
       consumeLine: spec.consumeLine,
       readText: spec.readText,

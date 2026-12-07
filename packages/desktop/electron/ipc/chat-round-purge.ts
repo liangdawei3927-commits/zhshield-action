@@ -21,7 +21,7 @@
  * `chat-session-ipc.ts` 已经贴着 400 行门禁，而这段含三条不同表的清理 +
  * 一次磁盘删除，与「会话增删读改」不是一回事。
  */
-import { listChatWriteRounds } from '@zh/db';
+import { deleteChatRoundStepsByRounds, deleteChatRoundStepsBySession, listChatWriteRounds } from '@zh/db';
 import { removeRoundBackup } from './chat-write-ledger';
 
 /**
@@ -55,6 +55,10 @@ export function purgeRoundRecords(
   const projectPaths = projectPathOfRounds(db, roundIds);
 
   safe(() => deleteSummaries(db, anchor));
+
+  // 步骤流与摘要同生命周期（27 号稿 M2）：撤回之后界面上不能再回看
+  // 一轮已经不存在的「施工过程」，否则它就成了一段无主的证据
+  safe(() => deleteChatRoundStepsByRounds(db, roundIds));
 
   for (const [roundId, projectPath] of projectPaths) {
     // 账本行与备份目录一起清：只删行会让备份变成「没人认识的文件」
@@ -95,6 +99,8 @@ function safe(fn: () => unknown): void {
 export function purgeSessionRoundRecords(db: Db, sessionId: string): void {
   const rounds = safeValue(() => listChatWriteRounds(db, sessionId, Number.MAX_SAFE_INTEGER)) ?? [];
   safe(() => db.prepare('DELETE FROM chat_write_round WHERE session_id = ?').run(sessionId));
+  // 会话都没了，它的步骤流没有留着的意义（27 号稿 M2）
+  safe(() => deleteChatRoundStepsBySession(db, sessionId));
   for (const r of rounds) {
     void removeRoundBackup(r.project_path, r.id);
   }

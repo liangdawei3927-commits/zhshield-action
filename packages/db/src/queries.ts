@@ -12,6 +12,7 @@
 // - queries-chat-groups.ts 群聊组与组成员（迁移 016）
 // - queries-chat-ledger.ts 群聊写档的改动账本与撤销记录（迁移 018）
 // - queries-chat-round-summary.ts 每轮的任务卡摘要（迁移 027）
+// - queries-chat-round-steps.ts   每轮的工具步骤流（迁移 028）
 // - queries-lifecycle.ts   项目软删清理 / 孤儿治理（含 PROJECT_DATA_TABLES 共享常量）
 
 export * from './queries-projects';
@@ -23,4 +24,5 @@ export * from './queries-chat';
 export * from './queries-chat-groups';
 export * from './queries-chat-ledger';
 export * from './queries-chat-round-summary';
+export * from './queries-chat-round-steps';
 export * from './queries-lifecycle';

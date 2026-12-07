@@ -1,5 +1,13 @@
 # @zh/desktop
 
+## 0.11.0
+
+### Minor Changes
+
+- feat(chat): 工具结果事件、工作台步骤行与轮次回看
+- feat(agent-channels): 解析工具结果与编辑片段
+- feat(db): 轮次步骤表迁移与序列化写入器
+
 ## 0.10.0
 
 ### Minor Changes

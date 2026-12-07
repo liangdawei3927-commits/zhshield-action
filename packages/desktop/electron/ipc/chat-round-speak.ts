@@ -21,7 +21,7 @@ import {
   type ChatPermission,
 } from '../../src/agent-chat/chat-core';
 import { getChannel } from '../agent-channels/registry';
-import type { ChannelRunResult, TodoItem, ToolCall } from '../agent-channels/types';
+import type { ChannelRunResult, TodoItem, ToolCall, ToolCallResult } from '../agent-channels/types';
 import { mcpConfigPathFor, type PreparedMcp } from '../mcp-prepare';
 import type { McpTier } from '../mcp-tier';
 import { appendChatMessage } from '@zh/db';
@@ -119,6 +119,8 @@ export interface SpeakOpts {
   onStream: (agentKey: string, name: string, text: string) => void;
   /** 工具调用进度：执行档的「做了什么」就靠这条通道 */
   onTool: (agentKey: string, name: string, call: ToolCall) => void;
+  /** 工具结果：与上一条按 stepId 配对，界面据此显示「做得怎么样」 */
+  onToolResult: (agentKey: string, name: string, result: ToolCallResult) => void;
   /** 待办清单快照：执行者自报的 todo 列表 */
   onTodo: (agentKey: string, name: string, todos: readonly TodoItem[]) => void;
 }
@@ -161,6 +163,7 @@ async function invokeChannel(opts: SpeakOpts, channel: NonNullable<ReturnType<ty
         : undefined,
       onStream: (accumulated) => opts.onStream(agent.key, agent.name, accumulated),
       onTool: (c) => opts.onTool(agent.key, agent.name, c),
+      onToolResult: (r) => opts.onToolResult(agent.key, agent.name, r),
       onTodo: (todos) => opts.onTodo(agent.key, agent.name, todos),
     });
 

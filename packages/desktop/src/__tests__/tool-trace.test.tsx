@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { applyChatEvent, type EventSink, type ProgressMap } from '../agent-chat/chat-events';
 import type { ChatEventPayload, ToolProgressItem } from '../agent-chat/chat-contract';
 import { ExecuteWorkbench, TodoPanel, ToolTrace } from '../agent-chat/ExecWorkbench';
+import { StepRow } from '../agent-chat/StepRow';
 
 function sink(over: Partial<EventSink> = {}): { sink: EventSink; progress: () => ProgressMap } {
   let map: ProgressMap = {};
@@ -64,12 +65,50 @@ describe('tool-progress 事件', () => {
     });
   });
 
-  it('封顶 200 条：长时间任务不能让数组无限长', () => {
+  it('跨轮保留但封顶 500 条：长时间任务不能让数组无限长', () => {
+    // 27 号稿起工作台按轮分段、跨轮保留，上限从每轮 200 提高到会话内 500
     const { sink: s, progress } = sink();
-    for (let i = 0; i < 260; i += 1) applyChatEvent({ ...EVENT, detail: `f${i}.ts` }, s);
-    expect(progress().claude.length).toBe(200);
+    for (let i = 0; i < 560; i += 1) applyChatEvent({ ...EVENT, detail: `f${i}.ts` }, s);
+    expect(progress().claude.length).toBe(500);
     // 保留的是最近的：最早那条已被挤掉
-    expect(progress().claude[199].detail).toBe('f259.ts');
+    expect(progress().claude[499].detail).toBe('f559.ts');
+  });
+});
+
+describe('tool-result 事件', () => {
+  it('按 stepId 原地合并状态、耗时与输出，不新增条目', () => {
+    const { sink: s, progress } = sink();
+    applyChatEvent({ ...EVENT, stepId: 's1' }, s);
+    applyChatEvent({ ...EVENT, kind: 'run', detail: 'pnpm test', stepId: 's2' }, s);
+    applyChatEvent(
+      {
+        type: 'tool-result',
+        agentKey: 'claude',
+        stepId: 's2',
+        status: 'fail',
+        exitCode: 1,
+        durationMs: 1200,
+        outputTail: 'boom',
+      },
+      s,
+    );
+    const list = progress().claude;
+    expect(list).toHaveLength(2);
+    expect(list[1]).toMatchObject({
+      status: 'fail',
+      exitCode: 1,
+      durationMs: 1200,
+      outputTail: 'boom',
+    });
+  });
+
+  it('结果找不到开始态时忽略，不凭空造一条无主结果行', () => {
+    const { sink: s, progress } = sink();
+    applyChatEvent(
+      { type: 'tool-result', agentKey: 'claude', stepId: 'missing', status: 'ok' },
+      s,
+    );
+    expect(progress().claude ?? []).toHaveLength(0);
   });
 });
 
@@ -209,5 +248,80 @@ describe('执行档工作台', () => {
 
   it('什么都没发生时不占空间', () => {
     expect(renderToStaticMarkup(<ExecuteWorkbench progress={{}} todos={{}} running />)).toBe('');
+  });
+
+  it('栏头显示活体计数（步数 / 文件 / 命令），收起时也能看出这轮干了多少', () => {
+    const mixed: ToolProgressItem[] = [
+      { ...items[0], kind: 'edit', detail: 'a.ts', round: 1 },
+      { ...items[0], kind: 'edit', detail: 'b.ts', round: 1 },
+      { ...items[0], kind: 'run', detail: 'pnpm test', round: 1 },
+    ];
+    const html = renderToStaticMarkup(
+      <ExecuteWorkbench progress={{ claude: mixed }} todos={{}} running roundLabel="第 2 步 · 执行" />,
+    );
+    expect(html).toContain('3 步');
+    expect(html).toContain('2 文件');
+    expect(html).toContain('1 命令');
+  });
+
+  it('跨轮分段：两轮都留在工作台里，各自的步骤不混在一起', () => {
+    const twoRounds: ToolProgressItem[] = [
+      { ...items[0], detail: 'one.ts', round: 1 },
+      { ...items[1], detail: 'two.ts', round: 2 },
+    ];
+    const html = renderToStaticMarkup(
+      <ExecuteWorkbench progress={{ claude: twoRounds }} todos={{}} running={false} />,
+    );
+    expect(html).toContain('第 1 轮');
+    expect(html).toContain('第 2 轮');
+    expect(html).toContain('one.ts');
+    expect(html).toContain('two.ts');
+  });
+
+  it('只有一轮时不画轮次头：同一信息不出现两次', () => {
+    const oneRound: ToolProgressItem[] = [{ ...items[0], detail: 'only.ts', round: 1 }];
+    const html = renderToStaticMarkup(<ExecuteWorkbench progress={{ claude: oneRound }} todos={{}} running />);
+    expect(html).not.toContain('第 1 轮');
+    expect(html).toContain('only.ts');
+  });
+});
+
+describe('StepRow 渲染', () => {
+  const editItem: ToolProgressItem = {
+    agentKey: 'claude',
+    name: 'Claude',
+    provider: 'claude',
+    providerLabel: 'Claude',
+    kind: 'edit',
+    detail: 'src/App.tsx',
+    at: 0,
+    status: 'ok',
+    addedLines: 3,
+    removedLines: 2,
+    diffExcerpt: 'old line\n␞\nnew line',
+  };
+
+  it('收起态显示状态、类别、目标与本次编辑增删', () => {
+    const html = renderToStaticMarkup(
+      <ol>
+        <StepRow item={editItem} />
+      </ol>,
+    );
+    expect(html).toContain('data-testid="step-row"');
+    expect(html).toContain('改');
+    expect(html).toContain('src/App.tsx');
+    expect(html).toContain('+3 −2');
+    // 收起时不在列表里铺 diff 正文（几百步时那会把工作台撑爆）
+    expect(html).not.toContain('data-testid="step-diff"');
+  });
+
+  it('没结果的步骤不画状态绿点（unknown 是灰点）', () => {
+    const html = renderToStaticMarkup(
+      <ol>
+        <StepRow item={{ ...editItem, status: undefined }} />
+      </ol>,
+    );
+    expect(html).toContain('bg-zh-ink-3');
+    expect(html).not.toContain('bg-success-600');
   });
 });

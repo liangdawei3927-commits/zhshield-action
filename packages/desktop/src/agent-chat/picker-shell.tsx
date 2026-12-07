@@ -138,9 +138,20 @@ export function PickerNote({ children }: { children: ReactNode }) {
  *
  * 三个选择器都把它放在按钮内容最后一位，形状一致才有「同一类控件」的手感。
  */
-export function PickerChevron({ open }: { open: boolean }) {
+export function PickerChevron({
+  open,
+  openClassName = 'rotate-180',
+  closedClassName = '',
+  className = '',
+}: {
+  open: boolean;
+  /** 展开时的旋转类；选择器默认翻 180°，步骤行要 -90° */
+  openClassName?: string;
+  closedClassName?: string;
+  className?: string;
+}) {
   return (
-    <span className={open ? 'rotate-180 transition-transform' : 'transition-transform'}>
+    <span className={`${className} transition-transform ${open ? openClassName : closedClassName}`}>
       <ComposerGlyph kind="chevron" />
     </span>
   );

@@ -17,6 +17,7 @@ import type {
   LedgerRoundView,
   RemoveAgentPayload,
   RoundCardView,
+  RoundStepView,
   SendPayload,
   SessionSummary,
   UndoRoundReply,
@@ -163,6 +164,17 @@ export interface ChatBridge {
   listRoundCards: (p: { sessionId: string; limit?: number }) => Promise<{
     ok: boolean;
     cards?: RoundCardView[];
+    error?: string;
+  }>;
+  /**
+   * 展开一张轮次卡时才拉的步骤明细（迁移 028）。
+   *
+   * 不塞进 `listRoundCards`：20 轮 × 200 步会把一次刷新变成几 MB 载荷，
+   * 而绝大多数时候用户只看收起态的数字。
+   */
+  listRoundSteps: (p: { roundId: string }) => Promise<{
+    ok: boolean;
+    steps?: RoundStepView[];
     error?: string;
   }>;
   onEvent: (cb: (e: unknown) => void) => () => void;

@@ -87,8 +87,12 @@ export type ProgressMap = Record<string, ToolProgressItem[]>;
  *
  * 必须封顶。一个执行档任务可能跑几十步、几百次工具调用，
  * 不封顶的话每次事件都要复制整个数组，界面会越用越卡。
+ *
+ * 27 号稿起时间线跨轮保留（工作台按轮分段），不再是「每轮 200 条」——
+ * 取 500 大致相当于两轮半的满额步骤，既留住「上一轮干了什么」，
+ * 又不会让 8GB 本机在长任务里为一次渲染复制上千条记录。
  */
-const PROGRESS_CAP = 200;
+const PROGRESS_CAP = 500;
 
 /**
  * 一条推送事件该怎么处理：写进当前视图 / 只刷新侧栏 / 直接丢掉。
@@ -144,6 +148,9 @@ export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
       return;
     case 'tool-progress':
       handleToolProgress(e, sink);
+      return;
+    case 'tool-result':
+      handleToolResult(e, sink);
       return;
     case 'todo-list':
       // 全量替换：执行者重写清单，谁被删掉就该从界面上消失
@@ -203,16 +210,19 @@ function handleAgentDone(e: ChatEventPayload, sink: EventSink): void {
   // 另一家的「正在思考」会凭空消失，看起来像它被中止了
   sink.setThinking((cur) => (cur !== null && cur.key === key ? null : cur));
   sink.setStreaming((prev) => dropStreaming(prev, key));
+  // 库 id 优先、缺字段退回临时 id；同一条 id 既给气泡，也用于回看与撤回对齐。
+  const messageId = e.messageId ?? `live_${key}_${Date.now()}`;
+  const content = e.text ?? '';
   sink.appendMessage({
     // 真实库 id 优先：用户撤回这一轮时，主进程回传的 deletedIds 是库里的
     // id，拿自造的临时 id 去比永远对不上 —— 表现就是「用户的话删了，
     // Agent 的回复还留在屏上，刷新一次才消失」（2026-12-06 截图现场）。
     // 主进程缺字段时（升级当口的灰区）退回临时 id，至少不丢气泡。
-    id: e.messageId ?? `live_${key}_${Date.now()}`,
+    id: messageId,
     kind: 'agent',
     agentKey: key,
     name: e.name ?? key,
-    content: e.text ?? '',
+    content,
     failed: e.failed === true,
     createdAt: Date.now(),
     // AI 的发言不带附件：附件是用户随本轮消息发出的材料
@@ -237,6 +247,14 @@ function handleToolProgress(e: ChatEventPayload, sink: EventSink): void {
     // 时刻在渲染层打：主进程发事件时打时间戳会跨进程时钟偏差，
     // 而且这里就是用户看到它出现的时刻，语义更准
     at: Date.now(),
+    stepId: e.stepId,
+    startedAt: e.startedAt,
+    round: e.round,
+    status: 'unknown',
+    addedLines: e.addedLines,
+    removedLines: e.removedLines,
+    diffExcerpt: e.diffExcerpt,
+    fileCount: e.fileCount,
   };
   sink.setToolProgress((prev) => {
     const list = [...(prev[key] ?? []), item];
@@ -244,6 +262,45 @@ function handleToolProgress(e: ChatEventPayload, sink: EventSink): void {
   });
   // 工具调用开始同样是真实活动（执行档里往往没有正文增量），要刷新停滞计时
   sink.setAgentStatus((prev) => touchAgent(prev, key));
+}
+
+/**
+ * 工具结果：按 stepId 原地合并到开始态（27 号稿 §4.3）。
+ *
+ * 找不到对应开始态时忽略并留日志 —— 升级灰区里旧事件可能没有 stepId，
+ * 此时宁可不显示结果，也不凭空造一条没有「做了什么」的结果行。
+ */
+function handleToolResult(e: ChatEventPayload, sink: EventSink): void {
+  const stepId = e.stepId ?? '';
+  if (stepId === '') return;
+  let matched = false;
+  sink.setToolProgress((prev) => {
+    const next: ProgressMap = {};
+    for (const [key, list] of Object.entries(prev)) {
+      next[key] = list.map((it) => {
+        if (it.stepId !== stepId) return it;
+        matched = true;
+        return {
+          ...it,
+          status: e.status ?? 'unknown',
+          exitCode: e.exitCode,
+          durationMs: e.durationMs,
+          // 结果侧给的值优先（编辑片段的最终版）；缺省沿用开始态
+          addedLines: e.addedLines ?? it.addedLines,
+          removedLines: e.removedLines ?? it.removedLines,
+          diffExcerpt: e.diffExcerpt ?? it.diffExcerpt,
+          outputTail: e.outputTail,
+        };
+      });
+    }
+    return next;
+  });
+  if (!matched) {
+    console.warn(`[chat] tool-result 找不到对应步骤：${stepId}`);
+    return;
+  }
+  // 结果到达同样是活动心跳：长命令跑完前后都可能长时间没有正文
+  sink.setAgentStatus((prev) => touchAgent(prev, e.agentKey ?? ''));
 }
 
 /** 轮次指示：缺字段一律兜底，IPC 是 any，少了轮次不该让界面显示 NaN */

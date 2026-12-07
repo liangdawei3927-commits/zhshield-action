@@ -16,18 +16,26 @@
  */
 import { ipcMain } from 'electron';
 import {
+  countChatRoundSteps,
   getChatWriteRound,
+  listChatRoundSteps,
   listChatRoundSummaries,
   listChatWriteFiles,
   listChatWriteRounds,
   parseRoundTodos,
   type ChatRoundStatus,
+  type ChatRoundStepCounts,
+  type ChatRoundStepRow,
   type ChatRoundSummaryRow,
   type ChatWriteFileRow,
   type ChatWriteRoundRow,
 } from '@zh/db';
 import { requireDbReady } from '../ipc-context';
-import type { RoundCardFile, RoundCardView } from '../../src/agent-chat/chat-contract';
+import type {
+  RoundCardFile,
+  RoundCardView,
+  RoundStepView,
+} from '../../src/agent-chat/chat-contract';
 import { normalizeSessionMode, type ChatSessionMode } from '../../src/agent-chat/chat-session-mode';
 
 /** 一次最多回多少轮：与 `listChatWriteRounds` 同值，避免一个长会话撑大 IPC 载荷 */
@@ -96,10 +104,14 @@ function undoabilityOf(
 /** 把摘要行 + 账本行拼成一张卡 */
 function toCard(
   summary: ChatRoundSummaryRow,
-  round: ChatWriteRoundRow | undefined,
-  files: readonly ChatWriteFileRow[],
+  parts: {
+    round: ChatWriteRoundRow | undefined;
+    files: readonly ChatWriteFileRow[];
+    counts: ChatRoundStepCounts;
+  },
   nameOf: (key: string) => string | undefined,
 ): RoundCardView {
+  const { round, files, counts } = parts;
   const cardFiles = files.map((f) => toCardFile(f, round ?? emptyRound(summary.round_id), nameOf));
   // 合计行数：只要有**一个**文件测不出来，合计就不显示 —— 否则会让用户
   // 以为「合计比实际少」是这一轮改得少，而真实原因是某个文件是二进制
@@ -126,6 +138,9 @@ function toCard(
     tokens: summary.tokens,
     createdAt: summary.started_at,
     files: cardFiles,
+    // 步骤计数来自迁移 028；旧库没有这张表时 counts 为 0，卡片不显示该段
+    stepCount: counts.steps,
+    commandCount: counts.commands,
     undoable,
     undoBlockedReason: reason,
   };
@@ -172,12 +187,22 @@ export function buildRoundCards(
   // 账本按会话一次取全（同样有上限），再按 id 索引：逐轮各查一次会在
   // 20 轮时变成 20 次 SQL，而它们本来就都在同一张表里
   const ledgerById = new Map(listChatWriteRounds(db, sessionId, limit).map((r) => [r.id, r]));
+  // 步骤计数同理一次查全：收起态只显示数字，明细在展开时另走 IPC
+  const stepCounts = countChatRoundSteps(db, summaries.map((s) => s.round_id));
 
   return summaries.map((s) => {
     const round = ledgerById.get(s.round_id);
     const files = round ? listChatWriteFiles(db, round.id) : [];
     // 摘要里有、账本里没有时 `getChatWriteRound` 也是空的 —— 两条路一致
-    return toCard(s, round ?? getChatWriteRound(db, s.round_id), files, nameOf);
+    return toCard(
+      s,
+      {
+        round: round ?? getChatWriteRound(db, s.round_id),
+        files,
+        counts: stepCounts.get(s.round_id) ?? { steps: 0, commands: 0, files: 0 },
+      },
+      nameOf,
+    );
   });
 }
 
@@ -199,6 +224,46 @@ export function registerChatRoundCardsIpc(): void {
     const nameOf = agentNameResolver(db, sessionId);
     return { ok: true as const, cards: buildRoundCards(db, sessionId, nameOf, limit) };
   });
+
+  // 展开某一张卡的「过程」时才拉明细（迁移 028）：收起态只需要计数
+  ipcMain.handle('chat:listRoundSteps', async (_event, payload: unknown) => {
+    const db = await requireDbReady();
+    if (!db) return { ok: false as const, error: '数据库不可用' };
+
+    const p = payload as { roundId?: unknown } | null;
+    const roundId = typeof p?.roundId === 'string' ? p.roundId.trim() : '';
+    if (roundId === '') return { ok: false as const, error: '轮次 id 无效' };
+
+    const rows = listChatRoundSteps(db, roundId);
+    // 显示名按行里的会话查；一行都没有时不必再为名字开一次查询
+    const nameOf = rows[0]
+      ? agentNameResolver(db, rows[0].session_id)
+      : () => undefined as string | undefined;
+    return { ok: true as const, steps: rows.map((r) => toStepView(r, nameOf)) };
+  });
+}
+
+/** 库里的一步 → 契约里的一步；脏枚举按 other / unknown 归一 */
+function toStepView(row: ChatRoundStepRow, nameOf: (key: string) => string | undefined): RoundStepView {
+  const kind = row.kind;
+  return {
+    stepId: row.step_id,
+    seq: row.seq,
+    agentKey: row.agent_key,
+    agentName: nameOf(row.agent_key),
+    provider: row.provider,
+    kind:
+      kind === 'read' || kind === 'edit' || kind === 'run' || kind === 'search' ? kind : 'other',
+    detail: row.detail,
+    status: row.status === 'ok' || row.status === 'fail' ? row.status : 'unknown',
+    exitCode: row.exit_code ?? undefined,
+    durationMs: row.duration_ms ?? undefined,
+    addedLines: row.added_lines ?? undefined,
+    removedLines: row.removed_lines ?? undefined,
+    fileCount: row.file_count ?? undefined,
+    outputTail: row.output_tail === '' ? undefined : row.output_tail,
+    diffExcerpt: row.diff_excerpt === '' ? undefined : row.diff_excerpt,
+  };
 }
 
 /** 从会话的参与者表里查显示名；查不到返回 undefined（不猜） */

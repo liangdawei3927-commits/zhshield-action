@@ -20,7 +20,7 @@
  */
 import type { BrowserWindow } from 'electron';
 import { providerLabel } from '../agent-channels/registry';
-import type { ToolCall, TodoItem } from '../agent-channels/types';
+import type { ToolCall, ToolCallResult, TodoItem } from '../agent-channels/types';
 import type { ChatEvent } from './chat-events-type';
 import type { ChatAgent } from '../../src/agent-chat/chat-core';
 
@@ -40,6 +40,16 @@ export interface SinkContext {
    * 与 16 号稿 §零 第 1 条同一纪律。
    */
   collectTodos?: (agentKey: string, todos: readonly TodoItem[]) => void;
+  /** 步骤落库采集（27 号稿 M2）：与事件推送同一份数据，不重复解析 */
+  collectStep?: (agentKey: string, call: ToolCall) => void;
+  collectStepResult?: (agentKey: string, result: ToolCallResult) => void;
+  /**
+   * 这一轮是第几轮（27 号稿 §6 M1）。
+   *
+   * 事件带上它，工作台才能按轮分段、跨轮保留；没有它，新一轮一开始旧的
+   * 步骤就无处安放，只能被整体清空 —— 那正是「啥也不知道」的成因之一。
+   */
+  round?: number;
 }
 
 /**
@@ -53,6 +63,8 @@ export interface RoundSinks {
   stream: (agentKey: string, name: string, text: string) => void;
   /** 工具调用：它做了什么 */
   tool: (agentKey: string, name: string, call: ToolCall) => void;
+  /** 工具结果：它做得怎么样（按 stepId 与 `tool` 配对） */
+  toolResult: (agentKey: string, name: string, result: ToolCallResult) => void;
   /** 待办清单快照：它打算做什么 */
   todo: (agentKey: string, name: string, todos: readonly TodoItem[]) => void;
 }
@@ -90,7 +102,40 @@ function makeToolEmitter(ctx: SinkContext): RoundSinks['tool'] {
       kind: call.kind,
       detail: call.detail,
       raw: call.raw,
+      stepId: call.stepId,
+      startedAt: call.startedAt,
+      round: ctx.round,
+      addedLines: call.addedLines,
+      removedLines: call.removedLines,
+      diffExcerpt: call.diffExcerpt,
+      fileCount: call.fileCount,
     });
+    // 落库与推送同源：界面看到什么，历史里就是什么
+    ctx.collectStep?.(agentKey, call);
+  };
+}
+
+/** 结果推送器：与开始态分开一条事件，界面按 stepId 原地合并 */
+function makeToolResultEmitter(ctx: SinkContext): RoundSinks['toolResult'] {
+  return (agentKey, name, result) => {
+    const provider = providerOf(ctx, agentKey);
+    ctx.emit(ctx.win, {
+      type: 'tool-result',
+      agentKey,
+      name,
+      provider,
+      providerLabel: providerLabel(provider),
+      stepId: result.stepId,
+      status: result.status,
+      exitCode: result.exitCode,
+      durationMs: result.durationMs,
+      addedLines: result.addedLines,
+      removedLines: result.removedLines,
+      outputTail: result.outputTail,
+      diffExcerpt: result.diffExcerpt,
+      round: ctx.round,
+    });
+    ctx.collectStepResult?.(agentKey, result);
   };
 }
 
@@ -117,6 +162,7 @@ export function makeRoundSinks(ctx: SinkContext): RoundSinks {
   return {
     stream: makeStreamEmitter(ctx),
     tool: makeToolEmitter(ctx),
+    toolResult: makeToolResultEmitter(ctx),
     todo: makeTodoEmitter(ctx),
   };
 }

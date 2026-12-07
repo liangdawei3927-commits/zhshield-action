@@ -51,6 +51,7 @@ import { beginWriteRound, type RoundAttribution, type RoundCapture } from './cha
 import type { ChatEvent } from './chat-events-type';
 import { makeRoundSinks, makeTodoCollector, type RoundSinks } from './chat-round-sinks';
 import { beginRoundSummary, finishRoundSummary } from './chat-round-summary';
+import { createStepWriter, type StepWriter } from './chat-round-steps';
 import { speakOnce, type SpokenResult } from './chat-round-speak';
 import { toChatMessage } from './chat-agents';
 import { staffMemoryFor } from './staff-speaker-scope';
@@ -178,6 +179,7 @@ async function runConcurrent(
         mcp: opts.mcp,
         onStream: sinks.stream,
         onTool: sinks.tool,
+        onToolResult: sinks.toolResult,
         onTodo: sinks.todo,
       }).then((r) => {
         // 谁先说完就先推谁：攒到整轮结束再推，先答完的那家会在界面上一直
@@ -230,6 +232,7 @@ async function runSerial(
       mcp: opts.mcp,
       onStream: sinks.stream,
       onTool: sinks.tool,
+      onToolResult: sinks.toolResult,
       onTodo: sinks.todo,
     });
     done.push(r);
@@ -341,11 +344,7 @@ function reportAllFailed(opts: RoundOpts, results: SpokenResult[], warning: stri
  * 规划档两者都不做：它跑的是只读 CLI，不会动文件；留个空账本只会让撤销列表
  * 里多出一堆点不动的轮次。
  */
-async function openRound(opts: RoundOpts): Promise<{
-  roundId: string;
-  before: WorkspaceSnapshot | null;
-  capture: RoundCapture | null;
-}> {
+async function openRound(opts: RoundOpts): Promise<RoundContext> {
   // 无条件先分配：只读档 / 没绑项目目录的轮次也要有摘要行（迁移 027）。
   // 从前只在可写分支里生成，于是「什么都没干」的那些轮次在历史里完全不存在
   const roundId = randomUUID();
@@ -427,6 +426,8 @@ interface RoundContext {
   roundId: string;
   before: WorkspaceSnapshot | null;
   capture: RoundCapture | null;
+  /** 步骤流写入器（27 号稿 M2）；只读轮次同样有，只是没有任何 step */
+  steps?: StepWriter;
 }
 
 /** 收尾时要补的那几项结果 */
@@ -452,6 +453,9 @@ async function closeRound(
   const { todos, attribution } = outcome;
   const { win, db, sessionId, emit } = opts;
   const { roundId, before, capture } = ctx;
+  // 步骤流最后一批在这里落库并裁剪超期轮次（27 号稿 M2）。
+  // 失败已由写入器吞掉：附属表不该拖住一轮的收尾。
+  ctx.steps?.close();
   // 三条出口共用的摘要骨架：少写一遍字段名，就少一处「改了这边忘了那边」
   const seal = (status: ChatRoundStatus, costUsd: number, tokens: number, changed: number) =>
     finishRoundSummary({ db, roundId, status, costUsd, tokens, changedFiles: changed, todos });
@@ -528,6 +532,16 @@ export async function runRound(opts: RoundOpts): Promise<RoundSummary> {
     mode: opts.mode ?? DEFAULT_CHAT_SESSION_MODE,
   });
 
+  // 步骤流写入器：与摘要同一个 roundId，事件到达即入队、关轮时 flush
+  // （27 号稿 M2）。只读轮次也有，只是不会收到任何 step。
+  ctx.steps = createStepWriter({
+    db: opts.db,
+    sessionId: opts.sessionId,
+    roundId: ctx.roundId,
+    round: opts.round ?? 1,
+    providers: new Map(speakers.map((a) => [a.key, a.provider])),
+  });
+
   // 群里其他人的名字：让每家知道自己不是在独白。
   // 有 groupAgents 时以它为准：流水线一轮只开一个人，只列 speakers 会让它
   // 以为群里只有自己，因而看不到可交接的审查者
@@ -546,6 +560,11 @@ export async function runRound(opts: RoundOpts): Promise<RoundSummary> {
     speakers,
     emit: opts.emit,
     collectTodos: todoCollector.collect,
+    // 步骤落库与事件推送同源（27 号稿 M2）
+    collectStep: ctx.steps.step,
+    collectStepResult: ctx.steps.result,
+    // 步骤事件带上轮次：工作台按轮分段、跨轮保留（27 号稿 §6 M1）
+    round: opts.round,
   });
   const attribution = makeAttribution(opts.speakers, opts.permission, ctx.before);
   const results = shouldRunSerial(serial, opts.permission)

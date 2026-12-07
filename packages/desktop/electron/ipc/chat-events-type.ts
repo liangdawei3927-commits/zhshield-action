@@ -12,7 +12,7 @@
  * 重写会被门禁判成 duplicated-code，而「改一端忘另一端」的缺陷
  * 在 IPC 边界（any）上编译器抓不到。
  */
-import type { WriteLedgerFile } from '../../src/agent-chat/chat-contract';
+import type { ChatEventPayload, WriteLedgerFile } from '../../src/agent-chat/chat-contract';
 import type { ProfileProposal } from '../../src/agent-chat/chat-profile';
 import type { OrderProposal as StaffOrderProposal } from '../../src/agent-chat/chat-order';
 
@@ -27,6 +27,39 @@ export interface AgentEventBase {
 
 /** 一次工具调用的五类归一化：界面只按这五类打标签与配色 */
 export type ToolProgressKind = 'read' | 'edit' | 'run' | 'search' | 'other';
+
+/**
+ * 工具开始态的可选字段：直接从契约 `Pick`，不在这里重抄一遍。
+ *
+ * 重抄会被门禁判为跨文件重复；更实际的风险是「主进程加了字段、渲染层
+ * 的 payload 没加」—— IPC 边界是 any，编译器抓不到这种漂移。
+ */
+type ToolProgressPayload = Pick<
+  ChatEventPayload,
+  | 'kind'
+  | 'detail'
+  | 'raw'
+  | 'stepId'
+  | 'startedAt'
+  | 'round'
+  | 'addedLines'
+  | 'removedLines'
+  | 'diffExcerpt'
+  | 'fileCount'
+>;
+
+/** 结果态：stepId / status 必填，其余从契约派生（同上） */
+type ToolResultPayload = Required<Pick<ChatEventPayload, 'stepId' | 'status'>> &
+  Pick<
+    ChatEventPayload,
+    | 'exitCode'
+    | 'durationMs'
+    | 'addedLines'
+    | 'removedLines'
+    | 'outputTail'
+    | 'diffExcerpt'
+    | 'round'
+  >;
 
 /** 已绑定会话的事件：这是真正上线的那一份形状 */
 export type ScopedChatEvent = ChatEvent & { sessionId: string };
@@ -52,12 +85,17 @@ export type ChatEvent =
        * 而不是等十分钟后拿到一段「我改完了」。
        */
       type: 'tool-progress';
-      kind: ToolProgressKind;
-      /** 具体对象：文件路径 / 命令 / 查询词 */
-      detail: string;
-      /** 原生工具名，排查用 */
-      raw?: string;
-    } & AgentEventBase)
+    } & ToolProgressPayload & AgentEventBase)
+  | ({
+      /**
+       * 一次工具调用的结果：与 `tool-progress` 按 `stepId` 配对。
+       *
+       * 没有这条事件，界面只有「开始」态 —— 用户知道它动了哪个文件，
+       * 但不知道改成了什么、输出什么、成没成。状态缺省按 unknown 显示，
+       * 通道不回报成败时绝不猜成「成功」。
+       */
+      type: 'tool-result';
+    } & ToolResultPayload & AgentEventBase)
   | ({
       /**
        * 待办清单快照：执行者自己维护的 todo 列表。

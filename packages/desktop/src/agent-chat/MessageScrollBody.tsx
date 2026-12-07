@@ -14,6 +14,7 @@ import type { ChatMessage } from './chat-core';
 import type { useT } from '../i18n';
 import { MessageStream } from './MessageStream';
 import { ExecuteWorkbench, TodoPanel, ToolTrace } from './ExecWorkbench';
+import { RoundFeed } from './RoundFeed';
 
 type T = ReturnType<typeof useT>;
 
@@ -145,8 +146,13 @@ export function MessageScrollBody({
             />
           </div>
         )}
-        {/* 轮次卡的挂载点已撤（2026-12-06）：第几轮改挂栏头标签，
-            见上方关于 RoundCardList 的注释 — 这里不再有「过去每一轮」的卡片。 */}
+        {/* 轮次过程（27 号稿 M3）：读的是库，刷新 / 切会话后仍在。
+            与上面的工作台互补：工作台讲「这一轮正在干什么」，
+            这里按轮回看「过去每一轮干了什么」，点开才拉步骤明细。
+            参谋单聊不挂：它没有执行档，也没有可回看的任务过程。 */}
+        {solo || !chat.activeId ? null : (
+          <RoundFeed sessionId={chat.activeId} running={chat.running} />
+        )}
       </div>
     </div>
   );

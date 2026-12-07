@@ -7,29 +7,24 @@
  *
  * `ToolTrace`（讨论档的一行轻提示）与 `ExecuteWorkbench`（执行档的常驻面板）
  * 放在一起：两者看的是同一种数据，差别只在密度，分开反而要各自导一遍类型。
+ *
+ * 27 号稿（2026-12-07）起工作台按轮分段、跨轮保留：每一步的可展开细节
+ * 由 `StepRow.tsx` 承载，这里负责分组、计数与栏头。
  */
 import { useState } from 'react';
 import type { TodoItemView, ToolProgressItem } from './chat-contract';
 import { ComposerGlyph } from './composer-glyphs';
-
-/** 五类工具动作的中文标签：用户在时间线上看到的是「读 / 改 / 跑 / 查」 */
-const TOOL_LABEL: Record<ToolProgressItem['kind'], string> = {
-  read: '读',
-  edit: '改',
-  run: '跑',
-  search: '查',
-  other: '调',
-};
+import { StepList, TOOL_LABEL } from './StepRow';
+import { CollapsiblePanel } from './CollapsiblePanel';
 
 /** 每名执行者最多显示最近几条：只留「刚刚做了什么」，不铺成日志 */
 const TRACE_KEEP = 6;
 
 /**
- * 工具调用时间线：执行档「做了什么清清楚楚」的那一块。
+ * 工具调用时间线：讨论档「做了什么清清楚楚」的那一块。
  *
- * 只在一轮进行中显示。轮次结束后这些条目会被下一轮覆盖 ——
- * 保留滚动历史的成本（几百条 × 每帧重绘）远大于收益，
- * 落定的「改了什么文件」由改动账本（WriteLedgerBanner）负责。
+ * 只在一轮进行中显示。讨论档的参与者不写文件，条目少而短，滚动的
+ * 一行带够用；执行 / 流水线档的过程由下方工作台完整承载。
  */
 export function ToolTrace({
   progress,
@@ -67,24 +62,6 @@ export function ToolTrace({
   );
 }
 
-/** 工作台里每一行的时间格式：只看时分，同一天内不重复日期 */
-function traceTime(ts: number): string {
-  const d = new Date(ts);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-/**
- * 执行档工作台：完整时间线 + 待办 + 当前动作。
- *
- * 与 `ToolTrace`（聊天里那条一行进度带）的分工：
- * - `ToolTrace` 是**讨论档**的轻提示：谁在干什么，一行，滚动覆盖；
- * - 本组件是**执行档**的工作页：完整、可回溯、带时刻与状态。
- *
- * 为什么执行档必须单独一块地方：一次任务可能跑几十步、几百次调用，
- * 挤在消息流顶上一条横带里，用户永远只能看到最后 6 条，等于没有时间线。
- * 而且执行档没有「轮流发言」这回事，聊天流本身没什么可看的 ——
- * 需要的是一块「它在干什么」的常驻面板。
- */
 /** 待办状态 → 前缀标记（不用图标库，纯文字也能一眼看出进度） */
 const TODO_MARK: Record<TodoItemView['status'], string> = {
   completed: '✓',
@@ -121,37 +98,125 @@ function WorkbenchTodoGroup({ groupKey, list }: { groupKey: string; list: TodoIt
   );
 }
 
-/** 工作台里一家执行者的完整调用列表（倒序，最新的在最上面） */
-function WorkbenchTraceGroup({ groupKey, list }: { groupKey: string; list: ToolProgressItem[] }) {
+/** 一轮里的一组步骤（同一发言人）；轮次缺省（旧事件）排最后 */
+interface RoundSection {
+  round: number | undefined;
+  groups: Array<[string, ToolProgressItem[]]>;
+}
+
+/**
+ * 按「轮 → 发言人」分组。
+ *
+ * 事件里带的 `round` 是轮次序号；旧事件没有它时归到「未知轮」排最后，
+ * 不丢数据、也不冒充成当前轮。同一轮里按发言人分块，流水线轮换执行者与
+ * 审查者时，用户能一眼看出「这一步是谁做的」。
+ */
+function roundSections(progress: Record<string, ToolProgressItem[]>): RoundSection[] {
+  const byRound = new Map<number | 'unknown', Map<string, ToolProgressItem[]>>();
+  for (const [key, list] of Object.entries(progress)) {
+    for (const it of list) {
+      const rk = it.round ?? 'unknown';
+      let byAgent = byRound.get(rk);
+      if (!byAgent) {
+        byAgent = new Map<string, ToolProgressItem[]>();
+        byRound.set(rk, byAgent);
+      }
+      const arr = byAgent.get(key) ?? [];
+      arr.push(it);
+      byAgent.set(key, arr);
+    }
+  }
+  return [...byRound.entries()]
+    .sort(([a], [b]) => {
+      if (a === 'unknown') return 1;
+      if (b === 'unknown') return -1;
+      return a - b;
+    })
+    .map(([rk, byAgent]) => ({
+      round: rk === 'unknown' ? undefined : rk,
+      groups: [...byAgent.entries()] as Array<[string, ToolProgressItem[]]>,
+    }));
+}
+
+/** 栏头活体计数：步数 / 文件数 / 命令数（都是真实事件统计，不是估算） */
+function workbenchCounts(progress: Record<string, ToolProgressItem[]>): {
+  steps: number;
+  files: number;
+  commands: number;
+} {
+  let steps = 0;
+  let commands = 0;
+  const files = new Set<string>();
+  for (const list of Object.values(progress)) {
+    for (const it of list) {
+      steps += 1;
+      if (it.kind === 'run') commands += 1;
+      if (it.kind === 'edit' && it.detail) files.add(it.detail);
+    }
+  }
+  return { steps, files: files.size, commands };
+}
+
+/** 一组步骤：倒序展示（最新的在最上面），可展开细节见 `StepRow` */
+function WorkbenchTraceGroup({ list, running }: { list: ToolProgressItem[]; running: boolean }) {
   return (
-    <div className="px-3 py-2">
-      <div className="mb-1 text-[11px] text-zh-ink-2">
+    <div className="px-2 py-1.5">
+      <div className="mb-1 px-1 text-[11px] text-zh-ink-2">
         {/* 这里是「调用了几次」，与栏头那个「第 N 步」（CLI 轮次）不是一个东西：
             两个「步」并排放会让用户对不上账，故一个叫步骤、一个叫调用 */}
         {list[0].name} · 共 {list.length} 次调用
       </div>
       {/* 倒序：最新的在最上面，用户不必滚到底看它在干什么 */}
-      <ol className="m-0 max-h-56 overflow-y-auto list-none p-0" data-testid="workbench-trace">
-        {[...list].reverse().map((it, i) => (
-          <li
-            key={`${groupKey}-${list.length - i}`}
-            className="flex gap-2 py-0.5 text-[11px] leading-5"
-            title={it.detail}
-          >
-            <span className="w-9 shrink-0 tabular-nums text-zh-ink-3">{traceTime(it.at ?? 0)}</span>
-            <span className="shrink-0 rounded bg-zh-line px-1 text-[10px] text-zh-ink-2">
-              {TOOL_LABEL[it.kind]}
-            </span>
-            {/* 单行截断 + 悬停看全文：长命令（python3 -c "…"）整段换行会把
-                工作台撑成一屏高，把「一眼看到进度」这个唯一用途毁掉 */}
-            <span className="min-w-0 flex-1 truncate text-zh-ink">{it.detail || '—'}</span>
-          </li>
-        ))}
-      </ol>
+      <StepList items={list} running={running} />
     </div>
   );
 }
 
+/** 展开体：待办块在前，接着按轮分段的步骤流 */
+function WorkbenchBody({
+  todoGroups,
+  sections,
+  running,
+}: {
+  todoGroups: Array<[string, TodoItemView[]]>;
+  sections: RoundSection[];
+  running: boolean;
+}) {
+  return (
+    <>
+      {todoGroups.map(([key, list]) => (
+        <WorkbenchTodoGroup key={`todo-${key}`} groupKey={key} list={list} />
+      ))}
+      {sections.map((section) => (
+        <div key={`round-${section.round ?? 'unknown'}`}>
+          {/* 多于一轮时才画轮次头：只有一轮时栏头的「第 N 步」已经说明了，
+              再画一遍是同一信息出现两次（2026-11-28 截图教训） */}
+          {sections.length > 1 && section.round !== undefined ? (
+            <div className="border-b border-zh-line bg-zh-bg-secondary px-3 py-1 text-[11px] text-zh-ink-2">
+              第 {section.round} 轮
+            </div>
+          ) : null}
+          {section.groups.map(([key, list]) => (
+            <WorkbenchTraceGroup key={`trace-${key}`} list={list} running={running} />
+          ))}
+        </div>
+      ))}
+    </>
+  );
+}
+
+/**
+ * 执行档工作台：按轮分段的完整时间线 + 待办 + 当前动作。
+ *
+ * 与 `ToolTrace`（聊天里那条一行进度带）的分工：
+ * - `ToolTrace` 是**讨论档**的轻提示：谁在干什么，一行，滚动覆盖；
+ * - 本组件是**执行档**的工作页：完整、可回溯、带时刻与状态。
+ *
+ * 为什么执行档必须单独一块地方：一次任务可能跑几十步、几百次调用，
+ * 挤在消息流顶上一条横带里，用户永远只能看到最后 6 条，等于没有时间线。
+ * 而且执行档没有「轮流发言」这回事，聊天流本身没什么可看的 ——
+ * 需要的是一块「它在干什么」的常驻面板。
+ */
 export function ExecuteWorkbench({
   progress,
   todos,
@@ -164,40 +229,29 @@ export function ExecuteWorkbench({
   /** 栏头文案：「第 N 步 · 执行」；不传则不显示 */
   roundLabel?: string;
 }) {
-  // 折叠只影响「时间线 / 待办」正文，栏头（标题 + 轮次 + 状态）始终在：
+  // 折叠只影响「时间线 / 待办」正文，栏头（标题 + 轮次 + 计数 + 状态）始终在：
   // 收起后用户仍要看得出「这是执行工作台、跑到第几步、还在不在跑」。
   // 默认展开 —— 工作台的价值就是一眼看到它在干什么，先藏起来等于没有。
   const [open, setOpen] = useState(true);
 
-  const groups = Object.entries(progress).filter(([, list]) => list.length > 0);
+  const sections = roundSections(progress);
   const todoGroups = Object.entries(todos).filter(([, list]) => list.length > 0);
-  if (groups.length === 0 && todoGroups.length === 0) return null;
+  const counts = workbenchCounts(progress);
+  if (sections.length === 0 && todoGroups.length === 0) return null;
 
+  // 收起态也要看得出「这轮干了多少」：计数放栏头，不必展开
+  const meta = `${counts.steps} 步${counts.files > 0 ? ` · ${counts.files} 文件` : ''}${
+    counts.commands > 0 ? ` · ${counts.commands} 命令` : ''
+  }`;
   return (
-    <section
-      className="mb-3 rounded-xl border border-zh-line bg-zh-panel"
-      data-testid="execute-workbench"
-      data-open={open ? 'true' : 'false'}
-    >
-      {/* 栏头本身是折叠开关：整条都能点，比只点一个 12px 的小箭头好按得多 */}
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="flex w-full items-center justify-between border-b border-zh-line px-3 py-2 bg-transparent text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
-        data-testid="workbench-toggle"
-      >
-        <span className="flex items-center gap-1.5 text-[12px] font-medium text-zh-ink">
-          {/* 箭头随开合旋转：右边（收起态）朝右，展开后朝下，形状本身说明可点 */}
-          <span
-            className={`inline-flex text-zh-ink-2 transition-transform duration-150 ${
-              open ? 'rotate-0' : '-rotate-90'
-            }`}
-          >
-            <ComposerGlyph kind="chevron" />
-          </span>
-          执行工作台
-        </span>
+    <CollapsiblePanel
+      testId="execute-workbench"
+      open={open}
+      onToggle={() => setOpen((v) => !v)}
+      title="执行工作台"
+      meta={meta}
+      className="mb-3"
+      right={
         <span className="flex items-center gap-2 text-[11px] text-zh-ink-2">
           {roundLabel && <span data-testid="workbench-round">{roundLabel}</span>}
           {running && (
@@ -207,19 +261,10 @@ export function ExecuteWorkbench({
             </span>
           )}
         </span>
-      </button>
-
-      {open && (
-        <>
-          {todoGroups.map(([key, list]) => (
-            <WorkbenchTodoGroup key={`todo-${key}`} groupKey={key} list={list} />
-          ))}
-          {groups.map(([key, list]) => (
-            <WorkbenchTraceGroup key={`trace-${key}`} groupKey={key} list={list} />
-          ))}
-        </>
-      )}
-    </section>
+      }
+    >
+      <WorkbenchBody todoGroups={todoGroups} sections={sections} running={running} />
+    </CollapsiblePanel>
   );
 }
 

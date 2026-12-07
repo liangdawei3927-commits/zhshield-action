@@ -1,5 +1,11 @@
 # @zh/desktop
 
+## 0.12.2
+
+### Patch Changes
+
+- fix(chat): 核实群公告不再写死只读，核实结论出来后可直接发修复指令
+
 ## 0.12.1
 
 ### Patch Changes

@@ -13,9 +13,9 @@
  */
 import { useState } from 'react';
 import type { TodoItemView, ToolProgressItem } from './chat-contract';
-import { ComposerGlyph } from './composer-glyphs';
 import { StepList, TOOL_LABEL } from './StepRow';
 import { CollapsiblePanel } from './CollapsiblePanel';
+import { prettyCommand, summarizeWork, type WorkSummary } from './workbench-summary';
 
 /** 每名执行者最多显示最近几条：只留「刚刚做了什么」，不铺成日志 */
 const TRACE_KEEP = 6;
@@ -48,11 +48,17 @@ export function ToolTrace({
             <span className="font-medium text-zh-ink">{list[0].name}</span>
             <span className="ml-1">正在做：</span>
             {recent.map((it, i) => (
-              <span key={`${key}-${i}`} className="ml-1.5 whitespace-nowrap">
+              /* 不钉 nowrap：工具细节里常有一条几百字符的整条 shell 命令，
+                 钉住不换行会把它所在的整行撑得比列宽更宽 —— 那是消息区横向
+                 溢出（以及输入框上方那条假「进度条」）的直接来源。
+                 `break-words` 兜住没有空格的超长路径 / 命令。 */
+              <span key={`${key}-${i}`} className="ml-1.5 break-words">
                 <span className="rounded bg-zh-line px-1 text-[10px] text-zh-ink-2">
                   {TOOL_LABEL[it.kind]}
                 </span>
-                <span className="ml-1 text-zh-ink">{it.detail || it.providerLabel}</span>
+                <span className="ml-1 text-zh-ink">
+                  {it.kind === 'run' ? prettyCommand(it.detail) || it.providerLabel : it.detail || it.providerLabel}
+                </span>
               </span>
             ))}
           </div>
@@ -172,35 +178,86 @@ function WorkbenchTraceGroup({ list, running }: { list: ToolProgressItem[]; runn
   );
 }
 
-/** 展开体：待办块在前，接着按轮分段的步骤流 */
+/** 摘要块：先讲「改了什么 / 跑了什么」，原始步骤由外层折叠 */
+function WorkbenchSummary({ summary }: { summary: WorkSummary }) {
+  return (
+    <div className="border-b border-zh-line px-3 py-2" data-testid="workbench-summary">
+      <div className="text-[11px] text-zh-ink-2">
+        本轮共 {summary.steps} 步
+        {summary.commands > 0 ? ` · ${summary.commands} 条命令` : ''}
+        {summary.files.length > 0 ? ` · 改动 ${summary.files.length} 个文件` : ''}
+      </div>
+      {summary.files.length > 0 ? (
+        <ul className="m-0 mt-1 list-none p-0">
+          {summary.files.slice(0, 6).map((file) => (
+            <li key={file.path} className="flex items-baseline gap-2 text-[12px] leading-5">
+              <span className="min-w-0 truncate text-zh-ink" title={file.path}>
+                {file.path}
+              </span>
+              {file.added > 0 || file.removed > 0 ? (
+                <span className="shrink-0 tabular-nums text-[11px]">
+                  <span className="text-success-700">+{file.added}</span>{' '}
+                  <span className="text-danger-700">−{file.removed}</span>
+                </span>
+              ) : null}
+            </li>
+          ))}
+          {summary.files.length > 6 ? (
+            <li className="text-[11px] text-zh-ink-3">还有 {summary.files.length - 6} 个文件…</li>
+          ) : null}
+        </ul>
+      ) : (
+        <p className="m-0 mt-1 text-[11px] text-zh-ink-3">
+          这一轮以命令 / 检索为主，没有文件改动记录。
+        </p>
+      )}
+      {summary.commandSamples.length > 0 ? (
+        <p className="m-0 mt-1 break-words text-[11px] text-zh-ink-3">
+          最近命令：{summary.commandSamples.join('；')}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** 展开体：摘要 → 待办 → 折叠的原始步骤流 */
 function WorkbenchBody({
+  summary,
   todoGroups,
   sections,
   running,
 }: {
+  summary: WorkSummary;
   todoGroups: Array<[string, TodoItemView[]]>;
   sections: RoundSection[];
   running: boolean;
 }) {
   return (
     <>
+      <WorkbenchSummary summary={summary} />
       {todoGroups.map(([key, list]) => (
         <WorkbenchTodoGroup key={`todo-${key}`} groupKey={key} list={list} />
       ))}
-      {sections.map((section) => (
-        <div key={`round-${section.round ?? 'unknown'}`}>
-          {/* 多于一轮时才画轮次头：只有一轮时栏头的「第 N 步」已经说明了，
-              再画一遍是同一信息出现两次（2026-11-28 截图教训） */}
-          {sections.length > 1 && section.round !== undefined ? (
-            <div className="border-b border-zh-line bg-zh-bg-secondary px-3 py-1 text-[11px] text-zh-ink-2">
-              第 {section.round} 轮
-            </div>
-          ) : null}
-          {section.groups.map(([key, list]) => (
-            <WorkbenchTraceGroup key={`trace-${key}`} list={list} running={running} />
-          ))}
-        </div>
-      ))}
+      {/* 原始步骤默认收起：摘要已经回答「改了什么」，这里只在排查时展开 */}
+      <details className="border-t border-zh-line" data-testid="workbench-raw">
+        <summary className="cursor-pointer px-3 py-1.5 text-[11px] text-zh-ink-2 hover:bg-zh-bg-secondary">
+          查看原始步骤（{summary.steps} 条）
+        </summary>
+        {sections.map((section) => (
+          <div key={`round-${section.round ?? 'unknown'}`}>
+            {/* 多于一轮时才画轮次头：只有一轮时栏头的「第 N 步」已经说明了，
+                再画一遍是同一信息出现两次（2026-11-28 截图教训） */}
+            {sections.length > 1 && section.round !== undefined ? (
+              <div className="border-b border-zh-line bg-zh-bg-secondary px-3 py-1 text-[11px] text-zh-ink-2">
+                第 {section.round} 轮
+              </div>
+            ) : null}
+            {section.groups.map(([key, list]) => (
+              <WorkbenchTraceGroup key={`trace-${key}`} list={list} running={running} />
+            ))}
+          </div>
+        ))}
+      </details>
     </>
   );
 }
@@ -237,6 +294,7 @@ export function ExecuteWorkbench({
   const sections = roundSections(progress);
   const todoGroups = Object.entries(todos).filter(([, list]) => list.length > 0);
   const counts = workbenchCounts(progress);
+  const summary = summarizeWork(progress);
   if (sections.length === 0 && todoGroups.length === 0) return null;
 
   // 收起态也要看得出「这轮干了多少」：计数放栏头，不必展开
@@ -263,7 +321,12 @@ export function ExecuteWorkbench({
         </span>
       }
     >
-      <WorkbenchBody todoGroups={todoGroups} sections={sections} running={running} />
+      <WorkbenchBody
+        summary={summary}
+        todoGroups={todoGroups}
+        sections={sections}
+        running={running}
+      />
     </CollapsiblePanel>
   );
 }

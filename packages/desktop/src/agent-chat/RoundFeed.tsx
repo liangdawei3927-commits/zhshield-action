@@ -69,6 +69,12 @@ function FeedGroupHeader(props: {
       <span className="text-zh-ink-2">{card.stepCount} 步</span>
       {card.commandCount > 0 ? <span className="text-zh-ink-2">{card.commandCount} 命令</span> : null}
       {card.changedFiles > 0 ? <span className="text-zh-ink-2">{card.changedFiles} 文件</span> : null}
+      {card.addedLines !== undefined || card.removedLines !== undefined ? (
+        <span className="shrink-0 tabular-nums">
+          <span className="text-success-700">+{card.addedLines ?? 0}</span>{' '}
+          <span className="text-danger-700">−{card.removedLines ?? 0}</span>
+        </span>
+      ) : null}
       {card.status !== 'done' ? (
         <span className="text-warning-700">
           {card.status === 'aborted' ? '已中止' : card.status === 'all_failed' ? '全员失败' : '未完成'}
@@ -80,7 +86,49 @@ function FeedGroupHeader(props: {
   );
 }
 
-/** 展开体：加载中 / 读取失败 / 空 / 步骤列表，四种状态各自有话说 */
+/** 人话摘要：结论与改动文件在前，原始步骤折叠在后 */
+function RoundCardSummary({ card }: { card: RoundCardView }) {
+  return (
+    <div className="px-3 py-2" data-testid="round-card-summary">
+      {card.signalNote ? (
+        <p
+          className={`m-0 text-[12px] leading-5 ${
+            card.signal === 'verdict_fail' ? 'text-danger-700' : 'text-zh-ink'
+          }`}
+        >
+          结论：{card.signalNote}
+        </p>
+      ) : null}
+      {card.files.length > 0 ? (
+        <ul className="m-0 mt-1 list-none p-0">
+          {card.files.slice(0, 6).map((file) => (
+            <li key={file.path} className="flex items-baseline gap-2 text-[12px] leading-5">
+              <span className="min-w-0 truncate text-zh-ink" title={file.path}>
+                {file.path}
+              </span>
+              {file.addedLines !== undefined || file.removedLines !== undefined ? (
+                <span className="shrink-0 tabular-nums text-[11px]">
+                  <span className="text-success-700">+{file.addedLines ?? 0}</span>{' '}
+                  <span className="text-danger-700">−{file.removedLines ?? 0}</span>
+                </span>
+              ) : null}
+              {file.restored ? <span className="text-[10px] text-zh-ink-3">已撤销</span> : null}
+            </li>
+          ))}
+          {card.files.length > 6 ? (
+            <li className="text-[11px] text-zh-ink-3">还有 {card.files.length - 6} 个文件…</li>
+          ) : null}
+        </ul>
+      ) : (
+        <p className="m-0 mt-1 text-[11px] text-zh-ink-3">
+          这一轮没有记录文件改动（可能以命令 / 检索为主）。
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** 展开体：加载中 / 读取失败 / 空 / 摘要 + 折叠的步骤明细 */
 function FeedGroupBody({
   card,
   steps,
@@ -108,9 +156,17 @@ function FeedGroupBody({
     );
   }
   return (
-    <div className="px-2 pb-1.5">
-      <StepList items={steps.map((s) => toProgressItem(s, card))} testId="round-feed-steps" />
-    </div>
+    <>
+      <RoundCardSummary card={card} />
+      <details className="border-t border-zh-line">
+        <summary className="cursor-pointer px-3 py-1 text-[11px] text-zh-ink-2 hover:bg-zh-bg-secondary">
+          查看原始步骤（{steps.length} 条）
+        </summary>
+        <div className="px-2 pb-1.5">
+          <StepList items={steps.map((s) => toProgressItem(s, card))} testId="round-feed-steps" />
+        </div>
+      </details>
+    </>
   );
 }
 

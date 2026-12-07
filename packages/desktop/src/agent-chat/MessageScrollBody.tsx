@@ -14,9 +14,7 @@ import type { ChatMessage } from './chat-core';
 import type { useT } from '../i18n';
 import { MessageStream } from './MessageStream';
 import { ExecuteWorkbench, TodoPanel, ToolTrace } from './ExecWorkbench';
-import { RoundFeedOverview } from './RoundFeed';
 import { useRoundLayout } from './use-round-layout';
-import type { RoundCardView } from './chat-contract';
 
 type T = ReturnType<typeof useT>;
 
@@ -114,29 +112,6 @@ function WorkbenchSlot({ chat, solo }: { chat: ReturnType<typeof useChat>; solo:
   );
 }
 
-/**
- * 底部总览槽位：每一轮的任务卡已经内联在该轮最后一条消息之后，
- * 这里只留「N 轮 · M 步」入口，不重复展开步骤。参谋单聊不挂。
- */
-function RoundFeedSlot({
-  solo,
-  activeId,
-  cards,
-  onJump,
-}: {
-  solo: boolean;
-  activeId: string | null;
-  cards: RoundCardView[];
-  onJump: (roundId: string) => void;
-}) {
-  if (solo || activeId === null) return null;
-  return (
-    <div className="mt-3.5">
-      <RoundFeedOverview cards={cards} onJump={onJump} />
-    </div>
-  );
-}
-
 export function MessageScrollBody({
   chat,
   empty,
@@ -164,12 +139,7 @@ export function MessageScrollBody({
 }) {
   // 按轮排版的状态在 hook 里算：拉卡片 / 切轮次 / 造页脚 / 跳转，
   // 组件这边只负责把结果接到消息流和工作台上。
-  const {
-    cards: roundCards,
-    roundOfMessage,
-    renderFooter,
-    jumpToRound,
-  } = useRoundLayout({
+  const { roundOfMessage, renderFooter } = useRoundLayout({
     sessionId: solo ? null : chat.activeId,
     running: chat.running,
     messages: chat.messages,
@@ -194,12 +164,6 @@ export function MessageScrollBody({
           roundFooter={solo ? undefined : renderFooter}
         />
         <WorkbenchSlot chat={chat} solo={solo} />
-        <RoundFeedSlot
-          solo={solo}
-          activeId={chat.activeId}
-          cards={roundCards}
-          onJump={jumpToRound}
-        />
       </div>
     </div>
   );

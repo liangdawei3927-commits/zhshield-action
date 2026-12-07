@@ -24,14 +24,28 @@ export interface MessageRoundSegment {
   messages: ChatMessage[];
 }
 
+/**
+ * 数据库时间按 UTC 解析。
+ *
+ * SQLite 的 `CURRENT_TIMESTAMP` 写出来是 `"YYYY-MM-DD HH:MM:SS"`，不带时区，
+ * 但它确实是 UTC。JS 会把这种串当本地时间解析，东八区整体偏 8 小时，
+ * 轮次窗口就会错位 —— 消息落不进任何一轮，最后全被兜到当前轮，
+ * 界面上看起来就是「任务卡又跑回底部聚合了」。
+ */
+function parseDbTime(value: string): number {
+  const hasZone = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(value);
+  const normalized = hasZone ? value : `${value.replace(' ', 'T')}Z`;
+  return Date.parse(normalized);
+}
+
 function startOf(card: RoundCardView): number {
-  const t = Date.parse(card.createdAt);
+  const t = parseDbTime(card.createdAt);
   return Number.isFinite(t) ? t : 0;
 }
 
 function endOf(card: RoundCardView): number | null {
   if (card.endedAt === undefined) return null;
-  const t = Date.parse(card.endedAt);
+  const t = parseDbTime(card.endedAt);
   return Number.isFinite(t) ? t : null;
 }
 

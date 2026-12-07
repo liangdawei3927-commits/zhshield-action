@@ -120,6 +120,18 @@ describe('splitMessagesByRound', () => {
     expect(segments[0]?.card).toBeNull();
   });
 
+  it('数据库 UTC 时间不带时区时按 UTC 解析，轮次窗口不偏移', () => {
+    const utcCard: RoundCardView = {
+      ...card(1, '08:00', '08:10'),
+      createdAt: '2026-12-07 08:00:00',
+      endedAt: '2026-12-07 08:10:00',
+    };
+    const segments = splitMessagesByRound([message('a', '08:05')], [utcCard]);
+
+    expect(segments[0]?.round).toBe(1);
+    expect(segments[0]?.card?.round).toBe(1);
+  });
+
   it('时钟回拨不会把消息拉回上一轮（否则同一轮会出现两张卡）', () => {
     const cards = [card(2, '08:10', '08:20'), card(1, '08:00', '08:10')];
     const segments = splitMessagesByRound(

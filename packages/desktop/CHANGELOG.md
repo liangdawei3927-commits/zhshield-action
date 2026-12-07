@@ -1,5 +1,12 @@
 # @zh/desktop
 
+## 0.12.1
+
+### Patch Changes
+
+- fix(chat): 恢复自动续跑期间的停止入口 · 流水线打转刹车 · 核实群固定辩论档
+- fix(chat): 补 resolvedCard 显式类型标注，修复 TS7022
+
 ## 0.12.0
 
 ### Minor Changes

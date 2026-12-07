@@ -2529,7 +2529,7 @@
     "button": "Cross-check with agents",
     "buttonTitle": "Take \"{{scope}}\" to the agent group chat and let several models cross-check whether these findings hold",
     "groupName": "{{domain}} · {{title}} cross-check",
-    "announcement": "This group cross-checks scan results: {{scope}}. Each model independently judges whether the findings are real and proposes a fix. No file may be modified during the cross-check.",
+    "announcement": "This group cross-checks scan results: {{scope}}. Each model independently judges whether the findings are real and proposes a fix. Once the conclusions are in, you can ask for fixes in this group.",
     "promptIntro": "I just finished a scan and got the findings below ({{scope}}). Please cross-check them: are these conclusions accurate?",
     "ruleSummary": "Rule distribution: {{summary}}",
     "omitted": "({{count}} more findings of the same kind are not listed; they come from the same group. Judge the class as a whole rather than each item.)",

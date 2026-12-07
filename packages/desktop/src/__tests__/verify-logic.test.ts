@@ -178,9 +178,13 @@ describe('isVerifiable — 不值得核实的请求', () => {
 });
 
 describe('verifyGroupAnnouncement', () => {
-  it('公告说清这批问题的来源与「不许改文件」的边界', () => {
+  it('公告说清来源，并给「核实后可直接修复」留出口（不把只读写死）', () => {
     const text = verifyGroupAnnouncement(req());
     expect(text).toContain('重复代码 2 处');
-    expect(text).toMatch(/不允许修改|不改/);
+    // 公告每一轮都会注入 Agent 上下文，是长期约束：写死「不允许修改」会让用户
+    // 核实完也永远点不动修复（2026-12-07 现场，Codex 只能重复 TASK: CONTINUE）。
+    // 只读约束只随核实那一轮的提示词下发（见 buildVerifyPrompt 的第 4 条）。
+    expect(text).not.toMatch(/不允许修改|不得修改|No file may be modified/);
+    expect(text).toMatch(/修复指令/);
   });
 });

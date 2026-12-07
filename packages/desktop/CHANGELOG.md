@@ -1,5 +1,11 @@
 # @zh/desktop
 
+## 0.12.0
+
+### Minor Changes
+
+- feat(chat): 每轮任务过程内联到该轮消息末尾
+
 ## 0.11.0
 
 ### Minor Changes

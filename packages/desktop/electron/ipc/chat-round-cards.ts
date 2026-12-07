@@ -137,6 +137,8 @@ function toCard(
     costUsd: summary.cost_usd,
     tokens: summary.tokens,
     createdAt: summary.started_at,
+    endedAt: summary.ended_at ?? undefined,
+    userMessageId: summary.user_message_id ?? undefined,
     files: cardFiles,
     // 步骤计数来自迁移 028；旧库没有这张表时 counts 为 0，卡片不显示该段
     stepCount: counts.steps,

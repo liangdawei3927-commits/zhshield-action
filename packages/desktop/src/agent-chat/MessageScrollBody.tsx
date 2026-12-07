@@ -14,7 +14,9 @@ import type { ChatMessage } from './chat-core';
 import type { useT } from '../i18n';
 import { MessageStream } from './MessageStream';
 import { ExecuteWorkbench, TodoPanel, ToolTrace } from './ExecWorkbench';
-import { RoundFeed } from './RoundFeed';
+import { RoundFeedOverview } from './RoundFeed';
+import { useRoundLayout } from './use-round-layout';
+import type { RoundCardView } from './chat-contract';
 
 type T = ReturnType<typeof useT>;
 
@@ -85,6 +87,56 @@ function DiscussionTrace({ chat }: { chat: ReturnType<typeof useChat> }) {
   );
 }
 
+/**
+ * 执行 / 流水线的实时工作台槽位。
+ *
+ * 跟在最后一条消息下面，而不是钉在顶部：它描述的是「这一轮在干什么」，
+ * 读起来本就该接在发言之后；置顶时它顶着聊天记录、和正文割裂
+ * （用户 2026-12-02 的反馈）。参谋单聊一律不渲染：模式是应用级偏好，
+ * 用户上次在项目群选了执行档时切回参谋仍会读到 `mode === 'execute'`，
+ * 而主进程已把它回落成无模式 —— 留着会让参谋窗口凭空挂一块工作台。
+ */
+function WorkbenchSlot({ chat, solo }: { chat: ReturnType<typeof useChat>; solo: boolean }) {
+  if (solo || (chat.mode !== 'execute' && chat.mode !== 'pipeline')) return null;
+  return (
+    <div className="mt-3.5">
+      <ExecuteWorkbench
+        progress={chat.toolProgress}
+        todos={chat.todos}
+        running={chat.running}
+        roundLabel={
+          chat.roundInfo
+            ? `第 ${chat.roundInfo.round} 步${chat.running ? '' : ' · 已结束'}`
+            : undefined
+        }
+      />
+    </div>
+  );
+}
+
+/**
+ * 底部总览槽位：每一轮的任务卡已经内联在该轮最后一条消息之后，
+ * 这里只留「N 轮 · M 步」入口，不重复展开步骤。参谋单聊不挂。
+ */
+function RoundFeedSlot({
+  solo,
+  activeId,
+  cards,
+  onJump,
+}: {
+  solo: boolean;
+  activeId: string | null;
+  cards: RoundCardView[];
+  onJump: (roundId: string) => void;
+}) {
+  if (solo || activeId === null) return null;
+  return (
+    <div className="mt-3.5">
+      <RoundFeedOverview cards={cards} onJump={onJump} />
+    </div>
+  );
+}
+
 export function MessageScrollBody({
   chat,
   empty,
@@ -110,6 +162,20 @@ export function MessageScrollBody({
   actionsDisabledReason?: string;
   scrollRef: RefObject<HTMLDivElement>;
 }) {
+  // 按轮排版的状态在 hook 里算：拉卡片 / 切轮次 / 造页脚 / 跳转，
+  // 组件这边只负责把结果接到消息流和工作台上。
+  const {
+    cards: roundCards,
+    roundOfMessage,
+    renderFooter,
+    jumpToRound,
+  } = useRoundLayout({
+    sessionId: solo ? null : chat.activeId,
+    running: chat.running,
+    messages: chat.messages,
+    activeRound: chat.roundInfo?.round ?? null,
+  });
+
   return (
     <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto flex flex-col">
       <div className={`py-4 pl-5 flex-1 flex flex-col ${withNav ? 'pr-7' : 'pr-5'}`}>
@@ -124,35 +190,16 @@ export function MessageScrollBody({
           onEditMessage={onEditMessage}
           onRetractMessage={onRetractMessage}
           actionsDisabledReason={actionsDisabledReason}
+          roundOfMessage={solo ? undefined : roundOfMessage}
+          roundFooter={solo ? undefined : renderFooter}
         />
-        {/* 执行 / 流水线的工作台跟在最后一条消息下面，而不是钉在顶部：
-            它描述的是「这一轮在干什么」，读起来本就该接在发言之后；
-            置顶时它顶着聊天记录、和正文割裂（用户 2026-12-02 的反馈）。
-            开合与栏头都在组件内部，这里只负责带上当前这轮的数据。
-            参谋单聊一律不渲染：模式是应用级偏好，用户上次在项目群选了执行档时
-            切回参谋仍会读到 `mode === 'execute'`，而主进程已把它回落成无模式 ——
-            留着会让参谋窗口凭空挂一块「执行工作台」。 */}
-        {solo || (chat.mode !== 'execute' && chat.mode !== 'pipeline') ? null : (
-          <div className="mt-3.5">
-            <ExecuteWorkbench
-              progress={chat.toolProgress}
-              todos={chat.todos}
-              running={chat.running}
-              roundLabel={
-                chat.roundInfo
-                  ? `第 ${chat.roundInfo.round} 步${chat.running ? '' : ' · 已结束'}`
-                  : undefined
-              }
-            />
-          </div>
-        )}
-        {/* 轮次过程（27 号稿 M3）：读的是库，刷新 / 切会话后仍在。
-            与上面的工作台互补：工作台讲「这一轮正在干什么」，
-            这里按轮回看「过去每一轮干了什么」，点开才拉步骤明细。
-            参谋单聊不挂：它没有执行档，也没有可回看的任务过程。 */}
-        {solo || !chat.activeId ? null : (
-          <RoundFeed sessionId={chat.activeId} running={chat.running} />
-        )}
+        <WorkbenchSlot chat={chat} solo={solo} />
+        <RoundFeedSlot
+          solo={solo}
+          activeId={chat.activeId}
+          cards={roundCards}
+          onJump={jumpToRound}
+        />
       </div>
     </div>
   );

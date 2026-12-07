@@ -513,7 +513,21 @@ export interface RoundCardView {
   removedLines?: number;
   costUsd: number;
   tokens: number;
+  /** 这一轮开轮时间（摘要的 `started_at`）；消息按它与 `endedAt` 落段 */
   createdAt: string;
+  /**
+   * 这一轮收尾时间；缺省 = 还没收尾。
+   *
+   * 老库（迁移 027 之前）没有这一列，缺省时分组退回「只按开轮时间」，
+   * 不会因此把消息扔进错误的轮次。
+   */
+  endedAt?: string;
+  /**
+   * 触发这一轮的用户消息行 id；自动续跑的轮次没有。
+   *
+   * 用户消息发生在开轮**之前**，按时间会落到上一轮的尾巴上，只能按 id 认领。
+   */
+  userMessageId?: number;
   /** 这一轮改动的文件；无账本时为空数组 */
   files: RoundCardFile[];
   /**

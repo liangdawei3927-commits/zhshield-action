@@ -20,7 +20,6 @@
 import { useEffect, useState } from 'react';
 import type { RoundCardView, RoundStepView, ToolProgressItem } from './chat-contract';
 import { getBridge } from './chat-bridge-types';
-import { useRoundCards } from './useRoundCards';
 import { OpenChevron, StepList } from './StepRow';
 import { CollapsiblePanel } from './CollapsiblePanel';
 
@@ -55,8 +54,10 @@ function FeedGroupHeader(props: {
   index: number;
   open: boolean;
   onToggle: () => void;
+  /** 是否标「最新」：内联到某一轮末尾时，那一轮不一定是整场最新 */
+  latest: boolean;
 }) {
-  const { card, index, open, onToggle } = props;
+  const { card, index, open, onToggle, latest } = props;
   return (
     <button
       type="button"
@@ -73,7 +74,7 @@ function FeedGroupHeader(props: {
           {card.status === 'aborted' ? '已中止' : card.status === 'all_failed' ? '全员失败' : '未完成'}
         </span>
       ) : null}
-      <span className="ml-auto text-zh-ink-3">{index === 0 ? '最新' : ''}</span>
+      <span className="ml-auto text-zh-ink-3">{latest && index === 0 ? '最新' : ''}</span>
       <OpenChevron open={open} />
     </button>
   );
@@ -118,11 +119,14 @@ function RoundFeedGroup({
   card,
   index,
   defaultOpen,
+  latest = true,
 }: {
   card: RoundCardView;
   index: number;
   /** 最新一轮默认展开：用户最想看的通常是刚跑完的那轮 */
   defaultOpen: boolean;
+  /** 是否标「最新」：内联卡片永远不标，整场最新不一定是这一轮 */
+  latest?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [steps, setSteps] = useState<RoundStepView[] | null>(null);
@@ -153,48 +157,80 @@ function RoundFeedGroup({
 
   return (
     <div data-testid="round-feed-group" className="border-b border-zh-line last:border-b-0">
-      <FeedGroupHeader card={card} index={index} open={open} onToggle={() => setOpen((v) => !v)} />
+      <FeedGroupHeader
+        card={card}
+        index={index}
+        open={open}
+        onToggle={() => setOpen((v) => !v)}
+        latest={latest}
+      />
       {open ? <FeedGroupBody card={card} steps={steps} failed={failed} /> : null}
     </div>
   );
 }
 
 /**
- * 消息区里的轮次过程面板。
+ * 某一轮内联在消息流末尾的「任务卡」。
  *
- * 只渲染「有步骤」的轮次：纯讨论轮次没有工具过程，列出来只会让用户
- * 点开一个空块。一块都没有时整块不占空间。
+ * 用户 2026-12-07 的要求：每轮讨论和这一轮做了什么要挨着放 ——
+ * 之前所有轮次合并成底部一张卡，读到第 3 轮时得滚到底再展开「第 3 轮」，
+ * 因果链是断的。这里只负责画一轮，默认收起，点开才拉步骤。
  */
-export function RoundFeed({
-  sessionId,
-  running,
+export function RoundTaskCard({ card }: { card: RoundCardView }) {
+  return (
+    <div
+      id={`round-task-${card.roundId}`}
+      data-testid="round-task-card"
+      className="scroll-mt-24 rounded-lg border border-zh-line overflow-hidden bg-zh-bg-secondary/40"
+    >
+      <RoundFeedGroup card={card} index={0} defaultOpen={false} latest={false} />
+    </div>
+  );
+}
+
+/**
+ * 底部总览：只报总量与「跳到该轮」，不重复展开步骤。
+ *
+ * 步骤已经内联到每一轮末尾了；这里再铺一份就成了同一批调用出现两次。
+ * 它的用处是整场扫一眼「跑了几轮、多少步」，点一行滚回对应轮次。
+ */
+export function RoundFeedOverview({
+  cards,
+  onJump,
 }: {
-  sessionId: string | null;
-  running: boolean;
+  cards: readonly RoundCardView[];
+  onJump?: (roundId: string) => void;
 }) {
-  const { cards } = useRoundCards(sessionId, running);
   const [open, setOpen] = useState(false);
   const withSteps = cards.filter((c) => c.stepCount > 0).slice(0, FEED_LIMIT);
   if (withSteps.length === 0) return null;
+  const totalSteps = withSteps.reduce((n, c) => n + c.stepCount, 0);
   return (
     <CollapsiblePanel
       testId="round-feed"
       open={open}
       onToggle={() => setOpen((v) => !v)}
       title="任务过程"
-      meta={`${withSteps.length} 轮`}
-      right={
-        running ? <span className="text-[11px] text-zh-ink-2">本轮进行中</span> : null
-      }
+      meta={`${withSteps.length} 轮 · ${totalSteps} 步`}
     >
-      {withSteps.map((card, i) => (
-        <RoundFeedGroup
+      {withSteps.map((card) => (
+        <button
           key={card.roundId}
-          card={card}
-          index={i}
-          // 只默认展开最新一轮：再往前是「上一件事」，要看再点
-          defaultOpen={i === 0}
-        />
+          type="button"
+          data-testid="round-feed-row"
+          onClick={() => onJump?.(card.roundId)}
+          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] bg-transparent cursor-pointer hover:bg-zh-bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
+        >
+          <span className="shrink-0 font-medium text-zh-ink">第 {card.round} 轮</span>
+          <span className="text-zh-ink-2">{card.stepCount} 步</span>
+          {card.commandCount > 0 ? (
+            <span className="text-zh-ink-2">{card.commandCount} 命令</span>
+          ) : null}
+          {card.changedFiles > 0 ? (
+            <span className="text-zh-ink-2">{card.changedFiles} 文件</span>
+          ) : null}
+          <span className="ml-auto text-zh-ink-3">跳到该轮</span>
+        </button>
       ))}
     </CollapsiblePanel>
   );

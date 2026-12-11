@@ -7,7 +7,7 @@ import { useT } from '../i18n';
 import { buildCapabilityFeatures } from '../components/business/capability-features';
 import { DetailEntryProvider } from '../contexts/DetailEntryContext';
 import { useDomainDetailPage } from '../hooks/useDomainDetailEntry';
-import { DomainSnapshotReport } from '../components/business/DomainSnapshotReport';
+import { DomainPageFrame } from './domain-page-frame';
 import { usePerformancePage } from './performance-logic';
 import { IssuesPanel } from './performance-parts';
 import type { PerformanceReportData } from '../types/electron';
@@ -41,55 +41,48 @@ export function PerformancePage({ projectPath }: PerformancePageProps) {
     onScan: handleScan,
   });
 
-  if (detail.showSnapshot) {
-    return (
-      <DomainSnapshotReport
-        dimension="performance"
-        icon={<NavGlyph navId="performance" />}
-        {...detail.snapshotViewProps}
-      />
-    );
-  }
-
-  if (detail.detailReport && !detail.showHome) {
-    return (
-      <PerformanceDetailView
-        projectPath={projectPath}
-        t={t}
-        detailReport={detail.detailReport}
-        backHome={detail.backHome}
-        state={{
-          loading,
-          queued,
-          cancel,
-          stopping,
-          copyToAi,
-          copyAllToAi,
-          handleScan,
-        }}
-      />
-    );
-  }
-
   return (
-    <DetailEntryProvider
-      key={detail.scanVersion}
-      available={detail.hasDetail}
-      onOpen={detail.openDetail}
+    <DomainPageFrame
+      dimension="performance"
+      icon={<NavGlyph navId="performance" />}
+      detail={detail}
+      renderDetail={(report) => (
+        <PerformanceDetailView
+          projectPath={projectPath}
+          t={t}
+          detailReport={report}
+          backHome={detail.backHome}
+          state={{
+            loading,
+            queued,
+            cancel,
+            stopping,
+            copyToAi,
+            copyAllToAi,
+            handleScan,
+          }}
+        />
+      )}
     >
-      <PerformanceEmptyView
-        projectPath={projectPath}
-        t={t}
-        loading={loading}
-        progress={progress}
-        statusMessage={statusMessage}
-        queued={queued}
-        queuePosition={queuePosition}
-        onCancel={cancel}
-        stopping={stopping}
-        onAction={detail.startScan}
-      />
-    </DetailEntryProvider>
+      <DetailEntryProvider
+        key={detail.scanVersion}
+        available={detail.hasDetail}
+        onOpen={detail.openDetail}
+      >
+        <PerformanceEmptyView
+          projectPath={projectPath}
+          t={t}
+          loading={loading}
+          progress={progress}
+          statusMessage={statusMessage}
+          queued={queued}
+          queuePosition={queuePosition}
+          onCancel={cancel}
+          stopping={stopping}
+          onAction={detail.startScan}
+        />
+      </DetailEntryProvider>
+    </DomainPageFrame>
   );
 }
 

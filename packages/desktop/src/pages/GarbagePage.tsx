@@ -2,7 +2,7 @@ import { useT } from '../i18n';
 import type { AsyncScanViewProps } from './async-scan-props';
 import { DetailEntryProvider } from '../contexts/DetailEntryContext';
 import { useDomainDetailPage } from '../hooks/useDomainDetailEntry';
-import { DomainSnapshotReport } from '../components/business/DomainSnapshotReport';
+import { DomainPageFrame } from './domain-page-frame';
 import { DomainReportShell, domainRunProps } from '../components/business/domain-report-shell';
 import { type ReportStatCard } from '../components/business/ReportShell';
 import { ScanEmptyStateBranch } from '../components/business/ScanEmptyState';
@@ -38,16 +38,6 @@ import type {
 
 interface GarbagePageProps {
   projectPath: string;
-}
-
-/**
- * 顶行分类图标 —— 与顶部导航栏「垃圾清理」按钮同一个图形。
- *
- * 此前这里内联了一份绿色垃圾桶 path，与导航栏的垃圾桶是两份实现（形状略有差异）。
- * 现统一走 `NavGlyph navId="garbage"`，图形只存在 NAV_ICON_CONTENT 一处。
- */
-function GarbageIcon() {
-  return <NavGlyph navId="garbage" />;
 }
 
 interface GarbageReportViewProps extends AsyncScanViewProps {
@@ -262,59 +252,52 @@ export function GarbagePage({ projectPath }: GarbagePageProps) {
 
   const emptyStateParams = emptyStateParamsOf(page, detail, projectPath);
 
-  if (detail.showSnapshot) {
-    return (
-      <DomainSnapshotReport
-        dimension="garbage"
-        icon={<GarbageIcon />}
-        {...detail.snapshotViewProps}
-      />
-    );
-  }
-
-  if (detail.detailReport && !detail.showHome) {
-    return (
-      <GarbageReportView
-        projectPath={projectPath}
-        report={detail.detailReport}
-        loading={page.loading}
-        progress={page.progress}
-        statusMessage={page.statusMessage}
-        queued={page.queued}
-        onCancel={page.cancel}
-        stopping={page.stopping}
-        selected={page.selected}
-        cleaning={page.cleaning}
-        restoring={page.restoring}
-        cleanResult={page.cleanResult}
-        restoreResult={page.restoreResult}
-        onRescan={handleScan}
-        onBackHome={detail.backHome}
-        toggleSelect={page.toggleSelect}
-        toggleAll={page.toggleAll}
-        handleClean={page.handleClean}
-        handleRestore={page.handleRestore}
-        copyAllToAi={page.copyAllToAi}
-        nestedSuggestion={page.nestedSuggestion}
-        scanTarget={page.scanTarget}
-        onSwitchScanTarget={(target) => {
-          void page.switchScanTarget(target);
-        }}
-        t={t}
-      />
-    );
-  }
-
   return (
-    <DetailEntryProvider
-      key={detail.scanVersion}
-      available={detail.hasDetail}
-      onOpen={detail.openDetail}
+    <DomainPageFrame
+      dimension="garbage"
+      icon={<NavGlyph navId="garbage" />}
+      detail={detail}
+      renderDetail={(report) => (
+        <GarbageReportView
+          projectPath={projectPath}
+          report={report}
+          loading={page.loading}
+          progress={page.progress}
+          statusMessage={page.statusMessage}
+          queued={page.queued}
+          onCancel={page.cancel}
+          stopping={page.stopping}
+          selected={page.selected}
+          cleaning={page.cleaning}
+          restoring={page.restoring}
+          cleanResult={page.cleanResult}
+          restoreResult={page.restoreResult}
+          onRescan={handleScan}
+          onBackHome={detail.backHome}
+          toggleSelect={page.toggleSelect}
+          toggleAll={page.toggleAll}
+          handleClean={page.handleClean}
+          handleRestore={page.handleRestore}
+          copyAllToAi={page.copyAllToAi}
+          nestedSuggestion={page.nestedSuggestion}
+          scanTarget={page.scanTarget}
+          onSwitchScanTarget={(target) => {
+            void page.switchScanTarget(target);
+          }}
+          t={t}
+        />
+      )}
     >
-      <ScanEmptyStateBranch
-        {...emptyStateParams}
-        render={(empty) => <GarbageEmptyState {...empty} />}
-      />
-    </DetailEntryProvider>
+      <DetailEntryProvider
+        key={detail.scanVersion}
+        available={detail.hasDetail}
+        onOpen={detail.openDetail}
+      >
+        <ScanEmptyStateBranch
+          {...emptyStateParams}
+          render={(empty) => <GarbageEmptyState {...empty} />}
+        />
+      </DetailEntryProvider>
+    </DomainPageFrame>
   );
 }

@@ -18,7 +18,7 @@ import type { ReactNode } from 'react';
 import { useT } from '../i18n';
 import { classifyRuleLedger, RuleLedgerList, type RuleLedgerEntry } from './security-rule-channel';
 import { FindingsPanel, MalwarePanel } from './security-parts';
-import { DomainReportShell } from '../components/business/domain-report-shell';
+import { DomainReportShell, domainRunProps } from '../components/business/domain-report-shell';
 import type { ReportStatCard } from '../components/business/ReportShell';
 import { ResultCard } from '../components/ui/ResultCard';
 import { SEVERITY_CONFIG } from './security-logic';
@@ -346,11 +346,7 @@ export function SecurityReportView({
       title={title}
       coverage={coverage}
       actionLabel={t('page.security.rescan')}
-      onAction={onRescan}
-      loading={loading}
-      queued={queued}
-      onCancel={onCancel}
-      stopping={stopping}
+      {...domainRunProps({ onAction: onRescan, loading, queued, onCancel, stopping })}
       onBackHome={onBackHome}
       stats={buildSecurityStats({ report, secretsReport, t })}
     >

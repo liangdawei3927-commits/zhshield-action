@@ -1,9 +1,9 @@
 import { useT } from '../i18n';
 import { DetailEntryProvider } from '../contexts/DetailEntryContext';
 import { useDomainDetailPage } from '../hooks/useDomainDetailEntry';
-import { DomainSnapshotReport } from '../components/business/DomainSnapshotReport';
+import { DomainPageFrame } from './domain-page-frame';
 import { type ReportStatCard } from '../components/business/ReportShell';
-import { DomainReportShell } from '../components/business/domain-report-shell';
+import { DomainReportShell, domainRunProps } from '../components/business/domain-report-shell';
 import { NavGlyph } from '../components/business/page-glyph';
 import { AlertCircleIcon } from '../components/ui/Icons';
 import { useTechDebtPage, debtIndexDisplay } from './tech-debt-logic';
@@ -157,11 +157,7 @@ function TechDebtReportView({
       refreshKey={report}
       title={t('page.techdebt.done')}
       actionLabel={t('page.techdebt.rescan')}
-      onAction={onRescan}
-      loading={loading}
-      queued={queued}
-      onCancel={onCancel}
-      stopping={stopping}
+      {...domainRunProps({ onAction: onRescan, loading, queued, onCancel, stopping })}
       onBackHome={onBackHome}
       stats={stats}
     >
@@ -210,46 +206,39 @@ export function TechDebtPage({ projectPath }: TechDebtPageProps) {
     onScan: handleScan,
   });
 
-  if (detail.showSnapshot) {
-    return (
-      <DomainSnapshotReport
-        dimension="techdebt"
-        icon={<NavGlyph navId="techdebt" />}
-        {...detail.snapshotViewProps}
-      />
-    );
-  }
-
-  if (detail.detailReport && !detail.showHome) {
-    return (
-      <TechDebtReportView
-        projectPath={projectPath}
-        report={detail.detailReport}
-        loading={loading}
-        queued={queued}
-        onCancel={cancel}
-        stopping={stopping}
-        onRescan={handleScan}
-        onBackHome={detail.backHome}
-        copyToAi={copyToAi}
-        copyAllToAi={copyAllToAi}
-        handlePlan={handlePlan}
-        handleVerify={handleVerify}
-        handleDismiss={handleDismiss}
-        planLoading={planLoading}
-        verifyLoading={verifyLoading}
-        t={t}
-      />
-    );
-  }
-
   return (
-    <DetailEntryProvider
-      key={detail.scanVersion}
-      available={detail.hasDetail}
-      onOpen={detail.openDetail}
+    <DomainPageFrame
+      dimension="techdebt"
+      icon={<NavGlyph navId="techdebt" />}
+      detail={detail}
+      renderDetail={(report) => (
+        <TechDebtReportView
+          projectPath={projectPath}
+          report={report}
+          loading={loading}
+          queued={queued}
+          onCancel={cancel}
+          stopping={stopping}
+          onRescan={handleScan}
+          onBackHome={detail.backHome}
+          copyToAi={copyToAi}
+          copyAllToAi={copyAllToAi}
+          handlePlan={handlePlan}
+          handleVerify={handleVerify}
+          handleDismiss={handleDismiss}
+          planLoading={planLoading}
+          verifyLoading={verifyLoading}
+          t={t}
+        />
+      )}
     >
-      <TechDebtEmptyState projectPath={projectPath} loading={loading} onScan={detail.startScan} />
-    </DetailEntryProvider>
+      <DetailEntryProvider
+        key={detail.scanVersion}
+        available={detail.hasDetail}
+        onOpen={detail.openDetail}
+      >
+        <TechDebtEmptyState projectPath={projectPath} loading={loading} onScan={detail.startScan} />
+      </DetailEntryProvider>
+    </DomainPageFrame>
   );
 }

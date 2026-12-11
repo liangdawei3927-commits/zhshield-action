@@ -3,7 +3,7 @@ import type { AsyncScanViewProps } from './async-scan-props';
 import { DetailEntryProvider } from '../contexts/DetailEntryContext';
 import { useDomainDetailPage } from '../hooks/useDomainDetailEntry';
 import { DomainSnapshotReport } from '../components/business/DomainSnapshotReport';
-import { DomainReportShell } from '../components/business/domain-report-shell';
+import { DomainReportShell, domainRunProps } from '../components/business/domain-report-shell';
 import { type ReportStatCard } from '../components/business/ReportShell';
 import { ScanEmptyStateBranch } from '../components/business/ScanEmptyState';
 import { NavGlyph } from '../components/business/page-glyph';
@@ -191,11 +191,7 @@ function GarbageReportView({
       coverage={coverage}
       title={t('page.garbage.done')}
       actionLabel={t('page.garbage.rescan')}
-      onAction={onRescan}
-      loading={loading}
-      queued={queued}
-      onCancel={onCancel}
-      stopping={stopping}
+      {...domainRunProps({ onAction: onRescan, loading, queued, onCancel, stopping })}
       onBackHome={onBackHome}
       stats={garbageReportStats(report, typeCards, t)}
     >

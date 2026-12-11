@@ -107,6 +107,43 @@ export interface DomainReportShellProps extends Pick<ReportShellProps, 'refreshK
 }
 
 /**
+ * 主按钮运行态接线的入参。
+ *
+ * `onCancel` / `stopping` **必填** —— 拼写漏接一处，那个域就停不下来，而且不会报错。
+ * 交给类型检查拦截，比靠源码 grep 更早。
+ */
+export interface DomainRunState {
+  /** 主操作按钮点击（默认即「重新扫描」） */
+  onAction?: () => void;
+  /** 运行中（含排队中） */
+  loading: boolean;
+  /** 排队中 */
+  queued?: boolean;
+  /** 停止本次扫描 */
+  onCancel: () => void;
+  /** 已发出取消、等确认 */
+  stopping: boolean;
+}
+
+/**
+ * 摘出详情页外壳的运行态尾巴。
+ *
+ * 八个可取消的域详情页传给 `DomainReportShell` 的这 5 个 prop 完全一致，
+ * 逐行展开等于同一个尾巴在每个域里各抄一遍（jscpd 把 7 个页面连成一团重复）。
+ * 统一从这里派生：加一个运行态字段只改本函数，不必每域再改一遍。
+ * 不可取消的域（哨兵）不适用，仍按原样逐行传。
+ */
+export function domainRunProps(p: DomainRunState): DomainRunState {
+  return {
+    onAction: p.onAction,
+    loading: p.loading,
+    queued: p.queued,
+    onCancel: p.onCancel,
+    stopping: p.stopping,
+  };
+}
+
+/**
  * 分类详情页标准外壳。
  *
  * 九个域页面共用；域特有的统计卡与明细区由调用方通过 `stats` / `children` 传入。

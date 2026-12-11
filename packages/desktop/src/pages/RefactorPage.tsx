@@ -6,7 +6,7 @@ import { useHasDomainResult } from '../hooks/useHasDomainResult';
 import { useDomainDetailEntry } from '../hooks/useDomainDetailEntry';
 import { useScanResultEntry } from '../hooks/useScanResultEntry';
 import { DomainSnapshotReport } from '../components/business/DomainSnapshotReport';
-import { DomainReportShell } from '../components/business/domain-report-shell';
+import { DomainReportShell, domainRunProps } from '../components/business/domain-report-shell';
 import { type ReportStatCard } from '../components/business/ReportShell';
 import { NavGlyph } from '../components/business/page-glyph';
 import { ResultCard } from '../components/ui/ResultCard';
@@ -152,11 +152,7 @@ function RefactorReportView({
       refreshKey={report}
       title={t('page.refactor.header.title')}
       actionLabel={t('page.refactor.scanNow')}
-      onAction={onRescan}
-      loading={loading}
-      queued={queued}
-      onCancel={onCancel}
-      stopping={stopping}
+      {...domainRunProps({ onAction: onRescan, loading, queued, onCancel, stopping })}
       onBackHome={onBackHome}
       stats={refactorReportStats(t, report, copyToAi, copyFilesToAi)}
     >

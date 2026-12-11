@@ -1,5 +1,5 @@
 import { type ReportStatCard } from '../components/business/ReportShell';
-import { DomainReportShell } from '../components/business/domain-report-shell';
+import { DomainReportShell, domainRunProps } from '../components/business/domain-report-shell';
 import { DomainEmptyView } from '../components/business/DomainEmptyView';
 import { NavGlyph } from '../components/business/page-glyph';
 import { FeatureIcon } from '../components/ui/Icons';
@@ -121,11 +121,7 @@ function PerformanceDetailView({
       refreshKey={detailReport}
       title={t('page.performance.header.title')}
       actionLabel={t('page.performance.rescan')}
-      onAction={handleScan}
-      loading={loading}
-      queued={queued}
-      onCancel={cancel}
-      stopping={stopping}
+      {...domainRunProps({ onAction: handleScan, loading, queued, onCancel: cancel, stopping })}
       onBackHome={backHome}
       stats={performanceReportStats(t, detailReport, copyToAi)}
     >

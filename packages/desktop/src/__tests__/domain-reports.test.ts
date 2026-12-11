@@ -114,8 +114,25 @@ describe('六个分类页都已接上「读回上次报告 → 详情入口」',
     expect(hookSrc).toContain('useDomainSnapshot(');
   });
 
+  // 三分支骨架已抽到 pages/domain-page-frame.tsx：快照视图既可能留在页面
+  // （尚未改接骨架的页），也可能外包给骨架。两种都必须能走到快照视图。
+  const frameSrc = fs.readFileSync(path.resolve(pagesDir, 'domain-page-frame.tsx'), 'utf-8');
+
+  it('三分支骨架：快照优先 → 详情 → 主页，且快照视图只在这里渲染一次', () => {
+    const snapshotAt = frameSrc.indexOf('if (detail.showSnapshot)');
+    const detailAt = frameSrc.indexOf('if (detail.detailReport && !detail.showHome)');
+    expect(snapshotAt, '骨架缺快照分支').toBeGreaterThan(-1);
+    expect(detailAt, '骨架缺详情分支').toBeGreaterThan(snapshotAt);
+    // 快照视图的渲染参数（dimension / 图标 / 回主页）由骨架统一透传
+    expect(frameSrc).toContain('<DomainSnapshotReport dimension={dimension} icon={icon}');
+    expect(frameSrc).toContain('{...detail.snapshotViewProps}');
+    // 骨架只做分支判定，不得自带派生逻辑（否则等于又长出一份 hook）
+    expect(frameSrc).not.toContain('useSavedDomainReport');
+    expect(frameSrc).not.toContain('useDomainDetailPage(');
+  });
+
   for (const [file, domain] of sharedPages) {
-    it(`${file}：接线到合并入口（domain=${domain}），快照视图仍在页面`, () => {
+    it(`${file}：接线到合并入口（domain=${domain}），快照视图可直达`, () => {
       const src = fs.readFileSync(path.join(pagesDir, file), 'utf-8');
       // 页面必须把本域 domain / 实时报告 / 扫描入口交给合并入口，不能自带一份派生逻辑。
       // 入参已由位置式改为对象：断言取「调用点到文件末」的切片再逐字段校验，
@@ -128,8 +145,16 @@ describe('六个分类页都已接上「读回上次报告 → 详情入口」',
       expect(call).toContain('onScan: handleScan');
       // 详情入口是否可见仍以合并入口的判定为唯一来源
       expect(src).toContain('detail.hasDetail');
-      // 无完整报告时打开「上次结果」视图（快照视图渲染仍在页面，故断言页面）
-      expect(src).toContain('<DomainSnapshotReport');
+      // 无完整报告时打开「上次结果」视图：页面自己渲染，或交给三分支骨架。
+      // 改接骨架的页必须在骨架上传自己的 dimension，否则快照会挂错评分维度。
+      const viaFrame = src.includes('from \'./domain-page-frame\'');
+      if (viaFrame) {
+        expect(src, `${file} 未使用 DomainPageFrame`).toContain('<DomainPageFrame');
+        expect(src).toContain('detail={detail}');
+        expect(src).toMatch(new RegExp(`dimension="(${domain}|dependencies)"`));
+      } else {
+        expect(src, `${file} 缺快照视图且未接骨架`).toContain('<DomainSnapshotReport');
+      }
       // 不允许页面再各自复制一份派生逻辑（否则等于没收敛）
       expect(src).not.toContain('useSavedDomainReport');
       expect(src).not.toMatch(/hasDetail = detailReport !== null/);

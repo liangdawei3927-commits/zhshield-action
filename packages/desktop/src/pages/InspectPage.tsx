@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AsyncScanActionProps } from './async-scan-props';
 import { useT } from '../i18n';
-import { DomainReportShell } from '../components/business/domain-report-shell';
+import { DomainReportShell, domainRunProps } from '../components/business/domain-report-shell';
 import type { ReportStatCard } from '../components/business/ReportShell';
 import { useInspectPage } from './inspect-logic';
 import { DetailEntryProvider } from '../contexts/DetailEntryContext';
@@ -204,11 +204,7 @@ function InspectReportView({
       coverage={coverage}
       title={t('page.inspect.done')}
       actionLabel={t('page.inspect.scanNow')}
-      onAction={onRescan}
-      loading={loading}
-      queued={queued}
-      onCancel={onCancel}
-      stopping={stopping}
+      {...domainRunProps({ onAction: onRescan, loading, queued, onCancel, stopping })}
       onBackHome={onBackHome}
       stats={buildInspectStats({
         items,

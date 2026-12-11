@@ -13,13 +13,13 @@ import {
   DependencyLockfileVerificationCard,
   DependencyUpgradeCard,
 } from './dependency-cards';
-import { DomainReportShell } from '../components/business/domain-report-shell';
+import { DomainReportShell, domainRunProps } from '../components/business/domain-report-shell';
 import { NavGlyph } from '../components/business/page-glyph';
 import { AlertCircleIcon } from '../components/ui/Icons';
 import { useT } from '../i18n';
 import { DetailEntryProvider } from '../contexts/DetailEntryContext';
 import { useDomainDetailPage } from '../hooks/useDomainDetailEntry';
-import { DomainSnapshotReport } from '../components/business/DomainSnapshotReport';
+import { DomainPageFrame } from './domain-page-frame';
 import type { AsyncScanActionProps } from './async-scan-props';
 import type { DependencyReportData, TyposquatFindingData } from '../types/electron';
 
@@ -123,11 +123,7 @@ function DependencyReportView({
       refreshKey={report}
       title={t('page.deps.done')}
       actionLabel={t('page.deps.rescan')}
-      onAction={onRescan}
-      loading={loading}
-      queued={queued}
-      onCancel={onCancel}
-      stopping={stopping}
+      {...domainRunProps({ onAction: onRescan, loading, queued, onCancel, stopping })}
       onBackHome={onBackHome}
       stats={depsOverviewStats(t, report)}
     >
@@ -156,41 +152,34 @@ export function DependencyPage({ projectPath }: DependencyPageProps) {
     onScan: handleScan,
   });
 
-  if (detail.showSnapshot) {
-    return (
-      <DomainSnapshotReport
-        dimension="dependencies"
-        icon={<NavGlyph navId="deps" />}
-        {...detail.snapshotViewProps}
-      />
-    );
-  }
-
-  if (detail.detailReport && !detail.showHome) {
-    return (
-      <DependencyReportView
-        report={detail.detailReport}
-        loading={loading}
-        queued={queued}
-        onCancel={cancel}
-        stopping={stopping}
-        onRescan={handleScan}
-        onCopyTyposquat={copyToAi}
-        onCopyAllTyposquat={copyAllToAi}
-        onBackHome={detail.backHome}
-        projectPath={projectPath}
-        t={t}
-      />
-    );
-  }
-
   return (
-    <DetailEntryProvider
-      key={detail.scanVersion}
-      available={detail.hasDetail}
-      onOpen={detail.openDetail}
+    <DomainPageFrame
+      dimension="dependencies"
+      icon={<NavGlyph navId="deps" />}
+      detail={detail}
+      renderDetail={(report) => (
+        <DependencyReportView
+          report={report}
+          loading={loading}
+          queued={queued}
+          onCancel={cancel}
+          stopping={stopping}
+          onRescan={handleScan}
+          onCopyTyposquat={copyToAi}
+          onCopyAllTyposquat={copyAllToAi}
+          onBackHome={detail.backHome}
+          projectPath={projectPath}
+          t={t}
+        />
+      )}
     >
-      <DependencyEmptyState projectPath={projectPath} loading={loading} onScan={detail.startScan} />
-    </DetailEntryProvider>
+      <DetailEntryProvider
+        key={detail.scanVersion}
+        available={detail.hasDetail}
+        onOpen={detail.openDetail}
+      >
+        <DependencyEmptyState projectPath={projectPath} loading={loading} onScan={detail.startScan} />
+      </DetailEntryProvider>
+    </DomainPageFrame>
   );
 }

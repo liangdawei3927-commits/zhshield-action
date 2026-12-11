@@ -3,7 +3,7 @@ import { useT } from '../i18n';
 import type { AsyncScanActionProps } from './async-scan-props';
 import { DetailEntryProvider } from '../contexts/DetailEntryContext';
 import { DomainEmptyView } from '../components/business/DomainEmptyView';
-import { DomainReportShell } from '../components/business/domain-report-shell';
+import { DomainReportShell, domainRunProps } from '../components/business/domain-report-shell';
 import { scanRunProps, type ScanEmptyStateParams } from '../components/business/ScanEmptyState';
 import { type ReportStatCard } from '../components/business/ReportShell';
 import { FeatureIcon } from '../components/ui/Icons';
@@ -158,11 +158,7 @@ function GuardReportView({
       refreshKey={report}
       title={t('nav.guard')}
       actionLabel={t('page.guard.rejudge')}
-      onAction={onRescan}
-      loading={loading}
-      queued={queued}
-      onCancel={onCancel}
-      stopping={stopping}
+      {...domainRunProps({ onAction: onRescan, loading, queued, onCancel, stopping })}
       onBackHome={onBackHome}
       stats={stats}
     >

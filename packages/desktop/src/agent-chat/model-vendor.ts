@@ -194,6 +194,74 @@ export function latestFirst<T extends { id: string }>(items: readonly T[]): T[] 
 }
 
 /**
+ * 档位强弱关键词（「自动」档位排序的第二权重，见 {@link modelStrength}）。
+ *
+ * 用户 2026-12-08 的要求是「默认就是自动读取各家最新、最强的那个模型」：
+ * 代际号回答「最新」，这组词回答「同代里谁更强」。词表只收**广泛且稳定**的
+ * 命名（各家新旗舰起名一时一变，漏掉的按 0 分处理即可，不会把排序弄错）。
+ */
+const STRENGTH_WORDS: readonly (readonly [string, number])[] = [
+  ['fable', 60],
+  ['opus', 50],
+  ['max', 40],
+  ['ultra', 40],
+  ['pro', 30],
+  ['high', 30],
+  ['thinking', 15],
+  ['reason', 15],
+  ['codex', 15],
+];
+
+/** 轻量/快速档的减分：同代里它们永远不该被「自动」选中 */
+const WEAK_WORDS: readonly (readonly [string, number])[] = [
+  ['fast', -10],
+  ['mini', -25],
+  ['flash', -25],
+  ['lite', -25],
+  ['low', -25],
+  ['haiku', -25],
+  ['nano', -25],
+  ['small', -20],
+];
+
+/**
+ * 模型名的代际号：取第一个**独立的**版本段（`5` / `5.2` / `2.5`）。
+ *
+ * 与 {@link latestFirst} 的宽松取数不同，这里只认整段都是数字的 token：
+ * `flint-40b-free` 的 `40b` 是参数规模、`hy4-flash` 的 `4` 是产品代号，
+ * 都不是代际号 —— 混进来会让「自动」选中一个 40B 小模型。
+ * `5p3`（「p 代替小数点」，GLM 家规）与 `v4.1`（OpenCode 的 v 前缀写法）
+ * 先归一成标准写法再判定。
+ */
+function versionNumber(id: string): number {
+  const parts = bareModelName(id)
+    .split(/[-_]/)
+    .filter((part) => part !== '')
+    .map((part) => part.replace(/(\d)p(\d)/g, '$1.$2').replace(/^v(\d+(?:\.\d+)*)$/, '$1'));
+  const token = mergeVersionParts(parts).find((part) => VERSION_TOKEN.test(part));
+  if (!token) return 0;
+  const [major, minor = '0'] = token.split('.');
+  return Number.parseInt(major ?? '0', 10) * 100 + Number.parseInt(minor, 10);
+}
+
+/**
+ * 「最新最强」排序分：代际号为主键，强弱词为次键。
+ *
+ * 代际差一步就压过任何关键词加减（1000 vs ±100）：`gpt-6.1-sol` 这种
+ * 起名里没有历史关键词的新旗舰，也能稳稳压过上一代的 `gpt-5-codex`。
+ * 同代之内再由 `max / pro / codex` 与 `mini / flash / fast` 分出旗舰与轻量。
+ */
+export function modelStrength(id: string): number {
+  const parts = bareModelName(id)
+    .split(/[-_]/)
+    .filter((part) => part !== '');
+  let words = 0;
+  for (const [word, weight] of STRENGTH_WORDS) if (parts.includes(word)) words += weight;
+  for (const [word, weight] of WEAK_WORDS) if (parts.includes(word)) words += weight;
+  return versionNumber(id) * 1000 + words;
+}
+
+/**
  * 按该通道的口径收窄本机读到的模型名。
  *
  * - OpenCode → 只留免费档（用户明确要求「只显示免费的就行」）

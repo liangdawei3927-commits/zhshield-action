@@ -27,10 +27,36 @@ import type { McpTier } from '../mcp-tier';
 import { appendChatMessage } from '@zh/db';
 import { toChatMessage } from './chat-agents';
 import { failedContent } from './chat-round-failure';
+import { resolveAutoModel } from '../../src/agent-chat/model-catalog';
+import { discoverLocalModelsCached } from '../model-local-discovery';
 
 function isTimeoutFailure(error: string | undefined): boolean {
   if (typeof error !== 'string') return false;
   return error.includes('响应超时') || error.includes('ETIMEDOUT');
+}
+
+/**
+ * 本次发言实际传给 CLI 的模型名。
+ *
+ * - 用户显式选了档位 → 原样传（历史配置里清单外的值也照传，不能吞）。
+ * - 空值（「自动」档）→ **在这里解析成该家最新最强的具体模型**再传：
+ *   用户 2026-12-08 的要求是「默认就是系统自动读取最新、最强的那个」，
+ *   所以「自动」不是「什么都不传、随 CLI 心情」，而是同一份纯函数
+ *   （`resolveAutoModel`）在发言这一刻给出的答案 —— 与菜单、角标显示的
+ *   是同一口径，界面上看到的模型就是实际调用的模型。
+ *
+ * 解析不出（通道没有 --model 参数 / 本机与内置都读不到名字）时返回
+ * `undefined`：保持升级前「不传 --model」的行为，绝不乱传一个可能不存在的名字。
+ */
+async function effectiveModel(agent: ChatAgent): Promise<string | undefined> {
+  const explicit = (agent.model ?? '').trim();
+  if (explicit !== '') return explicit;
+  try {
+    const discovery = await discoverLocalModelsCached();
+    return resolveAutoModel(agent.provider, discovery[agent.provider] ?? [])?.value || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -145,10 +171,11 @@ function unsupportedChannel(agent: ChatAgent): ChannelRunResult {
  */
 async function invokeChannel(opts: SpeakOpts, channel: NonNullable<ReturnType<typeof getChannel>>): Promise<ChannelRunResult> {
   const { agent } = opts;
+  const model = await effectiveModel(agent);
   const call = (prompt: string, sid: string | null): Promise<ChannelRunResult> =>
     channel.run({
       prompt,
-      model: agent.model ?? undefined,
+      model,
       sessionId: sid,
       // 参谋传 workDir（独立档案目录），缺省才回落到项目路径。
       // 判定收在这一处：漏透传的后果是参谋能读到全部项目源码，且不报任何错。

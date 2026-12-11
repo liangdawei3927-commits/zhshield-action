@@ -22,6 +22,9 @@ export default defineConfig({
   test: {
     globals: true,
     include: ['src/__tests__/**/*.{test,spec}.{ts,tsx}'],
+    // 「自动」档发言前会解析模型名 → 真跑 `opencode models`（本机 15 秒）。
+    // 这一层把它换成常量桩，否则每个走 `runRound` 的文件都要白等一次（见文件头注释）
+    setupFiles: ['src/__tests__/setup-model-discovery.ts'],
     environment: 'node',
     pool: 'forks',
     maxWorkers,

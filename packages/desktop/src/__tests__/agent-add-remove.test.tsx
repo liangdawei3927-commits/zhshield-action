@@ -114,7 +114,7 @@ describe('AgentEditor：成员行布局与图标动作', () => {
   it('每行都能直接换模型：模型胶囊排在铅笔之前（2026-11-30 用户要求）', () => {
     const h = renderPanel();
     const duty = h.indexOf('Claude 的职责');
-    const chip = h.indexOf('aria-label="模型：跟随 CLI 默认，点击选择"');
+    const chip = h.indexOf('aria-label="模型：Fable，点击选择"');
     const pencil = h.indexOf('aria-label="编辑 Claude"');
     expect(duty).toBeGreaterThan(-1);
     expect(chip).toBeGreaterThan(duty);
@@ -250,7 +250,7 @@ describe('AgentForm：保存 / 收起靠右，且不提供厂商切换', () => {
     expect(label).not.toContain('<input');
     expect(label).not.toContain('如：Claude');
     expect(label).toContain('aria-haspopup="menu"');
-    expect(label).toContain('aria-label="模型：跟随 CLI 默认，点击选择"');
+    expect(label).toContain('aria-label="模型：Fable，点击选择"');
   });
 
   it('Agent名与一句话职责并成一行（同一个两列 grid）', () => {

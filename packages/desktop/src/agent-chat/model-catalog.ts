@@ -12,17 +12,31 @@
  * | Gemini | 只有 Google 自家档位 |
  * | Cursor | 只有 Cursor 自家档位（Composer） |
  * | OpenCode | **只有免费档**（`opencode models` 里名字带 `-free` 的与 `big-pickle`） |
- * | WorkBuddy | 国产档位全部显示（混元 / DeepSeek / 通义 / 智谱 / Kimi …） |
- * | DeepSeek | 只有它自己（`dsh headless` 没有 `--model`，只给「跟随 CLI 默认」） |
+ * | WorkBuddy | CLI 实测支持的国产档位（hy4 / DeepSeek / GLM / Kimi / MiniMax 的真实 ID，免费档优先） |
+ * | DeepSeek | 只有它自己（`dsh headless` 没有 `--model`，只给「自动（由 CLI 决定）」） |
  *
  * 之前那版把「本家 → 免费 → 其他厂商」三段全铺开，于是 Claude 的菜单里能看到
  * GPT、Gemini、Nemotron —— 用户看到的就是「一锅烩」。跨厂商段整段删掉：
  * 想看别家的模型，就换一个别家的 Agent。
  *
+ * ## 首项是「自动」，不是「默认」（2026-12-08 用户明确要求）
+ *
+ * 用户原话：不要写「默认」两个字 —— 用户不知道实际用的是哪个模型，
+ * 而且每出一代新旗舰都要手动改动一遍，「每次改的好烦」。
+ *
+ * 于是空值（首项）的语义改成 **自动跟随该家最新最强的模型**：
+ * - 菜单首项标签直接写出解析结果（`自动 · Opus 5.5 High`），重开菜单即为新答案；
+ * - 角标 / 触发器显示解析到的具体模型名（不再是「默认」两个字）；
+ * - 发言时主进程用同一份 {@link resolveAutoModel} 结果显式传 `--model`
+ *   （见 `electron/ipc/chat-round-speak.ts`），界面看到的 = 实际调用的。
+ *
+ * 「最新最强」的排序口径（代际号为主、max / pro / codex 与 mini / flash / fast
+ * 为次）在 `model-vendor.ts` 的 `modelStrength` 里，单测直接钉那里。
+ *
  * ## 静态清单只是兜底，真源是本机 CLI
  *
  * 静态项的取舍：
- * 1. 首项恒为「跟随 CLI 默认」（空值 → null，不传 `--model`），最安全；
+ * 1. 首项恒为空值（自动档），最安全；
  * 2. Claude 只放官方 alias（不带版本号）—— alias 本身永远指向最新版，
  *    这是唯一不会过期的写法；
  * 3. 其余各家只放**当前公开的族名**做快捷入口，具体版本靠运行时发现补齐。
@@ -32,7 +46,7 @@
  * 有新版本时自动出现在菜单顶部，不需要改代码。静态清单只为
  * 「CLI 不在 / 读不到」时兜底，两者由 {@link modelOptionsFor} 合并。
  *
- * 判「哪条算本家」「哪条免费」「哪个更新」的口径全在 `model-vendor.ts`，
+ * 判「哪条算本家」「哪条免费」「哪个更新」「哪个最强」的口径全在 `model-vendor.ts`，
  * 单测直接钉那里，本文件不重复实现一遍正则。
  *
  * ## 菜单只列档位，不写说明、不放自定义输入（2026-12-01 再次删减）
@@ -42,11 +56,17 @@
  * 清单外的模型名不再从这里输入（要换档位就去改该 CLI 自己的配置，
  * 那才是模型的真源；我们只负责把读到的名字摆出来）。
  */
-import { isFreeModel, latestFirst, modelDisplayName, narrowToOwnVendor } from './model-vendor';
+import {
+  isFreeModel,
+  latestFirst,
+  modelDisplayName,
+  modelStrength,
+  narrowToOwnVendor,
+} from './model-vendor';
 import { providerDisplayName } from './provider-catalog';
 
 export interface ModelOption {
-  /** 写进 CLI 的 model 字符串；'' 表示跟随 CLI 默认 */
+  /** 写进 CLI 的 model 字符串；'' 表示「自动」——发言时解析为该家最新最强的模型 */
   value: string;
   /** 菜单显示名 */
   label: string;
@@ -62,11 +82,14 @@ export interface ModelOption {
 
 /** 菜单里已经没有「段」的概念了：只剩本家的这几个档位（见文件头） */
 
-/** 首项恒在：跟随 CLI 默认，不动用 --model */
+/** 没有 `--model` 参数的通道：解析不出档位，只能如实说「模型由 CLI 自己决定」 */
+const AUTO_CLI_FALLBACK_LABEL = '自动（由 CLI 决定）';
+
+/** 兜底的首项（通道不支持指定模型 / 候选为空时用它） */
 const CLI_DEFAULT: ModelOption = {
   value: '',
-  label: '跟随 CLI 默认',
-  hint: '不指定模型，由该 CLI 当前配置决定（推荐）',
+  label: AUTO_CLI_FALLBACK_LABEL,
+  hint: '该通道没有 --model 参数，模型随 CLI 自己的配置走',
 };
 
 /**
@@ -132,30 +155,48 @@ const BUILTIN_MODELS: Readonly<Record<string, readonly ModelOption[]>> = {
     { value: 'composer-2.5-fast', label: 'Composer 2.5 Fast', hint: 'Composer 快速档' },
     { value: 'composer-2.5', label: 'Composer 2.5', hint: 'Composer 标准档；长任务更稳' },
   ],
-  // WorkBuddy（腾讯 CodeBuddy）：国产族全部显示。这里放的是族名做快捷入口，
-  // 精确型号（如 deepseek-v3.2、hunyuan-turbos）由运行时发现从本机配置补齐。
+  // WorkBuddy（腾讯 CodeBuddy Code CLI）：必须放 CLI 真正接受的**精确 ID**，
+  // 不能放族名（hunyuan / deepseek / qwen / glm / kimi 这类）。
+  // 2026-12-11 实机事故：族名被「自动」档选中后原样传给 `--model hunyuan`，
+  // CLI 直接报 `400 model [hunyuan] service info not found`（支持列表见该文件头
+  // 与 workbuddy.ts 注释：hy4std / hy4flash-free / hy4flash / minimax-m4 /
+  // deepseek-v4.1-flash / glm-5.4 / kimi-k3.1-pro …）。族名只用于「本机读到的
+  // 模型」归类（model-vendor.ts 的 DOMESTIC_FAMILIES），绝不作为可执行 ID。
+  // 免费档 hy4flash-free 排首位，确保「自动」档解析到免费且合法的模型。
   workbuddy: [
-    { value: 'hunyuan', label: '混元', hint: '腾讯混元；具体型号由 CLI 解析' },
-    { value: 'deepseek', label: 'DeepSeek', hint: '国产档；具体型号由 CLI 解析' },
-    { value: 'qwen', label: '通义千问', hint: '阿里通义；具体型号由 CLI 解析' },
-    { value: 'glm', label: '智谱 GLM', hint: '智谱；具体型号由 CLI 解析' },
-    { value: 'kimi', label: 'Kimi', hint: '月之暗面；具体型号由 CLI 解析' },
+    {
+      value: 'hy4flash-free',
+      label: 'Hy4 Flash Free',
+      hint: '腾讯混元 Hy4 Flash 免费档；成本恒为 0，实测默认可跑',
+      free: true,
+    },
+    { value: 'hy4std', label: 'Hy4 Std', hint: '腾讯混元 Hy4 标准档' },
+    { value: 'hy4flash', label: 'Hy4 Flash', hint: '腾讯混元 Hy4 Flash' },
+    { value: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', hint: 'DeepSeek 快速档' },
+    { value: 'glm-5.4', label: 'GLM 5.4', hint: '智谱 GLM 最新档' },
+    { value: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro', hint: '月之暗面 Kimi 旗舰档' },
+    { value: 'minimax-m4', label: 'MiniMax M4', hint: 'MiniMax 旗舰档' },
   ],
-  // DeepSeek 只有「跟随 CLI 默认」：`dsh headless` 没有 `--model` 参数
+  // DeepSeek 只有「自动（由 CLI 决定）」：`dsh headless` 没有 `--model` 参数
   // （实测直接报 unknown option），模型属于 profile 里的 agent-default-model。
   // 列出档位等于给一个按下去必然无效的按钮。
   deepseek: [],
-  // GLM（智谱）：本地 OpenAI 兼容代理实测可用的档位。真端点下换个真实 id 即可
-  // （模型名务必取自端点 /models，别凭印象写 —— 不存在的名字会 200 静默回落）。
+  // GLM（智谱）：直连官方 open.bigmodel.cn 的**永久免费**档（2026-12-12 实测）。
+  // 旧清单里的 glm-5p3-max / glm-5p3-high / glm-5.2-max 是本地 9182 网关编造的
+  // 模型名，真端点一律 400「模型不存在」；新建群走「自动」档挑中它们就发言失败。
+  // 现在换成官方定价页标注免费的真实 id，并显式标 free —— 智谱免费档名不带
+  // `-free` 后缀，isFreeModel() 认不出来，必须靠 option.free 让自动档优先免费。
+  // 免费清单随官方调整（2026-12-01 刚变过），改这里前先核定价页：
+  // https://open.bigmodel.cn/pricing
   glm: [
-    { value: 'glm-5p3-max', label: 'GLM 5.3 Max', hint: '智谱最新最大档' },
-    { value: 'glm-5p3-high', label: 'GLM 5.3 High', hint: '高配档' },
-    { value: 'glm-5.2-max', label: 'GLM 5.2 Max', hint: '上一代旗舰' },
+    { value: 'glm-4.7-flash', label: 'GLM 4.7 Flash', hint: '永久免费；200K 上下文、输入输出 ¥0', free: true },
+    { value: 'glm-4-flash-250414', label: 'GLM 4 Flash', hint: '永久免费；高频轻任务最稳', free: true },
+    { value: 'glm-z1-flash', label: 'GLM Z1 Flash', hint: '永久免费；推理档，多步思考', free: true },
   ],
 };
 
 /**
- * 菜单里最多几个档位（不含「跟随 CLI 默认」）。
+ * 菜单里最多几个档位（不含「自动」首项）。
  *
  * 「最新几个」的「几个」就是它：`opencode models` 一次能吐出几十条，
  * 全铺开又回到靠滚动找模型的老问题。取 8 是 2026-12-01 调整后的口径 ——
@@ -206,7 +247,60 @@ function discoveredOptions(provider: string, discovered: readonly string[]): Mod
 }
 
 /**
- * 某厂商的菜单项：本机读到的（新→旧）在前，内置兜底在后，总共不超过 {@link NATIVE_CAP} 条。
+ * 「自动」档位解析到的模型：该家**最新最强**的那一个。
+ *
+ * 候选 = 本机读到的（排前面，是这台机器上真实存在的名字）+ 内置兜底（CLI
+ * 没装 / 读不到时仍有个答案）。排序口径见 `model-vendor.ts` 的 `modelStrength`：
+ * 代际号为主、`max / pro / codex` 与 `mini / flash / fast` 为次。
+ *
+ * 解析不出时返回 `null` —— 调用方据此显示「自动（由 CLI 决定）」，
+ * 发言时也不传 `--model`（与升级前的行为一致，绝不因为探测失败而乱传模型名）。
+ */
+export function resolveAutoModel(
+  provider: string,
+  discovered: readonly string[] = [],
+): ModelOption | null {
+  if (!providerSupportsModel(provider)) return null;
+  const seen = new Set<string>(['']);
+  const candidates = takeFresh(
+    [...discoveredOptions(provider, discovered), ...(BUILTIN_MODELS[provider] ?? [])],
+    seen,
+  );
+  if (candidates.length === 0) return null;
+  // 免费档优先（2026-12-11 用户明确要求 WorkBuddy 走免费 hy4flash）：
+  // 有免费档时「自动」只在免费档里挑，否则 WorkBuddy 会按 modelStrength 落到
+  // 收费的 glm-5.4。Claude / Codex / Gemini / Cursor / GLM 没有免费档，行为不变；
+  // OpenCode 全是免费档，过滤后等价。
+  const pool = candidates.filter((option) => option.free === true);
+  const ranking = pool.length > 0 ? pool : candidates;
+  let best = ranking[0]!;
+  for (const option of ranking.slice(1)) {
+    if (modelStrength(option.value) > modelStrength(best.value)) best = option;
+  }
+  return best;
+}
+
+/**
+ * 菜单首项的「自动」档：值恒为空串，**语义是自动跟随该家最新最强的模型**。
+ *
+ * 2026-12-08 用户明确要求：不要再写成「默认」两个字 —— 用户看不到实际用的
+ * 是哪一个模型，而且每出一代新旗舰都要手动改一遍。现在这一项会把解析结果
+ * 直接写进标签（`自动 · Opus 5.5 High`），重开菜单就是新的答案；
+ * 发言时由主进程按同一份解析结果传给 CLI，选它不需要用户再动一根手指。
+ */
+function autoOption(provider: string, discovered: readonly string[]): ModelOption {
+  const best = resolveAutoModel(provider, discovered);
+  if (!best) return CLI_DEFAULT;
+  return {
+    value: '',
+    label: `自动 · ${best.label}`,
+    hint: `自动跟随该家最新最强的模型；当前解析为 ${best.label}，有更新时自动切换`,
+  };
+}
+
+/**
+ * 某厂商的菜单项：首项是「自动」档，其后本机读到的（新→旧）在前、
+ * 内置兜底在后，总共不超过 {@link NATIVE_CAP} 条。
  *
  * `discovered` 为空（CLI 没装 / 读不到 / 尚未探测）时，菜单就是内置清单 ——
  * 界面永远不会因为「探测还没回来」而空白。
@@ -223,12 +317,12 @@ export function modelOptionsFor(
     ...takeFresh(discoveredOptions(provider, discovered), seen),
     ...takeFresh(builtin, seen),
   ];
-  return [CLI_DEFAULT, ...merged.slice(0, NATIVE_CAP)];
+  return [autoOption(provider, discovered), ...merged.slice(0, NATIVE_CAP)];
 }
 
 /**
  * 触发按钮上显示的文字：
- * - 空值 → 「跟随 CLI 默认」
+ * - 空值（「自动」档）→ 解析到的**具体模型名**；解析不出才退回「自动（由 CLI 决定）」
  * - 命中清单（本机读到的 / 内置兜底）→ 用清单里的中文 label
  * - 清单外的值（历史配置 / 用户在 CLI 里配的）→ 原样回显，不能吞掉
  */
@@ -237,6 +331,6 @@ export function displayModelName(
   value: string,
   discovered: readonly string[] = [],
 ): string {
-  if (value.trim() === '') return CLI_DEFAULT.label;
+  if (value.trim() === '') return resolveAutoModel(provider, discovered)?.label ?? CLI_DEFAULT.label;
   return modelOptionsFor(provider, discovered).find((option) => option.value === value)?.label ?? value;
 }

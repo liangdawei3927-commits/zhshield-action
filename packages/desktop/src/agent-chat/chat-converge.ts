@@ -37,14 +37,16 @@ export interface ConvergenceVerdict {
  * 让模型自由发挥会导致判定时灵时不灵 —— 那比不判定更糟。
  */
 export function buildJudgePrompt(opts: {
-  mode: 'debate' | 'rebut';
+  mode: 'exchange' | 'debate' | 'rebut';
   /** 本轮各家发言的正文（已剔除失败占位） */
   statements: readonly string[];
 }): string {
   const rule =
-    opts.mode === 'debate'
-      ? '判断这些发言里是否出现了**新的**达标漏洞：点名了具体主张、说清了失效机制、给了反例/数据/可复现场景。'
-      : '判断这些发言里是否出现了**新的**证伪路径：指明了用什么数据或场景能推翻某条主张、且该路径可复现。';
+    opts.mode === 'exchange'
+      ? '判断这些发言里是否仍然存在**会改变结论**的新问题或新分歧；只是复述、附和、换措辞不算。'
+      : opts.mode === 'debate'
+        ? '判断这些发言里是否出现了**新的**达标漏洞：点名了具体主张、说清了失效机制、给了反例/数据/可复现场景。'
+        : '判断这些发言里是否出现了**新的**证伪路径：指明了用什么数据或场景能推翻某条主张、且该路径可复现。';
   return [
     '你是一场多模型讨论的中立判定员，不参与论证，也不表态支持任何一方。',
     rule,
@@ -95,9 +97,14 @@ export function shouldStopByConvergence(consecutiveNoNew: number): boolean {
   return consecutiveNoNew >= 2;
 }
 
-/** 判定者只在这种模式下才有意义：交流一轮即止，不需要它 */
+/**
+ * 三个讨论档都需要收敛判定。
+ *
+ * 交流档原先「一轮即止」不需要它；取消轮数上限后，交流也必须有一个
+ * 确定性的收尾信号，否则它会一直续到预算或用户点停止。
+ */
 export function needsConvergenceJudge(mode: string | undefined): boolean {
-  return mode === 'debate' || mode === 'rebut';
+  return mode === 'exchange' || mode === 'debate' || mode === 'rebut';
 }
 
 /** 从本轮结果里取可判定的发言正文（便于调用方少写一层 map） */

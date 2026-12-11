@@ -106,4 +106,28 @@ describe('门禁 / 巡检入口 — 装配同源', () => {
     expect(src).toContain("status === 'unavailable'");
     expect(src).toContain("status === 'skipped'");
   });
+
+  it('自动流水线的交接收口必须走自动循环（不能只跑一轮就收工）', () => {
+    // 2026-12-08 现场：讨论收敛后自动开了流水线，执行者交接给审查者后
+    // `handleConfirmHandoff` 只跑一轮就 run-end，用户以为修复完了，
+    // 实际执行者连一行代码都没改。自动档必须接力到验收通过或打转刹车。
+    const src = read('ipc/chat-handoff-ipc.ts');
+    expect(src, '必须识别「流水线 + 自动档」的交接').toContain(
+      "c.mode === 'pipeline' && c.permission === 'auto'",
+    );
+    expect(src, '自动交接必须交给自动循环驱动').toContain('runAutoPipelineLoop');
+    expect(src, '自动循环复用 runAutoDiscussion（预算/打转/验收三条收尾）').toContain(
+      'runAutoDiscussion',
+    );
+  });
+
+  it('自动转流水线的任务必须显式撤销核实轮的只读约束', () => {
+    // 核实群的首条用户提示词写着「只核实，不改文件」，它会一直留在会话上下文里；
+    // 只追加「自动转修复」而不说旧约束失效，执行者会继续按只读办（2026-12-08 现场）
+    const src = read('ipc/chat-send-round.ts');
+    expect(src).toContain('只核实，不改文件');
+    expect(src).toContain('现已失效');
+    // 验收范围也要写死：提交 / 推送不属于自动流水线的验收条件
+    expect(src).toContain('提交、推送、安装依赖等仓库状态操作');
+  });
 });

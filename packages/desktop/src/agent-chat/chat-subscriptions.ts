@@ -11,12 +11,14 @@ import type {
   RoundInfo,
   WriteLedgerState,
 } from './chat-contract';
-import type { ChatMessage } from './chat-core';
+import type { ChatMessage, ChatPermission } from './chat-core';
+import type { ChatSessionMode } from './chat-session-mode';
 import type { HandoffProposal } from './chat-handoff';
 import type { ProfileProposal } from './chat-profile';
 import type { OrderProposal } from './chat-order';
-import { applyChatEvent, eventViewScope, type ProgressMap, type TodoMap } from './chat-events';
+import { applyChatEvent, eventViewScope, type EventSink, type ProgressMap, type TodoMap } from './chat-events';
 import type { AgentStatusMap } from './agent-status';
+import type { DiscussionState } from './discussion-contract';
 
 /** 流式正文表：agentKey → 当前未完成的那段文字（与 chat-logic 的 StreamingMap 同构） */
 type StreamingMap = Record<string, string>;
@@ -46,10 +48,16 @@ export interface ChatSubscriptionDeps {
   setStreaming: React.Dispatch<React.SetStateAction<StreamingMap>>;
   setThinking: React.Dispatch<React.SetStateAction<{ key: string; name: string } | null>>;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
+  /** 讨论三态累积（M1，仍不显示） */
+  setDiscussion: (fn: (prev: DiscussionState) => DiscussionState) => void;
   setTotalCost: React.Dispatch<React.SetStateAction<number>>;
   setTotalTokens: React.Dispatch<React.SetStateAction<number>>;
   setRunning: (v: boolean) => void;
   setError: (v: string | null) => void;
+  /** 同步主进程自动改过的模式档（辩论升反驳 / 收敛转流水线） */
+  setMode?: (m: ChatSessionMode) => void;
+  /** 同步主进程自动抬升的权限档（转流水线时抬到自动） */
+  setPermission?: (p: ChatPermission) => void;
   /** 过程提示（能力正常降级，与 error 分开渲染） */
   setNotice: (v: string | null) => void;
   /** 本轮改动账本；null 表示没有可撤销的轮次 */
@@ -236,29 +244,39 @@ export function useChannelProbe(
   };
 }
 
+/** 把订阅依赖装配成事件写入器（hook 与回调共用，避免在 effect 里摊开一整张表） */
+function sinkOf(deps: ChatSubscriptionDeps): EventSink {
+  return {
+    setStreaming: deps.setStreaming,
+    setThinking: deps.setThinking,
+    appendMessage: (m) => deps.setMessages((prev) => [...prev, m]),
+    setDiscussion: deps.setDiscussion,
+    addCost: (delta) => deps.setTotalCost((c) => c + delta),
+    addTokens: (delta) => deps.setTotalTokens((c) => c + delta),
+    setRunning: deps.setRunning,
+    setError: deps.setError,
+    setMode: deps.setMode,
+    setPermission: deps.setPermission,
+    setNotice: deps.setNotice,
+    setWriteLedger: deps.setWriteLedger,
+    setRoundInfo: deps.setRoundInfo,
+    setToolProgress: deps.setToolProgress,
+    setTodos: deps.setTodos,
+    setHandoff: deps.setHandoff,
+    setProfileProposal: deps.setProfileProposal,
+    setOrder: deps.setOrder,
+    setAgentStatus: deps.setAgentStatus,
+    reloadSessions: () => void deps.loadSessions(),
+  };
+}
+
 /** 事件订阅：所有进展走推送，不轮询 */
 export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
-  const {
-    getBridge,
-    activeIdRef,
-    setStreaming,
-    setThinking,
-    setMessages,
-    setTotalCost,
-    setTotalTokens,
-    setRunning,
-    setError,
-    setNotice,
-    setWriteLedger,
-    setRoundInfo,
-    setToolProgress,
-    setTodos,
-    setHandoff,
-    setProfileProposal,
-    setOrder,
-    setAgentStatus,
-    loadSessions,
-  } = deps;
+  const { getBridge, activeIdRef, loadSessions } = deps;
+  // 回调里读最新的写入器集合：订阅只在桥 / 会话切换时重挂，
+  // 不必因为某个 setter 换了引用就退订重订（那些 setter 本身是稳定的）。
+  const depsRef = useRef(deps);
+  depsRef.current = deps;
 
   useEffect(() => {
     const bridge = getBridge();
@@ -274,40 +292,7 @@ export function useChatEventSubscription(deps: ChatSubscriptionDeps): void {
         return;
       }
       if (scope === 'ignore') return;
-      applyChatEvent(event, {
-        setStreaming,
-        setThinking,
-        appendMessage: (m) => setMessages((prev) => [...prev, m]),
-        addCost: (delta) => setTotalCost((c) => c + delta),
-        addTokens: (delta) => setTotalTokens((c) => c + delta),
-        setRunning,
-        setError,
-        setNotice,
-        setWriteLedger,
-        setRoundInfo,
-        setToolProgress,
-        setTodos,
-        setHandoff,
-        setProfileProposal,
-        setOrder,
-        setAgentStatus,
-        reloadSessions: () => void loadSessions(),
-      });
+      applyChatEvent(event, sinkOf(depsRef.current));
     });
-  }, [
-    getBridge,
-    activeIdRef,
-    loadSessions,
-    setStreaming,
-    setThinking,
-    setMessages,
-    setTotalCost,
-    setTotalTokens,
-    setRunning,
-    setError,
-    setNotice,
-    setWriteLedger,
-    setRoundInfo,
-    setAgentStatus,
-  ]);
+  }, [getBridge, activeIdRef, loadSessions]);
 }

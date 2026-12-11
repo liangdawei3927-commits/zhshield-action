@@ -62,8 +62,23 @@ import {
  * 一条：平时是 6px 圆点，鼠标停在附近时按距离阶梯展开成小长条。
  *
  * `shrink-0` 与 Cursor 一致 —— 少了它，flex 会把刚算好的宽度挤回去，阶梯就没了。
- * 悬停的那条额外在左侧浮出「时间 + 正文」小标签，对应 Cursor 截图里那排小药丸。
- * 只给悬停那条，否则 40 条发言会同时糊满屏幕。
+ *
+ * ## 悬停浮出的内容卡片（2026-12-07 用户要求放大、可点）
+ *
+ * 悬停的那条在左侧浮出「时间 + 正文」卡片。初版是 11px 字号的单行小药丸，
+ * 用户反馈「卡片有点小、文字太小」，且「只能点圆点才能跳转，点卡片没反应」
+ * —— 卡片当时是 `pointer-events-none`，纯粹是装饰。现在三件事一起改：
+ *
+ * - **放大**：正文升到 13px、最多三行（`line-clamp-3`），卡片加内边距与圆角；
+ * - **整卡可点**：卡片改为内层按钮的子元素 —— 点卡片与点圆点走同一个
+ *   `jumpToMessage`，不需要用户先去对准 6px 的点；
+ * - **不设间隙**：卡片 `right-full` 紧贴长条，不再留 `mr-2` 的空档。那 8px
+ *   空档会让鼠标在「条 → 卡」的半路上离开整列的命中区，hover 当场丢失，
+ *   卡片还没碰到就消失了 —— 可点的卡必须和条连成一片。
+ *
+ * 卡片上还要 `stopPropagation` 掉 `pointermove`：卡片比 12px 的点间距高得多，
+ * 指针在卡片里上下挪时，若让事件冒泡到整列，纵坐标会被反算成相邻的第 ±3 条，
+ * 卡片当场换人闪走。冻结索引后，卡片在自己身上怎么挪都稳。
  */
 function NavBar({
   anchor,
@@ -86,15 +101,9 @@ function NavBar({
       className="absolute right-0 top-0 flex -translate-y-1/2 items-center justify-end"
       style={{ top: topExpr(anchor.offset) }}
     >
-      {isHovered && (
-        <span
-          role="tooltip"
-          className="pointer-events-none absolute right-full mr-2 flex max-w-[240px] items-baseline gap-1.5 whitespace-nowrap rounded-full border border-brand-200 bg-brand-50 px-2 py-0.5 text-brand-700 shadow-sm"
-        >
-          <span className="shrink-0 text-[10px] tabular-nums opacity-70">{anchor.stamp}</span>
-          <span className="truncate text-[11px] font-medium">{anchor.preview}</span>
-        </span>
-      )}
+      {/* 卡片放进按钮里（2026-12-07）：点卡片与点长条是同一次点击 —— 用户
+          不需要先对准 6px 的圆点。`relative` 供卡片的 `right-full` 定位到
+          按钮左缘（即长条左缘），两者间不留空档，hover 不会在途中丢失。 */}
       <button
         type="button"
         onClick={() => jumpToMessage(anchor.id)}
@@ -104,8 +113,22 @@ function NavBar({
         aria-current={anchor.isLatest ? 'true' : undefined}
         data-nav-dot={anchor.ordinal}
         data-nav-w={w}
-        className="pointer-events-auto flex h-4 cursor-pointer items-center justify-end border-none bg-transparent p-0"
+        className="relative pointer-events-auto flex h-4 cursor-pointer items-center justify-end border-none bg-transparent p-0"
       >
+        {isHovered && (
+          <span
+            role="tooltip"
+            /* 冻结整列的纵坐标反算：卡片比点间距高得多，不拦冒泡会被算成
+               相邻条，卡片在指针停留期间闪换内容（见文件头注释）。 */
+            onPointerMove={(e) => e.stopPropagation()}
+            className="absolute right-full top-1/2 flex w-max max-w-[340px] -translate-y-1/2 flex-col items-start gap-0.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-left text-brand-700 shadow-md"
+          >
+            <span className="text-[11px] tabular-nums opacity-70">{anchor.stamp}</span>
+            <span className="line-clamp-3 break-words text-[13px] font-medium leading-relaxed">
+              {anchor.preview}
+            </span>
+          </span>
+        )}
         <span
           aria-hidden="true"
           data-nav-shape={anchor.isLatest ? 'latest' : 'past'}

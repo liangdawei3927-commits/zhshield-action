@@ -55,7 +55,7 @@ function seedRound(roundId: string, anchor: number, roundSeq = 1): void {
     roundId,
     sessionId: 's1',
     roundSeq,
-    mode: 'execute',
+    mode: 'pipeline',
     status: 'done',
     userMessageId: anchor,
   });

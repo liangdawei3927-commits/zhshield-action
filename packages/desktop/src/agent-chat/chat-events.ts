@@ -5,7 +5,8 @@
  * 239 行的巨型闭包（重构门禁实测复杂度 28，阈值 15）。
  * 拆出来后每类事件的处理规则独立可读，也便于单独断言。
  */
-import type { ChatAgent, ChatMessage } from './chat-core';
+import type { ChatAgent, ChatMessage, ChatPermission } from './chat-core';
+import type { ChatSessionMode } from './chat-session-mode';
 import type {
   ChatEventPayload,
   RoundInfo,
@@ -17,7 +18,6 @@ import type { HandoffProposal } from './chat-handoff';
 import type { ProfileProposal } from './chat-profile';
 import type { OrderProposal } from './chat-order';
 import type { StreamingMap } from './chat-logic';
-import { CHAT_MAX_ROUNDS } from './chat-session-mode';
 import {
   leaveWorking,
   markFinished,
@@ -27,6 +27,9 @@ import {
   touchAgent,
   type AgentStatusMap,
 } from './agent-status';
+import type { DiscussionState } from './discussion-contract';
+import { parseSignals } from './discussion-parse';
+import { reduceDiscussion } from './discussion-state';
 
 /** 事件处理所需的状态写入器 */
 export interface EventSink {
@@ -40,9 +43,26 @@ export interface EventSink {
    */
   setThinking: (v: React.SetStateAction<{ key: string; name: string } | null>) => void;
   appendMessage: (m: ChatMessage) => void;
+  /**
+   * 讨论三态累积（M1，仍不显示）。
+   *
+   * 可选：只有生产端那一处 sink 提供；老测试 sink 不提供也不影响 ——
+   * 「为一条消息加派生量，不改既有调用方」（承 25 号稿纪律）。
+   */
+  setDiscussion?: (fn: (prev: DiscussionState) => DiscussionState) => void;
   addCost: (delta: number) => void;
   addTokens: (delta: number) => void;
   setRunning: (v: boolean) => void;
+  /**
+   * 同步输入区的模式 / 权限档（可选）。
+   *
+   * 主进程会**自己**改档：辩论升反驳、讨论收敛后转流水线并把权限抬到自动。
+   * 不同步的话，顶部徽标已是「流水线」，底部胶囊还停在「交流」，用户下一条
+   * 消息会带着旧档位发出去，把自动流水线悄悄降回讨论（2026-12-08 现场）。
+   * 标成可选是为了不逼既有测试 sink 补桩 —— 与 `setDiscussion` 同一条纪律。
+   */
+  setMode?: (m: ChatSessionMode) => void;
+  setPermission?: (p: ChatPermission) => void;
   setError: (msg: string | null) => void;
   reloadSessions: () => void;
   /** 本轮改动账本；null 表示当前没有可撤销的轮次 */
@@ -123,6 +143,49 @@ function dropStreaming(prev: StreamingMap, key: string): StreamingMap {
 }
 
 /**
+ * 被动挂载类事件：只把载荷挂到对应状态槽，不改运行态。
+ *
+ * - `handoff-proposed`：只落提案，不自动开轮（确认动作在用户点按钮之后；
+ *   自动模式不产生这条事件，主进程直接开确认轮）；
+ * - `profile-proposal`：确认后主进程才写档案，自动续跑不为它停下；
+ * - `staff-order`：只挂横幅供复制带走，不跨群派发（签发权在用户手里）；
+ * - `notice`：降级提示只是告知，**不碰 running / streaming / agentStatus** ——
+ *   把它当成故障收尾会打断正在进行的输出。
+ */
+function applyMountedEvent(e: ChatEventPayload, sink: EventSink): void {
+  switch (e.type) {
+    case 'handoff-proposed':
+      sink.setHandoff(e.proposal ?? null);
+      return;
+    case 'profile-proposal':
+      sink.setProfileProposal(e.profileProposal ?? null);
+      return;
+    case 'staff-order':
+      sink.setOrder(e.order ?? null);
+      return;
+    default:
+      sink.setNotice(e.message ?? null);
+  }
+}
+
+/**
+ * 主进程自动改档：把输入区的模式 / 权限胶囊同步到实际下发的档位。
+ *
+ * - `mode-escalated`（辩论 → 反驳）：另有被动提示，非故障；
+ * - `mode-changed`（讨论收敛 → 流水线）：只做状态同步，转流水线自己会发 notice，
+ *   两句话叠在一条通知里反而看不清。
+ */
+function applyModeEvent(e: ChatEventPayload, sink: EventSink): void {
+  if (e.type === 'mode-escalated') {
+    sink.setMode?.(e.mode ?? 'rebut');
+    sink.setNotice('已自动升级：本轮出现真分歧，后续轮改为严格证伪（只找漏洞）。');
+    return;
+  }
+  if (e.mode) sink.setMode?.(e.mode);
+  if (e.permission) sink.setPermission?.(e.permission);
+}
+
+/**
  * 处理一条群聊事件。
  *
  * 关键：**流式内容与正式消息是两套状态**。
@@ -135,7 +198,8 @@ function dropStreaming(prev: StreamingMap, key: string): StreamingMap {
 export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
   switch (e.type) {
     case 'agent-start':
-      handleAgentStart(e, sink);
+    case 'agent-done':
+      handleAgentLifecycle(e, sink);
       return;
     case 'agent-delta':
       sink.setStreaming((prev) => ({ ...prev, [e.agentKey ?? '']: e.text ?? '' }));
@@ -143,64 +207,45 @@ export function applyChatEvent(e: ChatEventPayload, sink: EventSink): void {
       // 「暂无响应」，哪怕流一直没断（用户 2026-12-02 报障）
       sink.setAgentStatus((prev) => touchAgent(prev, e.agentKey ?? ''));
       return;
-    case 'agent-done':
-      handleAgentDone(e, sink);
-      return;
+    // agent-done 与 agent-start 合并在上面处理（同一段发言的开始 / 收尾）
     case 'round-phase':
       handleRoundPhase(e, sink);
       return;
     case 'run-start':
-      // 整场讨论开始：确认交接、自动续跑等不由用户发送发起的轮次，
-      // 运行态只能靠这条事件置回 true（否则暂停 / 收束按钮整段不可见）
-      sink.setRunning(true);
-      return;
     case 'run-end':
-      // 整场结束才清运行态：round-done 是每轮都发的，用它清会让续跑
-      // 期间的停止入口消失（见 chat-events-type.ts 的 run-start 注释）
-      sink.setRunning(false);
+      // 整场讨论的起止共用一个运行态槽：确认交接、自动续跑等不由用户发送
+      // 发起的轮次靠它把暂停 / 收束按钮放回输入框；round-done 是每轮都发的，
+      // 用它清会让续跑期间的停止入口消失。
+      sink.setRunning(e.type === 'run-start');
       return;
     case 'round-done':
       handleRoundDone(e, sink);
       return;
-    case 'write-ledger':
-      handleWriteLedger(e, sink);
-      return;
     case 'handoff-proposed':
-      // 只落提案，不自动开轮：确认动作在用户点按钮之后（见 chat:confirmHandoff）。
-      // 自动模式不产生这条事件 —— 主进程直接开确认轮（见 chat.ts 的 autoHandoff）。
-      sink.setHandoff(e.proposal ?? null);
-      return;
     case 'profile-proposal':
-      // 只挂提案：确认后主进程才写档案；自动续跑不为它停下
-      sink.setProfileProposal(e.profileProposal ?? null);
-      return;
     case 'staff-order':
-      // 拟令：只挂横幅供复制带走；不跨群派发，签发权在用户手里
-      sink.setOrder(e.order ?? null);
-      return;
     case 'notice':
-      // 不碰 running / streaming / agentStatus：降级提示只是告知，
-      // 这一轮还在正常跑，把它当成故障收尾会打断正在进行的输出。
-      sink.setNotice(e.message ?? null);
+      applyMountedEvent(e, sink);
       return;
-    case 'error':
-      handleError(e, sink);
+    case 'mode-escalated':
+    case 'mode-changed':
+      applyModeEvent(e, sink);
       return;
     default:
-      // 执行过程事件（工具开始 / 结果 / 待办清单）：归一组处理，把分派表里
-      // 的空间留给用户与轮次级关键事件（整场运行事件加入后这里曾超复杂度门禁）
-      handleExecutorProgress(e, sink);
+      // 其余事件（执行过程 / 写文件账本 / 错误）：归一组处理，把分派表里的
+      // 空间留给用户与轮次级关键事件（整场运行事件加入后这里曾超复杂度门禁）
+      handleSecondaryEvent(e, sink);
       return;
   }
 }
 
 /**
- * 执行过程事件：工具开始 / 工具结果 / 待办清单。
+ * 次级事件：执行过程（工具开始 / 结果 / 待办）、写文件账本、错误。
  *
- * 三者都是「执行者在动手」的证据，与轮次推进无关，由 `applyChatEvent` 的
- * default 分派到这里 —— 分派表只留需要一眼看见的关键事件，圈复杂度也守住阈值。
+ * 由 `applyChatEvent` 的 default 分派到这里 —— 分派表只留需要一眼看见的
+ * 关键事件，圈复杂度也守住阈值。
  */
-function handleExecutorProgress(e: ChatEventPayload, sink: EventSink): void {
+function handleSecondaryEvent(e: ChatEventPayload, sink: EventSink): void {
   switch (e.type) {
     case 'tool-progress':
       handleToolProgress(e, sink);
@@ -214,9 +259,21 @@ function handleExecutorProgress(e: ChatEventPayload, sink: EventSink): void {
       // 重写清单也是它还在推进的证据：执行档长时间不吐正文时，靠这类事件续命
       sink.setAgentStatus((prev) => touchAgent(prev, e.agentKey ?? ''));
       return;
+    case 'write-ledger':
+      handleWriteLedger(e, sink);
+      return;
+    case 'error':
+      handleError(e, sink);
+      return;
     default:
       return;
   }
+}
+
+/** 一段发言的开始 / 收尾共用一个入口（合并 case，避免主 switch 继续膨胀） */
+function handleAgentLifecycle(e: ChatEventPayload, sink: EventSink): void {
+  if (e.type === 'agent-start') handleAgentStart(e, sink);
+  else handleAgentDone(e, sink);
 }
 
 /** 某家开口了：挂上「正在思考」的气泡，并给它开一个空的流式缓冲 */
@@ -236,7 +293,8 @@ function handleAgentDone(e: ChatEventPayload, sink: EventSink): void {
   // 另一家的「正在思考」会凭空消失，看起来像它被中止了
   sink.setThinking((cur) => (cur !== null && cur.key === key ? null : cur));
   sink.setStreaming((prev) => dropStreaming(prev, key));
-  // 库 id 优先、缺字段退回临时 id；同一条 id 既给气泡，也用于回看与撤回对齐。
+  // 库 id 优先、缺字段退回临时 id；同一条 id 既给气泡、也作讨论主张的 key ——
+  // 这样「ATTACK target」和用户看得到的那条消息永远是同一个 id。
   const messageId = e.messageId ?? `live_${key}_${Date.now()}`;
   const content = e.text ?? '';
   sink.appendMessage({
@@ -254,6 +312,16 @@ function handleAgentDone(e: ChatEventPayload, sink: EventSink): void {
     // AI 的发言不带附件：附件是用户随本轮消息发出的材料
     attachments: [],
   });
+  // 讨论三态（M1，仍不显示）：把这条发言解析成 CLAIM/ATTACK/ECHO 累积进内存态。
+  // 解析是纯函数、无标记即空数组；执行/流水线发言不带标记 → reducer 空转，
+  // 故这里无需按模式门控。setDiscussion 可选：老测试 sink 不提供则整段跳过。
+  if (sink.setDiscussion) {
+    const signals = parseSignals(content, messageId);
+    const speaker = e.name ?? key;
+    sink.setDiscussion((prev) =>
+      reduceDiscussion(prev, { messageId, speaker, signals }),
+    );
+  }
   // done / failed 由主进程的成败结论决定，不由界面推断
   sink.setAgentStatus((prev) => markFinished(prev, key, e.failed === true));
   if (e.costUsd) sink.addCost(e.costUsd);
@@ -335,7 +403,6 @@ function handleRoundPhase(e: ChatEventPayload, sink: EventSink): void {
   sink.setAgentStatus(resetRoundStatus);
   sink.setRoundInfo({
     round: e.round ?? 1,
-    cap: e.cap ?? CHAT_MAX_ROUNDS,
     phase: e.phase ?? 'normal',
     mode: e.mode ?? 'exchange',
     note: e.note,

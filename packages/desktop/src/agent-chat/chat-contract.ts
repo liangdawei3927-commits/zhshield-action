@@ -184,6 +184,14 @@ export interface SendPayload {
    * 手动 / 自动两档下主进程强制串行，多家并发写同一工作区必然互相覆盖。
    */
   permission?: ChatPermission;
+  /**
+   * 本场讨论不自动升档（辩论 → 反驳）。
+   *
+   * 核实群专用：核实提示词要求「属实的问题给出修复方案」，而反驳档的规则是
+   * 「不许提新方案」—— 自动升档会让核实群只剩互相证伪，永远给不出修复方案
+   * （2026-12-08 现场：核实群第 9 轮仍在反驳，执行者只做只读分析）。
+   */
+  noEscalate?: boolean;
 }
 
 /** 内置参与者模板：与组成员同形状（界面上就是「拿这套配置新建一个成员」） */
@@ -310,16 +318,21 @@ export interface ChatEventPayload extends ToolOutcomeFields {
    */
   skippedFiles?: Array<{ path: string; reason: string }>;
   /**
-   * 本轮序号：`round-phase` 用它画「第 N/10 轮」；`tool-progress` / `tool-result`
+   * 本轮序号：`round-phase` 用它画「第 N 轮」；`tool-progress` / `tool-result`
    * 用它给步骤分段（27 号稿 §6 M1），同一条字段两种事件共用。
    */
   round?: number;
-  /** `round-phase` 专用：总硬顶 */
-  cap?: number;
   /** `round-phase` 专用：阶段 */
   phase?: 'normal' | 'overdue' | 'closing';
-  /** `round-phase` 专用：当前会话模式 */
+  /** `round-phase` / `mode-changed` 专用：当前会话模式 */
   mode?: ChatSessionMode;
+  /**
+   * `mode-changed` 专用：主进程同时抬升的权限档。
+   *
+   * 讨论收敛转流水线会把权限抬到自动（执行者不再逐条等授权）；渲染层
+   * 不跟着改的话，底部权限胶囊会显示一个与实际下发不一致的档位。
+   */
+  permission?: ChatPermission;
   /** `round-phase` 专用：本轮附加说明（收敛判定结论等） */
   note?: string;
   /** `notice` 专用：提示级别。只有 info —— 降级不是故障，不该画成红条 */
@@ -393,29 +406,10 @@ export interface ToolProgressItem extends ToolOutcomeFields {
 /** 界面上的轮次指示（第 N/10 轮 + 阶段） */
 export interface RoundInfo {
   round: number;
-  cap: number;
   phase: 'normal' | 'overdue' | 'closing';
   mode: ChatSessionMode;
   /** 本轮附加说明；显示在徽标悬停里，不占横向空间 */
   note?: string;
-}
-
-/**
- * 「本会话已到轮次上限」的可解除状态。
- *
- * 与 `error` 分开存放：错误条讲的是「哪里坏了」，而这条讲的是「你可以续」——
- * 它要带一个按钮，颜色与文案都完全不同（红条会把用户吓退，以为系统坏了）。
- *
- * `text` 存着被拦下的那句原话：拦截发生在落库之前，主进程没有它的副本，
- * 点了「再续」之后要把这句话放回输入框，否则用户得重打一遍。
- */
-export interface RoundCapBlock {
-  /** 拦截时给用户看的原因（已含「可点再续 N 轮」的指引） */
-  message: string;
-  /** 当前有效上限（按钮上写明续到第几轮） */
-  cap: number;
-  /** 被拦下的正文；空串表示这条发言本来就没有正文（只带附件） */
-  text: string;
 }
 
 /**

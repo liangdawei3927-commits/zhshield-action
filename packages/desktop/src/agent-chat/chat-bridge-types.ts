@@ -60,27 +60,6 @@ export interface ChatBridge {
     ok: boolean;
     userMessage?: ChatMessage;
     error?: string;
-    /**
-     * 这条失败是「轮次上限」——界面据此换成可点的「再续 N 轮」按钮。
-     *
-     * 与 `error` 一起回来而不是另开一个返回值：它本来就是同一条失败，
-     * 分成两种形状会让调用方写两条互斥分支，且很容易只处理其中一条。
-     */
-    capReached?: boolean;
-    /** 已达的有效上限（按钮文案要写明续到第几轮） */
-    cap?: number;
-  }>;
-  /**
-   * 手动解除讨论的轮次上限（「再续 10 轮」）。
-   *
-   * 只改额度不重发：被拦下的正文从没落库，主进程手里没有它，
-   * 界面上那句话还在输入框里，由用户自己再按发送。
-   */
-  extendRoundCap: (p: { sessionId: string }) => Promise<{
-    ok: boolean;
-    /** 解除后的有效上限（徽标与拦截判据都用它） */
-    cap?: number;
-    error?: string;
   }>;
   /** 确认交接：只唤醒目标，按目标角色的权限开一轮（主进程会再校验一次） */
   confirmHandoff: (p: ConfirmHandoffPayload) => Promise<{ ok: boolean; error?: string }>;

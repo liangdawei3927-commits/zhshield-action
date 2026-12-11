@@ -31,6 +31,18 @@ type T = ReturnType<typeof useT>;
 const t = ((key: string) => COPY[key] ?? key) as unknown as T;
 const scrollRef = { current: null } as RefObject<HTMLDivElement | null>;
 
+/**
+ * 滚动容器（`MessageScrollBody`）那一行的 class。
+ *
+ * 两个 describe 都要用它：空态居中要证明「滚动区里还套了一层居中列」，
+ * 成员面板要证明「面板与滚动区是兄弟」。写死成一份是为了面板挪走时
+ * 只改一处，而不是让两条判据各自漂移。
+ *
+ * `overflow-y-auto` + `overflow-x-hidden`：只许竖向滚。横向溢出会在输入框
+ * 上方凭空长出一条横条（2026-12-07 用户报障），所以两个方向都要显式写死。
+ */
+const SCROLL_BODY = 'flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col';
+
 function chatWith(messages: readonly ChatMessage[] = [], running = false): ViewChat {
   return {
     messages,
@@ -83,7 +95,7 @@ describe('群聊空态提示', () => {
     const html = render(chatWith());
     // 2026-11-25 晚：滚动区改成铺满整栏，好让滚动条占最右缘、发言导航退到它左边；
     // 居中的判据仍是「滚动区里再套一层 flex-1 的居中列」
-    expect(html).toContain('flex-1 min-h-0 overflow-auto flex flex-col');
+    expect(html).toContain(SCROLL_BODY);
     expect(html).toContain('flex-1 flex flex-col items-center justify-center text-center');
     expect(html).not.toContain('text-center py-12');
   });
@@ -147,7 +159,7 @@ describe('「管理Agent」面板必须钉在滚动区之外', () => {
    * `absolute inset-0` + 不透明背景 + 自带滚动，`z-20` 压住 `z-10` 的发言导航。
    * 消息流仍在下面挂载，关闭面板后滚动位置不会丢。
    */
-  const SCROLL = 'flex-1 min-h-0 overflow-auto flex flex-col';
+  const SCROLL = SCROLL_BODY;
 
   it('面板与滚动区是兄弟：面板在前，滚动区在后', () => {
     const html = render(chatWith([ONE_MESSAGE]), true);

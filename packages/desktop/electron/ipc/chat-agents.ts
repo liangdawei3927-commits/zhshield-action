@@ -104,7 +104,7 @@ function seedFrom(
       model: m.model ?? null,
       name: m.name,
       duty: m.duty,
-      role: m.role ?? 'executor',
+      role: m.role ?? 'none',
       systemPrompt: m.systemPrompt ?? m.system_prompt ?? '',
       sortOrder: index,
     });

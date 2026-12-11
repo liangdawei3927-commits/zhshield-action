@@ -122,7 +122,8 @@ function seedSession(sessionId: string): void {
 async function send(sessionId: string, text: string): Promise<string[][]> {
   hoisted.speakers.length = 0;
   const handler = hoisted.handlers.get('chat:send')!;
-  const res = await handler({}, { sessionId, text, mode: 'exchange' });
+  // 不带模式：本文件只验证发言人选择，不需要自动续跑
+  const res = await handler({}, { sessionId, text });
   expect(res.ok, `发送失败：${String(res.error)}`).toBe(true);
   for (let i = 0; i < 50 && hoisted.speakers.length === 0; i += 1) {
     await new Promise((r) => setTimeout(r, 5));

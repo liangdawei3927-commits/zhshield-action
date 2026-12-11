@@ -20,10 +20,17 @@
  */
 import { normalizeChatPermission, type ChatPermission } from './chat-permission';
 
-export type ChatAgentRole = 'executor' | 'reviewer' | 'advisor';
+export type ChatAgentRole = 'none' | 'executor' | 'reviewer' | 'advisor';
 
-/** 缺省角色：与迁移前的「本轮统一权限」行为一致 */
-export const DEFAULT_CHAT_AGENT_ROLE: ChatAgentRole = 'executor';
+/**
+ * 缺省角色：**仅讨论**。
+ *
+ * 角色只在流水线里生效（2026-12-08 用户决定），进群的人默认都只参加
+ * 交流 / 辩论 / 反驳；要进流水线，得由用户显式给一个席位（执行者 / 审查者 /
+ * 顾问）。默认给「执行者」会让往群里加任何一个 Agent 都自动进入流水线，
+ * 与「加几个人都无所谓」相冲突。
+ */
+export const DEFAULT_CHAT_AGENT_ROLE: ChatAgentRole = 'none';
 
 export interface ChatAgentRoleSpec {
   id: ChatAgentRole;
@@ -34,21 +41,31 @@ export interface ChatAgentRoleSpec {
 
 export const CHAT_AGENT_ROLE_SPECS: readonly ChatAgentRoleSpec[] = [
   {
+    id: 'none',
+    label: '仅讨论',
+    hint: '只参加交流 / 辩论 / 反驳；不进流水线，不会在修复阶段发言',
+  },
+  {
     id: 'executor',
     label: '执行者',
-    hint: '可改文件、跑命令；权限跟随本轮档位（默认角色）',
+    hint: '流水线里改文件、跑命令的那一个；权限跟随本轮档位',
   },
   {
     id: 'reviewer',
     label: '审查者',
-    hint: '只读验收，不改文件；即使本轮选了写档也只读',
+    hint: '流水线里只读验收，不改文件；即使本轮选了写档也只读',
   },
   {
     id: 'advisor',
     label: '顾问',
-    hint: '只出判断与建议，不动文件',
+    hint: '流水线里只出判断与建议，不动文件',
   },
 ];
+
+/** 是否有流水线席位（仅讨论的成员不参与流水线） */
+export function hasPipelineSeat(role: ChatAgentRole | string | undefined): boolean {
+  return normalizeChatAgentRole(role) !== 'none';
+}
 
 const VALID = new Set<string>(CHAT_AGENT_ROLE_SPECS.map((s) => s.id));
 
@@ -80,53 +97,71 @@ export function roleChangeRejection(
 
 export function chatAgentRoleLabel(value: ChatAgentRole | string | undefined): string {
   const id = normalizeChatAgentRole(value);
-  return CHAT_AGENT_ROLE_SPECS.find((s) => s.id === id)?.label ?? '执行者';
+  return CHAT_AGENT_ROLE_SPECS.find((s) => s.id === id)?.label ?? '仅讨论';
 }
 
 /**
- * 进群时的默认角色预设（2026-12-05）。
+ * 进群时的默认席位预设（2026-12-08 用户定稿：Claude 执行 / Codex 审查 / Cursor 顾问）。
  *
- * ## 为什么要有预设
+ * ## 席位只在流水线里生效
  *
- * 不给预设时所有人都是「执行者」。用户按「Codex 开发迭代、Claude 测试验收」
- * 的工作方式建一个 Claude + Codex 的群直接切流水线，两人都能写、没有一个只读
- * 审查者 —— 流水线退化成「两个能改文件的人轮流干」，「验收」这层分工根本不存在，
- * 而界面上看不出任何异常。
+ * 讨论三档（交流 / 辩论 / 反驳）三家**同权**：谁能发言都一样，都按用户选的
+ * 档位下发权限，都给方案。席位要到流水线才起作用，见 `speakerPermission`
+ * 与 `chat-core` 里「角色段只在 pipeline 注入」那一处。
+ *
+ * 所以「建群即分好角色」不会让讨论阶段出现不平等的三家 —— 它只是把
+ * 「讨论出方案之后谁来干、谁来验、谁出判断」提前写死，免得进入流水线时
+ * 才发现没人可派活。
  *
  * ## 三条取舍
  *
- * 1. **只让 Claude 当审查者。** 它在本项目的协作分工里就是验收方，这是唯一
- *    有实证依据的默认；其他厂商一律执行者，「让谁验收」不该由系统替用户猜。
- * 2. **群里只有它一个时仍是执行者。** 单 Agent 群的常见用法是切「执行档」让
- *    它直接干完；此时若把它设成只读审查者，执行档会挑到一个写不了文件的人，
- *    整轮空转。审查者的意义来自「另有别人在写」。
+ * 1. **只给这三家席位。** 其他厂商默认「仅讨论」：加进群里不影响流水线，
+ *    要让它参与修复必须由用户显式改角色。
+ * 2. **不再按「群里有没有别人」推导。** 旧预设会在 Claude 遇到非 Claude 成员时
+ *    自动给它审查者席位；现在席位是固定分工，推导会随人数变化而漂移。
  * 3. **只在首次进群时算。** 已经在群里的成员变了角色（用户手改过）不能被
  *    预设覆盖；`buildMember` / `syncProviders` 只对新增成员调用它。
- *
- * @param provider 厂商 id
- * @param others   群里**其余**成员（不含这一位）的 provider 列表
  */
-export function defaultRoleForJoin(
-  provider: string,
-  others: readonly string[],
-): ChatAgentRole {
-  if (provider === 'claude' && others.some((p) => p !== 'claude')) return 'reviewer';
-  return DEFAULT_CHAT_AGENT_ROLE;
+const SEAT_BY_PROVIDER: Readonly<Record<string, ChatAgentRole>> = {
+  claude: 'executor',
+  codex: 'reviewer',
+  cursor: 'advisor',
+};
+
+export function defaultRoleForJoin(provider: string): ChatAgentRole {
+  return SEAT_BY_PROVIDER[provider] ?? DEFAULT_CHAT_AGENT_ROLE;
 }
 
 /**
  * 某个发言人本轮实际拿到的权限。
  *
- * - 执行者：跟随用户在界面上选的档位（保持存量行为）。
- * - 审查者 / 顾问：一律 plan（只读）。这是角色分工的硬边界，不能被
- *   「本轮统一授权」顺带放开。
+ * **角色只在流水线里生效**（2026-12-08）：讨论三档谁都能发言、权重一样，
+ * 一律按用户选的档位下发 —— 把审查者压成只读只发生在流水线（验收步本来
+ * 就不该动手）。传 `mode` 的调用方都是按轮次下发的调度层。
+ *
+ * - 流水线执行步：执行者跟随用户档位，其余一律 plan（只读）。
+ * - 讨论档 / 未给模式：跟随用户档位。
  */
 export function speakerPermission(
   role: ChatAgentRole | string | undefined,
   base: ChatPermission | undefined,
+  mode?: string | undefined,
 ): ChatPermission {
+  if (mode !== 'pipeline') return normalizeChatPermission(base);
   if (normalizeChatAgentRole(role) === 'executor') return normalizeChatPermission(base);
   return 'plan';
+}
+
+/**
+ * 流水线里可参与的成员：有席位的（角色不是「仅讨论」）。
+ *
+ * 没有席位的 Agent 在流水线阶段**完全休眠**：不进调度、不消耗 token、
+ * 也不能被交接 —— 它们只参加讨论。
+ */
+export function pipelineMembers<T extends { role?: ChatAgentRole | string }>(
+  agents: readonly T[],
+): T[] {
+  return agents.filter((a) => hasPipelineSeat(a.role));
 }
 
 /**

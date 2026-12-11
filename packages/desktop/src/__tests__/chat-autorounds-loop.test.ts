@@ -15,7 +15,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RoundOpts, RoundSummary } from '../../electron/ipc/chat-round';
 import type { ChatMessage } from '../agent-chat/chat-core';
 import type { ChatEventPayload } from '../agent-chat/chat-contract';
-import { CHAT_MAX_ROUNDS } from '../agent-chat/chat-session-mode';
 import type { ChatBudgetLimits } from '../agent-chat/chat-budget';
 
 const hoisted = vi.hoisted(() => ({
@@ -90,8 +89,14 @@ function makeOpts(
     handoffChain?: AutoDiscussionOpts['handoffChain'];
     /** C4：启用重复度规则降级 */
     ruleConvergence?: boolean;
+    /** 核实群：本场不自动升「反驳」档 */
+    noEscalate?: boolean;
     /** 本轮写权限档（自动模式下交接应直接触发，不等确认） */
     permission?: AutoDiscussionOpts['permission'];
+    /** 交接上下文（自动流水线接力时只给开轮） */
+    handoff?: AutoDiscussionOpts['handoff'];
+    /** 群里有流水线席位：讨论耗尽硬限时把结论转修复 */
+    canRepair?: AutoDiscussionOpts['canRepair'];
   } = {},
 ): { arg: AutoDiscussionOpts; events: ChatEventPayload[]; controller: AbortController } {
   const events: ChatEventPayload[] = [];
@@ -113,6 +118,9 @@ function makeOpts(
     ],
     handoffChain: over.handoffChain,
     ruleConvergence: over.ruleConvergence,
+    noEscalate: over.noEscalate,
+    canRepair: over.canRepair,
+    handoff: over.handoff,
     history: [],
     userInput: '开始',
     signal: controller.signal,
@@ -136,29 +144,60 @@ beforeEach(() => {
 });
 
 describe('自动续跑循环：交流档', () => {
-  it('只跑一轮就停，不续跑也不补收束轮', async () => {
-    const { arg } = makeOpts('exchange');
+  it('没有收敛信号时不自动停：取消轮数上限后，交流也会一直续到结论或用户停止', async () => {
+    let t = 0;
+    hoisted.verdicts = [{ hasNewEvidence: true, reason: '还有新问题' }];
+    const { arg, events } = makeOpts('exchange', {
+      limits: { maxCostUsd: 5, maxWallClockMs: 30 * 60_000 },
+      clock: () => {
+        t += 31 * 60_000;
+        return t;
+      },
+    });
     await runAutoDiscussion(arg);
+    expect(hoisted.calls).toHaveLength(1);
+    // 第 1 轮判定「有新增」，随后墙钟硬限兜底 —— 轮数本身不再拦人
+    expect(events.some((e) => e.type === 'round-phase' && e.note?.includes('分钟'))).toBe(true);
+  });
+
+  it('连续两轮无新增：补一轮收束并返回结论（供自动转流水线）', async () => {
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '只是附和' },
+      { hasNewEvidence: false, reason: '仍然重复' },
+    ];
+    const { arg } = makeOpts('exchange');
+    const outcome = await runAutoDiscussion(arg);
     const calls = hoisted.calls as unknown as RoundOpts[];
-    expect(calls).toHaveLength(1);
-    expect(calls[0].round).toBe(1);
-    expect(hoisted.roundWrites).toEqual([1]);
-    expect(hoisted.storedRound).toBe(1);
+    expect(calls).toHaveLength(3);
+    expect(calls[2].closing).toBe(true);
+    expect(outcome.concluded).toBe(true);
+    expect(outcome.plan).toContain('结论一');
+    expect(hoisted.roundWrites).toEqual([1, 2]);
   });
 });
 
-describe('自动续跑循环：辩论档的硬顶', () => {
-  it('跑满 10 轮即停，不会续出第 11 轮', async () => {
+describe('自动续跑循环：辩论档没有轮数硬顶', () => {
+  it('跑到收敛才停，跑过旧 10 轮上限也照常续', async () => {
+    hoisted.verdicts = [
+      ...Array.from({ length: 14 }, () => ({ hasNewEvidence: true, reason: '新论据' })),
+      { hasNewEvidence: false, reason: '无新增' },
+      { hasNewEvidence: false, reason: '无新增' },
+    ];
     const { arg } = makeOpts('debate');
-    await runAutoDiscussion(arg);
+    const outcome = await runAutoDiscussion(arg);
     const calls = hoisted.calls as unknown as RoundOpts[];
-    expect(calls.map((c) => c.round)).toEqual(
-      Array.from({ length: CHAT_MAX_ROUNDS }, (_, i) => i + 1),
-    );
-    expect(hoisted.storedRound).toBe(CHAT_MAX_ROUNDS);
+    // 14 轮有新增 + 第 15/16 轮无新增 → 第 17 次调用是收束轮
+    expect(calls).toHaveLength(17);
+    expect(calls[16].closing).toBe(true);
+    expect(hoisted.storedRound).toBe(16);
+    expect(outcome.concluded).toBe(true);
   });
 
   it('首轮不是自动轮，续轮标记 autoTurn 且不再带用户原话', async () => {
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '只是换措辞' },
+      { hasNewEvidence: false, reason: '仍然重复' },
+    ];
     const { arg } = makeOpts('debate');
     await runAutoDiscussion(arg);
     const calls = hoisted.calls as unknown as RoundOpts[];
@@ -186,22 +225,35 @@ describe('自动续跑循环：连续两轮无新增即提前收束', () => {
     expect(hoisted.roundWrites).toEqual([1, 2]);
   });
 
-  it('单轮无新增不算收：第二轮又有新论据就继续跑到硬顶', async () => {
+  it('单轮无新增不算收：第二轮又有新论据就继续', async () => {
     hoisted.verdicts = [
       { hasNewEvidence: false, reason: '无' },
-      ...Array.from({ length: 20 }, () => ({ hasNewEvidence: true, reason: '有' })),
+      { hasNewEvidence: true, reason: '有' },
+      { hasNewEvidence: true, reason: '有' },
+      { hasNewEvidence: false, reason: '无' },
+      { hasNewEvidence: false, reason: '无' },
     ];
     const { arg } = makeOpts('debate');
     await runAutoDiscussion(arg);
-    expect(hoisted.calls).toHaveLength(CHAT_MAX_ROUNDS);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    // 第 5 轮后连续两轮无新增 → 第 6 次调用是收束轮
+    expect(calls).toHaveLength(6);
+    expect(calls[5].closing).toBe(true);
   });
 
-  it('判定者不可用（返回 null）时不提前停，跑到硬顶兜底', async () => {
+  it('判定者不可用（返回 null）时不提前停，由预算 / 墙钟兜底', async () => {
     hoisted.verdicts = [];
-    const { arg, events } = makeOpts('debate');
+    let t = 0;
+    const { arg, events } = makeOpts('debate', {
+      limits: { maxCostUsd: 5, maxWallClockMs: 30 * 60_000 },
+      clock: () => {
+        t += 31 * 60_000;
+        return t;
+      },
+    });
     await runAutoDiscussion(arg);
-    expect(hoisted.calls).toHaveLength(CHAT_MAX_ROUNDS);
-    // 「没做判定」要说给用户看，否则「为什么跑满 10 轮」无从解释
+    expect(hoisted.calls).toHaveLength(1);
+    // 「没做判定」要说给用户看，否则「为什么一直不停」无从解释
     const notes = events.filter((e) => e.type === 'round-phase' && e.note);
     expect(notes.some((e) => e.type === 'round-phase' && e.note?.includes('未做收敛判定'))).toBe(
       true,
@@ -245,19 +297,10 @@ describe('自动续跑循环：用户收束', () => {
   });
 });
 
-describe('自动续跑循环：执行档', () => {
-  it('执行者自报 DONE 即停，不再补收束轮', async () => {
-    hoisted.produce = () => summaryOf([msg('改好了\nTASK: DONE')], 2);
-    const { arg } = makeOpts('execute');
-    await runAutoDiscussion(arg);
-    const calls = hoisted.calls as unknown as RoundOpts[];
-    expect(calls).toHaveLength(1);
-    expect(calls[0].closing).toBeUndefined();
-  });
-
+describe('自动续跑循环：流水线', () => {
   it('连续两步一个文件都没改就停（打转刹车）', async () => {
     hoisted.produce = () => summaryOf([msg('我打算这样改……\nTASK: CONTINUE 下一步')], 0);
-    const { arg, events } = makeOpts('execute');
+    const { arg, events } = makeOpts('pipeline');
     await runAutoDiscussion(arg);
     // 第 1 步已无改动（计数 1），第 2 步仍无改动（计数 2）→ 停
     expect(hoisted.calls).toHaveLength(2);
@@ -265,23 +308,23 @@ describe('自动续跑循环：执行档', () => {
     expect(notes.some((e) => e.type === 'round-phase' && e.note?.includes('拆小'))).toBe(true);
   });
 
-  it('有改动就一直跑，超过旧 40 步上限也不收束，直到自报 DONE', async () => {
-    // 第 60 步才 DONE：旧实现会在第 40 步被「死循环保险」掐断
+  it('有改动就一直跑，超过旧 40 步上限也不收束，直到验收通过', async () => {
+    // 第 60 步才 PASS：旧实现会在第 40 步被「死循环保险」掐断
     hoisted.produce = (o) =>
       summaryOf(
         [
           msg(
-            (o as RoundOpts).round < 60 ? '继续\nTASK: CONTINUE 下一步' : '做完了\nTASK: DONE',
+            (o as RoundOpts).round < 60 ? '继续\nVERDICT: FAIL 还差一点' : '验过了\nVERDICT: PASS',
           ),
         ],
         1,
       );
-    const { arg } = makeOpts('execute');
+    const { arg } = makeOpts('pipeline');
     await runAutoDiscussion(arg);
     const calls = hoisted.calls as unknown as RoundOpts[];
     expect(calls.length).toBe(60);
     expect(calls.every((c) => c.closing !== true)).toBe(true);
-    expect(calls.length).toBeGreaterThan(CHAT_MAX_ROUNDS);
+    expect(calls.length).toBeGreaterThan(10);
   });
 });
 
@@ -327,10 +370,56 @@ describe('自动续跑循环：预算与墙钟硬限', () => {
     expect(calls[0].closing).toBeUndefined();
   });
 
-  it('默认上限下不会误停（5 美元 / 30 分钟）', async () => {
+  it('默认预算下不会误停：没有新增也要靠收敛而不是轮数收尾', async () => {
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '无' },
+      { hasNewEvidence: false, reason: '无' },
+    ];
     const { arg } = makeOpts('debate');
     await runAutoDiscussion(arg);
-    expect(hoisted.calls).toHaveLength(CHAT_MAX_ROUNDS);
+    expect(hoisted.calls).toHaveLength(3);
+  });
+});
+
+describe('自动续跑循环：讨论耗尽硬限 → 自动转修复', () => {
+  const limits: ChatBudgetLimits = { maxCostUsd: 5, maxWallClockMs: 30 * 60_000 };
+
+  it('有流水线席位时，讨论耗尽预算把结论转交流水线（不再只 STOPPED）', async () => {
+    // 2026-12-09 现场：核实群跑了 7 轮、改了 0 个业务文件，收手只返回 STOPPED，
+    // 于是永远走不到修复。有席位时硬限应收手并转修复，而不是「讨论钱花完了就收工」。
+    hoisted.produce = () => ({ ...emptySummary, costUsd: 10, messages: [msg('结论一：先把这组抽成公共函数')] });
+    const { arg, events } = makeOpts('debate', { limits, canRepair: true });
+    const outcome = await runAutoDiscussion(arg);
+    expect(outcome.concluded).toBe(true);
+    expect(outcome.plan).toContain('结论一');
+    // 要给用户一句「为什么转去修复了」，而不是只看到硬限提示
+    const notes = events.filter((e) => e.type === 'round-phase' && e.note);
+    expect(notes.some((e) => e.type === 'round-phase' && e.note?.includes('转交流水线'))).toBe(
+      true,
+    );
+  });
+
+  it('没有流水线席位时维持旧行为：耗尽预算仍返回 STOPPED', async () => {
+    hoisted.produce = () => ({ ...emptySummary, costUsd: 10, messages: [msg('结论一')] });
+    // canRepair 缺省 = false（群里都是「仅讨论」，转过去也没人能修）
+    const { arg } = makeOpts('debate', { limits });
+    const outcome = await runAutoDiscussion(arg);
+    expect(outcome.concluded).toBe(false);
+    expect(outcome.plan).toBe('');
+  });
+
+  it('流水线档自身耗尽预算不自我接力（避免转成环）', async () => {
+    // 每步花钱超过上限、且有改动（不被打转刹车误停），逼出「预算收手」这一条路径
+    hoisted.produce = () => ({
+      ...emptySummary,
+      costUsd: 10,
+      messages: [msg('继续\nVERDICT: FAIL 还差一点')],
+      changedFiles: 1,
+    });
+    const { arg } = makeOpts('pipeline', { limits, canRepair: true });
+    const outcome = await runAutoDiscussion(arg);
+    // pipeline 本来就在修复，hard-limit 收手不能又「转流水线」
+    expect(outcome.concluded).toBe(false);
   });
 });
 
@@ -412,6 +501,10 @@ describe('自动续跑循环：交接提案', () => {
 
   it('目标不存在：拒绝并继续普通轮次，不发提案', async () => {
     hoisted.produce = () => summaryOf([msg('HANDOFF: 不存在的角色')]);
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '无' },
+      { hasNewEvidence: false, reason: '无' },
+    ];
     const { arg, events } = makeOpts('exchange');
     await runAutoDiscussion(arg);
     const notes = events.filter((e) => e.type === 'round-phase' && e.note);
@@ -419,9 +512,9 @@ describe('自动续跑循环：交接提案', () => {
     expect(events.some((e) => e.type === 'handoff-proposed')).toBe(false);
   });
 
-  it('执行者自报 DONE 同时提出交接：交接优先，不被 done 吞掉', async () => {
+  it('执行步自报 DONE 同时提出交接：交接优先，不被 done 吞掉', async () => {
     hoisted.produce = () => summaryOf([msg('TASK: DONE\nHANDOFF: Reviewer | 完成 | 验收')]);
-    const { arg, events } = makeOpts('execute', { speakers: [claude, reviewer] });
+    const { arg, events } = makeOpts('pipeline', { speakers: [claude, reviewer] });
     await runAutoDiscussion(arg);
     expect(hoisted.calls).toHaveLength(1);
     expect(events.some((e) => e.type === 'handoff-proposed')).toBe(true);
@@ -461,6 +554,26 @@ describe('自动续跑循环：流水线', () => {
   function pipelineOpts() {
     return makeOpts('pipeline', { speakers: [executor], handoffChain: [] });
   }
+
+  it('交接上下文只作用于开轮：后续自动续步不重复「上一轮 X 交给你」', async () => {
+    // 自动流水线接力时，审查者 / 执行者的交接说明只该出现在接手的那一步。
+    // 若每轮都带，模型会被反复拉回交接那一刻，重新决定「要不要开工」。
+    hoisted.produce = (o) => {
+      const round = (o as RoundOpts).round;
+      if (round === 2) return summaryOf([msg('验收通过。\nVERDICT: PASS')], 1);
+      return summaryOf([msg('继续。\nTASK: CONTINUE 下一步')], 1);
+    };
+    const { arg } = makeOpts('pipeline', {
+      speakers: [executor],
+      handoffChain: [],
+      handoff: { fromName: 'Codex', reason: '实现结束', next: '请验收' },
+    });
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls).toHaveLength(2);
+    expect(calls[0].handoff?.fromName).toBe('Codex');
+    expect(calls[1].handoff).toBeUndefined();
+  });
 
   it('验收通过即停：给出 VERDICT: PASS 的那一轮之后不再开新步', async () => {
     hoisted.produce = () => summaryOf([msg('执行完毕。\nVERDICT: PASS')]);
@@ -583,5 +696,99 @@ describe('自动续跑循环：流水线', () => {
     // 判定者一次都没被消费
     expect(hoisted.verdicts).toHaveLength(2);
     expect(calls.length).toBe(5);
+  });
+});
+
+describe('自动续跑循环：辩论档自动升档（M1 接入运行时）', () => {
+  it('首轮出现定向攻击 → 第 2 轮起改用 rebut，并只发一次 mode-escalated', async () => {
+    hoisted.produce = () => summaryOf([msg('[[ATTACK target=m0]] 这里有漏洞')]);
+    // 两轮无新增 → 收束轮收尾：取消轮数上限后，用例必须自己给终点
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '无新增' },
+      { hasNewEvidence: false, reason: '无新增' },
+    ];
+    const { arg, events } = makeOpts('debate');
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    // 首轮仍用用户选的辩论；之后升到严格证伪(rebut)
+    expect(calls[0].mode).toBe('debate');
+    expect(calls[1].mode).toBe('rebut');
+    expect(calls[calls.length - 1].mode).toBe('rebut');
+    // 升级只发生一次
+    expect(events.filter((e) => e.type === 'mode-escalated')).toHaveLength(1);
+    // 轮次徽标（round-phase）在升级后显示 rebut
+    const phaseModes = events.filter((e) => e.type === 'round-phase').map((e) => e.mode);
+    expect(phaseModes).toContain('rebut');
+  });
+
+  it('没有定向攻击 → 不升级，全程保持辩论', async () => {
+    hoisted.produce = () => summaryOf([msg('[[CLAIM]] 我觉得这个方案可行')]);
+    // 两轮无新增 → 收束轮收尾：取消轮数上限后，用例必须自己给终点
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '无新增' },
+      { hasNewEvidence: false, reason: '无新增' },
+    ];
+    const { arg, events } = makeOpts('debate');
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls.every((c) => c.mode === 'debate')).toBe(true);
+    expect(events.some((e) => e.type === 'mode-escalated')).toBe(false);
+  });
+
+  it('核实群标记 noEscalate：有定向攻击也不升反驳（核实要求给出修复方案）', async () => {
+    hoisted.produce = () => summaryOf([msg('[[ATTACK target=m0]] 这里有漏洞')]);
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '无新增' },
+      { hasNewEvidence: false, reason: '无新增' },
+    ];
+    const { arg, events } = makeOpts('debate', { noEscalate: true });
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls.every((c) => c.mode === 'debate')).toBe(true);
+    expect(events.some((e) => e.type === 'mode-escalated')).toBe(false);
+  });
+
+  it('交流档即便有定向攻击也不升级（系统不自行升）', async () => {
+    hoisted.produce = () => summaryOf([msg('[[ATTACK target=m0]] 有漏洞')]);
+    // 两轮无新增 → 收束轮收尾：取消轮数上限后，用例必须自己给终点
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '无新增' },
+      { hasNewEvidence: false, reason: '无新增' },
+    ];
+    const { arg, events } = makeOpts('exchange');
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls.every((c) => c.mode === 'exchange')).toBe(true);
+    expect(events.some((e) => e.type === 'mode-escalated')).toBe(false);
+  });
+
+  it('高风险主张（无攻击）也触发升级', async () => {
+    // 「删表再迁移」命中高风险，无需定向攻击
+    hoisted.produce = () => summaryOf([msg('[[CLAIM]] 直接删表再迁移')]);
+    // 两轮无新增 → 收束轮收尾：取消轮数上限后，用例必须自己给终点
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '无新增' },
+      { hasNewEvidence: false, reason: '无新增' },
+    ];
+    const { arg, events } = makeOpts('debate');
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls[0].mode).toBe('debate');
+    expect(calls[1].mode).toBe('rebut');
+    expect(events.some((e) => e.type === 'mode-escalated')).toBe(true);
+  });
+
+  it('缺 target 的空攻击不算真攻击 → 不升级', async () => {
+    hoisted.produce = () => summaryOf([msg('[[ATTACK]] 我说不清针对谁')]);
+    // 两轮无新增 → 收束轮收尾：取消轮数上限后，用例必须自己给终点
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '无新增' },
+      { hasNewEvidence: false, reason: '无新增' },
+    ];
+    const { arg, events } = makeOpts('debate');
+    await runAutoDiscussion(arg);
+    const calls = hoisted.calls as unknown as RoundOpts[];
+    expect(calls.every((c) => c.mode === 'debate')).toBe(true);
+    expect(events.some((e) => e.type === 'mode-escalated')).toBe(false);
   });
 });

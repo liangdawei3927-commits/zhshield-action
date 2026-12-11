@@ -96,7 +96,7 @@ describe('chatGroups:create', () => {
    * 不必再进群管理手动改角色。这条走真实 IPC + 真实迁移，锁的是**落库值**，
    * 不是界面上的下拉框。
    */
-  it('建群时落对角色：多人群里 Claude 审查者、Codex 执行者', async () => {
+  it('建群时落对角色：多人群里 Claude 执行者、Codex 审查者', async () => {
     const res = await call('chatGroups:create', {
       projectPath: '/tmp/p',
       name: '开发验收群',
@@ -107,10 +107,10 @@ describe('chatGroups:create', () => {
     const roles = Object.fromEntries(
       listChatGroupMembers(hoisted.db!, group.id).map((m) => [m.agent_key, m.role]),
     );
-    expect(roles).toEqual({ codex: 'executor', claude: 'reviewer' });
+    expect(roles).toEqual({ codex: 'reviewer', claude: 'executor' });
   });
 
-  it('只有 Claude 一个人的群：仍是执行者（单 Agent 群切执行档要能写）', async () => {
+  it('只有 Claude 一个人的群：拿到执行者席位（流水线缺审查者，不会硬跑）', async () => {
     const res = await call('chatGroups:create', { name: '单人群', providers: ['claude'] });
     const group = res.group as { id: string };
     expect(listChatGroupMembers(hoisted.db!, group.id).map((m) => m.role)).toEqual(['executor']);
@@ -149,7 +149,8 @@ describe('chatGroups:create', () => {
       listChatGroupMembers(hoisted.db!, group.id).map((m) => [m.agent_key, m.role]),
     );
     expect(roles.claude).toBe('executor');
-    expect(roles.gemini).toBe('executor');
+    // 其余厂商默认「仅讨论」：加进群里不会自动进入流水线
+    expect(roles.gemini).toBe('none');
   });
 
   it('一个 Agent 都不勾 = 拒绝（空群没人能发言）', async () => {

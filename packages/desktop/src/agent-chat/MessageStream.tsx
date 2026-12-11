@@ -17,6 +17,7 @@ export function MessageStream({
   streaming,
   thinking,
   agents,
+  discussion,
   onEditMessage,
   onRetractMessage,
   actionsDisabledReason,
@@ -28,6 +29,7 @@ export function MessageStream({
       <MessageRows
         messages={messages}
         agents={agents}
+        discussion={discussion}
         onEditMessage={onEditMessage}
         onRetractMessage={onRetractMessage}
         actionsDisabledReason={actionsDisabledReason}

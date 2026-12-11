@@ -13,6 +13,8 @@
  * 在 IPC 边界（any）上编译器抓不到。
  */
 import type { ChatEventPayload, WriteLedgerFile } from '../../src/agent-chat/chat-contract';
+import type { ChatSessionMode } from '../../src/agent-chat/chat-session-mode';
+import type { ChatPermission } from '../../src/agent-chat/chat-core';
 import type { ProfileProposal } from '../../src/agent-chat/chat-profile';
 import type { OrderProposal as StaffOrderProposal } from '../../src/agent-chat/chat-order';
 
@@ -136,12 +138,10 @@ export type ChatEvent =
       type: 'round-phase';
       /** 本轮序号（第几条完成轮，1 起） */
       round: number;
-      /** 总轮次硬顶 */
-      cap: number;
       /** 正常 / 超出本档建议轮次 / 收束轮 */
       phase: 'normal' | 'overdue' | 'closing';
-      /** 当前模式（交流 / 辩论 / 反驳 / 执行 / 流水线） */
-      mode: 'exchange' | 'debate' | 'rebut' | 'execute' | 'pipeline';
+      /** 当前模式（交流 / 辩论 / 反驳 / 流水线） */
+      mode: 'exchange' | 'debate' | 'rebut' | 'pipeline';
       /**
        * 本轮的附加说明（收敛判定结论 / 没有中立模型可判定）。
        *
@@ -244,5 +244,31 @@ export type ChatEvent =
       /** 提示级别（目前只有 info；预留以便日后加 warn 而不改协议） */
       level: 'info';
       message: string;
+    }
+  | {
+      /**
+       * 自动升级（M1）：辩论档因出现真分歧 / 高风险，后续轮升为严格证伪(rebut)。
+       *
+       * 被动提示，不是故障；渲染层据此在通知条显示「已自动升级」，
+       * 并把输入区的模式胶囊同步到升级后的档位。
+       */
+      type: 'mode-escalated';
+      /** 升级后的模式（当前只会是 rebut） */
+      mode: 'rebut';
+    }
+  | {
+      /**
+       * 会话模式被主进程自动改变（讨论收敛 → 自动转流水线）。
+       *
+       * 与 `mode-escalated` 分开：那条是辩论升反驳的「被动提示」，这条是
+       * **状态同步** —— 输入区的模式胶囊必须跟着变。不同步的话，顶部徽标
+       * 已经写着「流水线」，底部还停在「交流」，用户下一条消息就会带着旧
+       * 档位发出去，把自动流水线悄悄降回讨论（2026-12-08 现场）。
+       */
+      type: 'mode-changed';
+      /** 改变后的模式 */
+      mode: ChatSessionMode;
+      /** 同时抬升的权限档；缺省表示权限不变 */
+      permission?: ChatPermission;
     }
   | { type: 'error'; message: string };

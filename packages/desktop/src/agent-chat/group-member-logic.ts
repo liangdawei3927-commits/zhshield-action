@@ -47,8 +47,9 @@ export function memberKeyForProvider(
  * 职责与提示词留空 —— 空提示词是合法状态（只靠该 CLI 的默认风格），
  * 编一段出来反而会盖掉模型本来的差异。
  *
- * 角色由 `defaultRoleForJoin` 预设（Claude 在多人群里默认审查者），
- * 模板本身不带角色 —— 同一个厂商在单人群与多人群里该拿的角色不同。
+ * 角色由 `defaultRoleForJoin` 按厂商预设：Claude 执行者、Codex 审查者、
+ * Cursor 顾问，其余厂商一律「仅讨论」。席位只在流水线里生效，
+ * 讨论三档三家同权。
  */
 export function buildMember(
   provider: string,
@@ -62,8 +63,7 @@ export function buildMember(
     model: tpl?.model ?? null,
     duty: tpl?.duty ?? '',
     systemPrompt: tpl?.systemPrompt ?? '',
-    // 已有成员缺 provider 时退回 key（两者对内置厂商是同一个值）
-    role: defaultRoleForJoin(provider, existing.map((m) => m.provider ?? m.key)),
+    role: defaultRoleForJoin(provider),
   };
 }
 

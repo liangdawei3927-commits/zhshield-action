@@ -1,9 +1,12 @@
 /**
- * 角色与「角色 → 权限」的确定性用例。
+ * 流水线席位与「席位 → 权限」的确定性用例。
  *
- * 这里锁的是**不可被界面绕过的边界**：审查者 / 顾问即使本轮选了自动档，
+ * 这里锁的是**不可被界面绕过的边界**：流水线里审查者 / 顾问即使本轮选了自动档，
  * 拿到的也必须是只读。任何一个用例失败，都意味着「干活的」和「检查的」
  * 又变成了同一个角色。
+ *
+ * 2026-12-08 起角色只是**流水线席位**：讨论三档全员平等、不看角色；
+ * 「仅讨论」的成员在流水线阶段休眠（不发言、不可被交接）。
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -11,84 +14,102 @@ import {
   DEFAULT_CHAT_AGENT_ROLE,
   chatAgentRoleLabel,
   defaultRoleForJoin,
+  hasPipelineSeat,
   normalizeChatAgentRole,
+  pipelineMembers,
   roleChangeRejection,
   rolePromptBlock,
   speakerPermission,
 } from '../agent-chat/chat-role';
 
 describe('角色归一化', () => {
-  it('三种合法角色原样返回', () => {
+  it('四种合法角色原样返回', () => {
+    expect(normalizeChatAgentRole('none')).toBe('none');
     expect(normalizeChatAgentRole('executor')).toBe('executor');
     expect(normalizeChatAgentRole('reviewer')).toBe('reviewer');
     expect(normalizeChatAgentRole('advisor')).toBe('advisor');
   });
 
-  it('脏值 / 缺值一律落到 executor（与迁移前行为一致）', () => {
-    expect(normalizeChatAgentRole(undefined)).toBe('executor');
-    expect(normalizeChatAgentRole(null)).toBe('executor');
-    expect(normalizeChatAgentRole('')).toBe('executor');
-    expect(normalizeChatAgentRole('boss')).toBe('executor');
-    expect(DEFAULT_CHAT_AGENT_ROLE).toBe('executor');
+  it('脏值 / 缺值一律落到「仅讨论」：不能猜出一个流水线席位', () => {
+    expect(normalizeChatAgentRole(undefined)).toBe('none');
+    expect(normalizeChatAgentRole(null)).toBe('none');
+    expect(normalizeChatAgentRole('')).toBe('none');
+    expect(normalizeChatAgentRole('boss')).toBe('none');
+    expect(DEFAULT_CHAT_AGENT_ROLE).toBe('none');
   });
 
   it('标签取自同一份规格表', () => {
-    expect(chatAgentRoleLabel('reviewer')).toBe('审查者');
-    expect(chatAgentRoleLabel('不存在的角色')).toBe('执行者');
+    expect(chatAgentRoleLabel('executor')).toBe('执行者');
+    expect(chatAgentRoleLabel('不存在的角色')).toBe('仅讨论');
     for (const spec of CHAT_AGENT_ROLE_SPECS) {
       expect(spec.hint.length).toBeGreaterThan(0);
     }
   });
 });
 
-describe('进群默认角色预设', () => {
-  it('Claude 在多人群里默认审查者（Codex 写、Claude 验的协作方式）', () => {
-    expect(defaultRoleForJoin('claude', ['codex'])).toBe('reviewer');
+describe('流水线席位判定', () => {
+  it('只有「仅讨论」没有席位', () => {
+    expect(hasPipelineSeat('none')).toBe(false);
+    expect(hasPipelineSeat(undefined)).toBe(false);
+    expect(hasPipelineSeat('executor')).toBe(true);
+    expect(hasPipelineSeat('reviewer')).toBe(true);
+    expect(hasPipelineSeat('advisor')).toBe(true);
   });
 
-  it('Claude 一个人进群时仍是执行者：单 Agent 群切执行档要能直接干', () => {
-    expect(defaultRoleForJoin('claude', [])).toBe('executor');
-    expect(defaultRoleForJoin('claude', ['claude'])).toBe('executor');
-  });
-
-  it('其他厂商一律执行者：让谁验收不由系统替用户猜', () => {
-    expect(defaultRoleForJoin('codex', ['claude'])).toBe('executor');
-    expect(defaultRoleForJoin('gemini', ['claude', 'codex'])).toBe('executor');
-  });
-
-  it('两人群：只有 Claude 是审查者，不会出现「两个审查者没人写」', () => {
-    const roles = ['claude', 'codex'].map((p, i, all) =>
-      defaultRoleForJoin(p, all.filter((x) => x !== p || all.indexOf(p) !== i)),
-    );
-    expect(roles).toEqual(['reviewer', 'executor']);
+  it('pipelineMembers 只留下有席位的成员：其余 Agent 在流水线阶段休眠', () => {
+    const agents = [
+      { key: 'a', role: 'none' },
+      { key: 'b', role: 'executor' },
+      { key: 'c' },
+      { key: 'd', role: 'reviewer' },
+    ];
+    expect(pipelineMembers(agents).map((x) => x.key)).toEqual(['b', 'd']);
   });
 });
 
-describe('角色 → 本轮权限', () => {
-  it('执行者跟随用户选的档位（存量行为不变）', () => {
-    expect(speakerPermission('executor', 'plan')).toBe('plan');
-    expect(speakerPermission('executor', 'manual')).toBe('manual');
-    expect(speakerPermission('executor', 'auto')).toBe('auto');
-    expect(speakerPermission(undefined, 'auto')).toBe('auto');
+describe('进群默认席位预设', () => {
+  it('Claude 执行、Codex 审查、Cursor 顾问（2026-12-08 用户定稿）', () => {
+    expect(defaultRoleForJoin('claude')).toBe('executor');
+    expect(defaultRoleForJoin('codex')).toBe('reviewer');
+    expect(defaultRoleForJoin('cursor')).toBe('advisor');
   });
 
-  it('审查者 / 顾问在任何轮次档位下都只读', () => {
-    for (const role of ['reviewer', 'advisor'] as const) {
-      expect(speakerPermission(role, 'plan')).toBe('plan');
-      expect(speakerPermission(role, 'manual')).toBe('plan');
-      expect(speakerPermission(role, 'auto')).toBe('plan');
+  it('其余厂商一律「仅讨论」：加进群里不影响流水线', () => {
+    expect(defaultRoleForJoin('gemini')).toBe('none');
+    expect(defaultRoleForJoin('opencode')).toBe('none');
+    expect(defaultRoleForJoin('deepseek')).toBe('none');
+    expect(defaultRoleForJoin('')).toBe('none');
+  });
+});
+
+describe('席位 → 本轮权限', () => {
+  it('讨论档不看席位：谁发言都跟随用户选的档位', () => {
+    for (const mode of ['exchange', 'debate', 'rebut', undefined] as const) {
+      expect(speakerPermission('reviewer', 'manual', mode)).toBe('manual');
+      expect(speakerPermission('advisor', 'auto', mode)).toBe('auto');
+      expect(speakerPermission('none', 'auto', mode)).toBe('auto');
+    }
+  });
+
+  it('流水线里执行者跟随档位，审查者 / 顾问 / 仅讨论一律只读', () => {
+    expect(speakerPermission('executor', 'auto', 'pipeline')).toBe('auto');
+    expect(speakerPermission('executor', 'manual', 'pipeline')).toBe('manual');
+    for (const role of ['reviewer', 'advisor', 'none'] as const) {
+      expect(speakerPermission(role, 'manual', 'pipeline')).toBe('plan');
+      expect(speakerPermission(role, 'auto', 'pipeline')).toBe('plan');
     }
   });
 
   it('脏档位也按只读处理，不会因为拼写错误放出写权限', () => {
-    expect(speakerPermission('reviewer', 'yolo' as never)).toBe('plan');
-    expect(speakerPermission('executor', 'yolo' as never)).toBe('plan');
+    expect(speakerPermission('reviewer', 'yolo' as never, 'pipeline')).toBe('plan');
+    expect(speakerPermission('executor', 'yolo' as never, 'pipeline')).toBe('plan');
   });
 });
 
 describe('角色提示词', () => {
-  it('执行者不生成任何文字（保持存量提示词逐字不变）', () => {
+  it('执行者与仅讨论都不生成任何文字', () => {
     expect(rolePromptBlock('executor')).toBe('');
+    expect(rolePromptBlock('none')).toBe('');
     expect(rolePromptBlock(undefined)).toBe('');
   });
 
@@ -105,14 +126,14 @@ describe('角色提示词', () => {
   });
 });
 
-describe('同一场讨论内角色不可变', () => {
-  it('已有发言时改角色：拒绝并说清怎么改', () => {
+describe('同一场讨论内席位不可变', () => {
+  it('已有发言时改席位：拒绝并说清怎么改', () => {
     const msg = roleChangeRejection('executor', 'reviewer', true);
     expect(msg).toContain('同一场讨论');
     expect(msg).toContain('新开话题');
   });
 
-  it('角色没变：放行（重复保存不该被拦）', () => {
+  it('席位没变：放行（重复保存不该被拦）', () => {
     expect(roleChangeRejection('reviewer', 'reviewer', true)).toBeNull();
   });
 
@@ -125,7 +146,7 @@ describe('同一场讨论内角色不可变', () => {
     expect(roleChangeRejection(null, 'reviewer', true)).toBeNull();
   });
 
-  it('脏值先归一化再比较：boss 与 executor 视为同一角色', () => {
-    expect(roleChangeRejection('boss', 'executor', true)).toBeNull();
+  it('脏值先归一化再比较：boss 与 none 视为同一席位', () => {
+    expect(roleChangeRejection('boss', 'none', true)).toBeNull();
   });
 });

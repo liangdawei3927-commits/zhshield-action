@@ -165,10 +165,27 @@ describe('详情页顶部：主按钮必须能停止（接线不变）', () => {
     it(`${file} 给 DomainActionButton 传了 onCancel`, () => {
       const block = jsxBlock(read(file), marker);
       expect(block, `${file} 里找不到 ${marker}`).not.toBe('');
-      expect(block, `${file} 的主按钮没有 onCancel ⇒ 该域停不下来`).toMatch(/onCancel=\{/);
-      expect(block, `${file} 没传 stopping（点了停止不会显示停止中）`).toMatch(/stopping=\{/);
+      // 两种合规写法：逐行写 onCancel={...}，或整块交付给共享尾巴 domainRunProps(...)。
+      // 后者的等价性与必填性由下面「domainRunProps 仍带 onCancel / stopping」用例自证 ——
+      // 否则把 onCancel 从共享尾巴里删掉，这里会继续绿而停止入口已经丢了。
+      expect(block, `${file} 的主按钮没有 onCancel ⇒ 该域停不下来`).toMatch(
+        /onCancel=\{|onCancel\s*[,}]|\{\.\.\.domainRunProps\(/,
+      );
+      expect(block, `${file} 没传 stopping（点了停止不会显示停止中）`).toMatch(
+        /stopping=\{|stopping\s*[,}]|\{\.\.\.domainRunProps\(/,
+      );
     });
   }
+
+  it('domainRunProps 仍带 onCancel / stopping（共享尾巴与逐行写法等价）', async () => {
+    const { domainRunProps } = await import('../components/business/domain-report-shell');
+    const onCancel = (): void => undefined;
+    const out = domainRunProps({ loading: true, queued: true, onCancel, stopping: true });
+    expect(out.onCancel).toBe(onCancel);
+    expect(out.stopping).toBe(true);
+    expect(out.queued).toBe(true);
+    expect(out.loading).toBe(true);
+  });
 });
 
 describe('onCancel 透传链路', () => {

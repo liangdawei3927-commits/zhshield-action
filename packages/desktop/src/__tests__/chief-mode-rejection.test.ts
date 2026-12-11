@@ -4,7 +4,7 @@
  * ## 为什么这条必须有测试
  *
  * `staffModeRejection` 是「参谋不能改文件」的最后一道代码门禁：参谋是单成员群，
- * `pickSpeakersForMode` 在 execute 档照样返回它自己，真正拦住写盘的只有这条
+ * `pickSpeakersForMode` 在流水线档照样返回它自己，真正拦住写盘的只有这条
  * 显式拒绝。它一旦被误删或放宽，参谋就静默获得了执行能力，而界面上一切正常。
  *
  * ## 规格矛盾的裁定结果（24 号稿 R4）
@@ -15,8 +15,8 @@
  * - `debate` / `rebut` 本函数返回 null（不拦），由 `chat.ts` 把 `mode` 置成
  *   undefined —— 这两档不是危险动作，出现在参谋会话里通常只是渲染层带上了
  *   项目群的残留偏好；参谋界面没有切档入口，报错等于让用户莫名被卡住。
- * - `execute` / `pipeline` 仍然显式拒绝 —— 一个会改文件、一个会在单成员群里
- *   死循环，是真正的安全边界。
+ * - `pipeline` 仍然显式拒绝 —— 它会改文件，且在单成员群里只会死循环，
+ *   是真正的安全边界。
  *
  * 回落路径本身由 `staff-round-cap-exemption.test.ts` 的「模式回落」用例锁住。
  */
@@ -29,14 +29,10 @@ vi.mock('electron', () => ({
 import { staffModeRejection } from '../../electron/ipc/staff-session-opts';
 
 describe('staffModeRejection（§C.6 / T7）', () => {
-  it('参谋的执行档与流水线档被显式拒绝', () => {
-    const execute = staffModeRejection(true, 'execute');
+  it('参谋的流水线档被显式拒绝', () => {
     const pipeline = staffModeRejection(true, 'pipeline');
-
-    expect(execute).toBeTruthy();
     expect(pipeline).toBeTruthy();
     // 拒绝理由要能读：用户得知道该去哪儿做这件事，而不是只看到一句报错
-    expect(execute).toContain('执行');
     expect(pipeline).toContain('流水线');
   });
 
@@ -56,7 +52,7 @@ describe('staffModeRejection（§C.6 / T7）', () => {
   });
 
   it('群聊会话任何档位都不拦（回归：不得误伤项目群）', () => {
-    for (const mode of ['exchange', 'debate', 'rebut', 'execute', 'pipeline']) {
+    for (const mode of ['exchange', 'debate', 'rebut', 'pipeline']) {
       expect(staffModeRejection(false, mode)).toBeNull();
     }
   });

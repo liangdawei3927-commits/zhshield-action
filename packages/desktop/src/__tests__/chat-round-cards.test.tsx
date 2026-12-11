@@ -87,7 +87,7 @@ function seedExecuteRound(opts: {
     roundId: opts.roundId,
     sessionId: 's1',
     roundSeq: opts.round,
-    mode: 'execute',
+    mode: 'pipeline',
     status: opts.summaryStatus ?? 'done',
   });
   updateChatRoundOutcome(db, opts.roundId, {
@@ -142,7 +142,7 @@ describe('buildRoundCards（主进程组装）', () => {
 
     const [card] = buildRoundCards(db, 's1', nameOf);
     expect(card?.round).toBe(1);
-    expect(card?.mode).toBe('execute');
+    expect(card?.mode).toBe('pipeline');
     expect(card?.signal).toBe('task_done');
     expect(card?.todos).toHaveLength(2);
     expect(card?.files).toHaveLength(2);
@@ -233,7 +233,7 @@ describe('RoundCard 渲染（A8）', () => {
   const card = (over: Partial<RoundCardView> = {}): RoundCardView => ({
     roundId: 'r1',
     round: 2,
-    mode: 'execute',
+    mode: 'pipeline',
     status: 'done',
     signal: 'task_done',
     todos: [],

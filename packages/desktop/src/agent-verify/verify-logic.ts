@@ -21,6 +21,7 @@
 import { t } from '@zh/i18n';
 import { renderIssueForPrompt, type AiFixIssue } from '../utils/copyToAi';
 import { DEFAULT_GROUP_PROVIDERS, PROVIDER_CATALOG } from '../agent-chat/provider-catalog';
+import { DEFAULT_PROVIDER_ORDER, normalizeProviderOrder } from '../agent-chat/provider-order';
 
 /** 一次核实请求：某一类问题 + 它是哪一域、哪一类 */
 export interface VerifyRequest {
@@ -139,7 +140,8 @@ export function buildVerifyPrompt(projectPath: string, req: VerifyRequest): stri
  *
  * 优先级：
  * 1. 探测到**可用**的厂商 —— 拉一家没登录的进来只会得到一行「未给出回应」；
- * 2. 可用不足两家时回落到默认组合（Claude + Codex），由它们报错也比单人自证强：
+ * 2. 在可用名单里按 `order` 取前 N 家，`order` 就是侧边栏当前那份顺序。
+ * 3. 可用不足两家时回落到默认组合（Claude + Codex），由它们报错也比单人自证强：
  *    交叉核实的价值就在「另一个模型不同意」，一个模型不算核实。
  *
  * 上限 3 家：一轮并发耗时 = 最慢那家，5 家全拉进来并不会让结论更可信，
@@ -147,8 +149,20 @@ export function buildVerifyPrompt(projectPath: string, req: VerifyRequest): stri
  */
 const MAX_VERIFY_AGENTS = 3;
 
+/**
+ * @param order 侧边栏当前顺序（用户拖过就以拖动结果为准）。
+ *
+ * 2026-12-08 用户反馈：把 Cursor 拖到第三位，核实仍然拉 Gemini 进来。
+ * 原因是这里原先按 `PROVIDER_CATALOG` 的静态顺序切前 3 家，而侧边栏顺序
+ * 早已变成可拖动的应用级偏好 —— 两处读的不是同一份，注释却写着「一致」。
+ * 现在顺序由调用方传进来，缺省仍回落目录顺序。
+ *
+ * 注意：**可用性仍然先于顺序**。用户排在前面但探测不可用的厂商会被跳过，
+ * 拉一个没登录的进群只会得到「未给出回应」，那不是更贴近用户意图，只是更慢。
+ */
 export function pickVerifyProviders(
   channels: readonly { provider: string; available: boolean }[],
+  order: readonly string[] = DEFAULT_PROVIDER_ORDER,
 ): string[] {
   const known = PROVIDER_CATALOG.map((p) => p.id);
   const available: string[] = [];
@@ -157,8 +171,10 @@ export function pickVerifyProviders(
     if (available.includes(c.provider)) continue;
     available.push(c.provider);
   }
-  // 按目录顺序取前 N 家：与一级侧边栏的排序一致，用户看到的和实际拉起的是同一批
-  const ordered = known.filter((id) => available.includes(id)).slice(0, MAX_VERIFY_AGENTS);
+  // 按用户顺序取前 N 家；normalize 保证脏数据不会漏掉某一家
+  const ordered = normalizeProviderOrder(order)
+    .filter((id) => available.includes(id))
+    .slice(0, MAX_VERIFY_AGENTS);
   if (ordered.length >= 2) return ordered;
   if (ordered.length === 1) {
     const fallback = DEFAULT_GROUP_PROVIDERS.find((p) => p !== ordered[0]);

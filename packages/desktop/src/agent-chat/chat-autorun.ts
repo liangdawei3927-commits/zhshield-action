@@ -15,8 +15,7 @@
  * 辩论与反驳的结束条件依赖「本轮是否新增达标论据」，在收敛判定接入之前，
  * 先用硬顶 10 轮兜底，提示词负责把重复压下去（超额轮次只许补新论据）。
  */
-import { CHAT_MAX_ROUNDS, type ChatSessionMode } from './chat-session-mode';
-import { taskContinueNote } from './chat-task';
+import type { ChatSessionMode } from './chat-session-mode';
 
 /** 续跑还是停 */
 export type AutoRoundAction = 'stop' | 'continue';
@@ -26,30 +25,23 @@ export interface AutoRoundState {
   mode: ChatSessionMode | undefined;
   /** 已完成的轮次数（含刚跑完的这一轮） */
   rounds: number;
-  /**
-   * 本会话的有效轮次上限（硬顶 + 手动解除的额度）；缺省按硬顶。
-   *
-   * 必须是入参而不是在函数里读常量：用户点了「再续 10 轮」之后，
-   * 自动续跑若仍按 10 收手，解除就只对「用户自己发的那一句」生效 ——
-   * 表现是「点了解除，讨论还是停在原地」。
-   */
-  cap?: number;
   /** 用户点了停止 */
   aborted: boolean;
   /** 上一轮全员失败：继续只会重复失败，且照样烧钱 */
   allFailed: boolean;
 }
 
+/**
+ * 续跑还是停。
+ *
+ * 所有模式都**不设轮数上限**（2026-12-08 用户决定）：讨论档结束于收敛
+ * （随后自动转流水线）或用户停止；执行 / 流水线结束于自报完成 / 验收通过 /
+ * 打转 / 用户停止。费用与墙钟由 `chat-autorounds.ts` 的预算层兜底，
+ * 这里不再判轮数。
+ */
 export function nextAutoRound(state: AutoRoundState): AutoRoundAction {
-  const cap = state.cap ?? CHAT_MAX_ROUNDS;
   if (state.mode === undefined) return 'stop';
   if (state.aborted || state.allFailed) return 'stop';
-  // 执行档与流水线都不套用讨论的 10 轮封顶，也**不设任何步数上限**：
-  // 它们结束于任务自报完成 / 验收通过 / 打转 / 用户停止，而不是跑够多少步。
-  // 费用与墙钟由 `chat-autorounds.ts` 的预算层兜底，这里不再判轮数
-  if (state.mode === 'execute' || state.mode === 'pipeline') return 'continue';
-  if (state.rounds >= cap) return 'stop';
-  if (state.mode === 'exchange') return 'stop';
   return 'continue';
 }
 
@@ -59,15 +51,8 @@ export function nextAutoRound(state: AutoRoundState): AutoRoundAction {
  * 必须明说「没有新的用户发言」：不说的话模型会把空白上下文当成用户沉默，
  * 转而追问「你想让我做什么」，自动续跑就退化成一串反问。
  */
-export function autoRoundNote(
-  mode: ChatSessionMode,
-  round: number,
-  taskNextStep?: string,
-  cap: number = CHAT_MAX_ROUNDS,
-): string {
-  // 执行档不走「论据」那套：它没有论证可收敛，只有任务做没做完
-  if (mode === 'execute') return taskContinueNote(round, taskNextStep);
-  // 流水线同理：它也不靠论据收敛，靠交接与验收推进
+export function autoRoundNote(mode: ChatSessionMode, round: number): string {
+  // 流水线不走「论据」那套：它没有论证可收敛，靠交接与验收推进
   if (mode === 'pipeline') {
     return (
       `这是流水线的第 ${round} 步。若你上一轮是执行者且已交接，` +
@@ -75,7 +60,7 @@ export function autoRoundNote(
     );
   }
   const common =
-    `本轮没有新的用户发言，由会话模式自动续到第 ${round}/${cap} 轮。` +
+    `本轮没有新的用户发言，由会话模式自动续到第 ${round} 轮。` +
     '只补新内容；没有新内容就明说「本轮无新增」，不要重复已说过的话。';
   if (mode === 'debate') {
     return `${common}继续针对各方立场挑漏洞，漏洞要给出反例、数据或可复现场景。`;

@@ -35,10 +35,15 @@ import type { StreamingMap } from './chat-logic';
 import { catalogEntry, providerColor, providerDisplayName } from './provider-catalog';
 import { displayModelName } from './model-catalog';
 import { modelDisplayName } from './model-vendor';
+import { useProviderModels } from './use-provider-models';
 import { formatClock } from './message-nav-logic';
 import { ProviderBadge } from './ProviderLogo';
 import { BubbleAttachments } from './MessageAttachments';
 import { ComposerGlyph } from './composer-glyphs';
+import type { DiscussionState } from './discussion-contract';
+import { claimBadgeFor, type ClaimBadgeView } from './discussion-badge';
+import { isEchoMessage } from './discussion-detect';
+import { ClaimBadge, EchoBadge } from './ClaimBadge';
 
 /**
  * 厂商配色：与一级侧边栏共用 `provider-catalog` 这一真源。
@@ -127,20 +132,43 @@ function BubbleAnchor({
 /**
  * 该成员当前模型在角标里写什么。
  *
- * 指定了模型 → 用菜单里的中文名（`displayModelName`，清单外的值原样回显）；
- * 没指定 → 「默认」，表示「由该 CLI 自己决定」，比写「跟随 CLI 默认」短一半，
- * 不会再把这行挤成两行。
+ * 2026-12-08 用户要求：不要再出现「默认」两个字 —— 用户看不到实际在用哪个
+ * 模型，而且「自动＝跟随最新最强」这件事必须看得见。空值（自动档）直接解析成
+ * 具体模型名（与菜单/发言时用的是同一份 `displayModelName` 口径，三处永远一致）。
  *
- * 本机读到、但不在内置清单里的档位（`claude-opus-5-5-low` 这类）走
+ * 本机读到、但不在清单里的档位（`claude-opus-5-5-low` 这类）走
  * `modelDisplayName` 现算：角标与菜单必须同一个写法，否则用户会以为
  * 「群里用的」和「菜单里选的」是两个模型。
  */
-function modelBadgeText(agent: ChatAgent): string {
-  const value = agent.model ?? '';
-  if (value.trim() === '') return '默认';
+function badgeLabel(agent: ChatAgent, discovered: readonly string[]): string {
+  const value = (agent.model ?? '').trim();
+  // 自动档：解析结果就是「现在真会用到的模型」，直接回显
+  if (value === '') return displayModelName(agent.provider, '', discovered);
   const known = displayModelName(agent.provider, value);
   if (known !== value) return known;
   return modelDisplayName(value, providerDisplayName(agent.provider));
+}
+
+/**
+ * 模型角标：组件的意义是能在渲染期读一次本机模型清单
+ * （`useProviderModels` 是 hook，`BubbleMeta` 里不能直接调）。
+ * 清单有模块级缓存，几十条气泡重复挂载走的是同一次 IPC。
+ */
+function ModelBadge({ agent, color }: { agent: ChatAgent; color: string }) {
+  const discovered = useProviderModels(agent.provider);
+  const label = badgeLabel(agent, discovered);
+  const auto = (agent.model ?? '').trim() === '';
+  return (
+    <span
+      className="text-[12px] px-1.5 rounded"
+      style={{ background: `${color}1a`, color }}
+      title={auto ? `自动档：当前解析为 ${label}` : `当前模型：${label}`}
+      /* 角标内容随成员换模型而变，给测试与排查留一个钩子 */
+      data-model-badge={agent.model ?? ''}
+    >
+      {label}
+    </span>
+  );
 }
 
 /** 气泡顶部一行：署名 + 当前模型角标 + 时间 + 生成中/失败状态 */
@@ -157,24 +185,14 @@ function BubbleMeta({
   agent?: ChatAgent;
   isUser: boolean;
 }) {
-  const model = agent ? modelBadgeText(agent) : null;
+  const modelBadge = !isUser && agent ? <ModelBadge agent={agent} color={color} /> : null;
   return (
     <div className={`flex items-center gap-1.5 mb-1 ${isUser ? 'justify-end' : ''}`}>
       <span className="text-[13px] font-medium text-zh-ink">
         {/* 自己说的话署「我」，不署「你」：读到「你」会以为在指对面 */}
         {isUser ? '我' : message.name}
       </span>
-      {model && !isUser && (
-        <span
-          className="text-[12px] px-1.5 rounded"
-          style={{ background: `${color}1a`, color }}
-          title={`当前模型：${model}`}
-          /* 角标内容随成员换模型而变，给测试与排查留一个钩子 */
-          data-model-badge={agent?.model ?? ''}
-        >
-          {model}
-        </span>
-      )}
+      {modelBadge}
       <span className="text-[12px] text-zh-muted">{formatClock(message.createdAt)}</span>
       {streaming && <span className="text-[12px] text-zh-muted">生成中…</span>}
       {message.failed && (
@@ -374,6 +392,8 @@ function Bubble({
   color,
   streaming,
   agent,
+  claim,
+  echo,
   onEditMessage,
   onRetractMessage,
   actionsDisabledReason,
@@ -383,6 +403,10 @@ function Bubble({
   streaming?: boolean;
   /** 该消息的参与者快照：徽标取它的厂商，角标取它当前的模型 */
   agent?: ChatAgent;
+  /** 主张徽标（M1）：仅讨论中的主张气泡有，普通发言为 undefined */
+  claim?: ClaimBadgeView | null;
+  /** 是否「疑似附和」（M1）：由正文机器块判定，仅讨论气泡可能为真 */
+  echo?: boolean;
   /** 「重新编辑发送」：把这条发言收回并带回输入框（页面层接线） */
   onEditMessage?: (m: ChatMessage) => void;
   /** 「删除」：删掉这条发言及本轮回复（页面层接线） */
@@ -411,6 +435,12 @@ function Bubble({
           agent={agent}
           isUser={isUser}
         />
+        {!isUser && (claim || echo) ? (
+          <div className="mb-1 flex items-center gap-1">
+            {claim ? <ClaimBadge view={claim} /> : null}
+            {echo ? <EchoBadge /> : null}
+          </div>
+        ) : null}
         <BubbleBody message={message} isUser={isUser} streaming={streaming} />
         {/* 附件在正文之下：用户先读到那句话，再决定要不要点开材料 */}
         <div className={isUser ? 'flex flex-col items-end' : ''}>
@@ -433,12 +463,14 @@ function Bubble({
 /**
  * 消息行（含每轮末尾的任务卡）。
  *
- * 抽成独立组件只为把 `MessageStream` 压回门禁内：气泡与轮次页脚的
- * 拼接本来就不该和流式 / 等待态挤在同一个函数里。
+ * 抽成独立组件只为把 `MessageStream` 压回门禁内：气泡、讨论徽标与
+ * 轮次页脚的拼接本来就不该和流式 / 等待态挤在同一个函数里。
  */
 export interface MessageRowProps {
   messages: readonly ChatMessage[];
   agents: readonly ChatAgent[];
+  /** 讨论三态（M1）：给主张气泡挂「未校验/待判定」徽标；老调用方不传则不挂 */
+  discussion?: DiscussionState;
   /** 「重新编辑发送」：把这条发言收回并带回输入框（页面层接线） */
   onEditMessage?: (m: ChatMessage) => void;
   /** 「删除」：删掉这条发言及本轮回复（页面层接线） */
@@ -459,6 +491,7 @@ export interface MessageRowProps {
 export function MessageRows({
   messages,
   agents,
+  discussion,
   onEditMessage,
   onRetractMessage,
   actionsDisabledReason,
@@ -483,6 +516,8 @@ export function MessageRows({
               message={m}
               color={agentColor(agents, m.agentKey)}
               agent={agentOf(m.agentKey)}
+              claim={claimBadgeFor(m.id, discussion)}
+              echo={isEchoMessage(m.content)}
               onEditMessage={onEditMessage}
               onRetractMessage={onRetractMessage}
               actionsDisabledReason={actionsDisabledReason}

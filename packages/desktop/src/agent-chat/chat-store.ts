@@ -23,7 +23,6 @@ import {
 } from './chat-core';
 import type {
   ChannelProbeInfo,
-  RoundCapBlock,
   RoundInfo,
   SessionSummary,
   TodoItemView,
@@ -37,6 +36,8 @@ import { DEFAULT_CHAT_SESSION_MODE, type ChatSessionMode } from './chat-session-
 import { initialAgentStatus, type AgentStatusMap } from './agent-status';
 import { loadChatMode, loadChatPermission, saveChatMode, saveChatPermission } from './chat-prefs';
 import type { StreamingMap } from './chat-logic';
+import { EMPTY_DISCUSSION_STATE } from './discussion-state';
+import type { DiscussionState } from './discussion-contract';
 
 export interface ChatStore {
   sessions: SessionSummary[];
@@ -48,6 +49,14 @@ export interface ChatStore {
   setAgents: React.Dispatch<React.SetStateAction<ChatAgent[]>>;
   messages: ChatMessage[];
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
+  /**
+   * 讨论三态（M1，会话内内存态、切会话即丢、不落库）。
+   *
+   * 与 messages 同为「话题态」：resetSession / loadSessionData 一起清空，
+   * 绝不像 mode / permission 那样跨话题沿用。
+   */
+  discussion: DiscussionState;
+  setDiscussion: React.Dispatch<React.SetStateAction<DiscussionState>>;
   streaming: StreamingMap;
   setStreaming: React.Dispatch<React.SetStateAction<StreamingMap>>;
   thinking: { key: string; name: string } | null;
@@ -56,14 +65,6 @@ export interface ChatStore {
   setRunning: React.Dispatch<React.SetStateAction<boolean>>;
   error: string | null;
   setError: React.Dispatch<React.SetStateAction<string | null>>;
-  /**
-   * 「已达轮次上限」的可解除状态；null = 没有这件事。
-   *
-   * 与 `error` 分开的理由见 `RoundCapBlock` 的注释：错误条没有出路，
-   * 这条必须带一个「再续 N 轮」的按钮，否则用户只能去新开话题。
-   */
-  capBlock: RoundCapBlock | null;
-  setCapBlock: React.Dispatch<React.SetStateAction<RoundCapBlock | null>>;
   /**
    * 过程提示（能力正常降级）。
    *
@@ -176,12 +177,12 @@ function useStateBundle() {
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const [agents, setAgents] = useState<ChatAgent[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [discussion, setDiscussion] = useState<DiscussionState>(EMPTY_DISCUSSION_STATE);
   const [streaming, setStreaming] = useState<StreamingMap>({});
   const [thinking, setThinking] = useState<{ key: string; name: string } | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [capBlock, setCapBlock] = useState<RoundCapBlock | null>(null);
   const [writeLedger, setWriteLedger] = useState<WriteLedgerState | null>(null);
   const [roundInfo, setRoundInfo] = useState<RoundInfo | null>(null);
   const [handoff, setHandoff] = useState<HandoffProposal | null>(null);
@@ -206,6 +207,8 @@ function useStateBundle() {
     setAgents,
     messages,
     setMessages,
+    discussion,
+    setDiscussion,
     streaming,
     setStreaming,
     thinking,
@@ -216,8 +219,6 @@ function useStateBundle() {
     setError,
     notice,
     setNotice,
-    capBlock,
-    setCapBlock,
     writeLedger,
     setWriteLedger,
     roundInfo,
@@ -261,26 +262,19 @@ function useChatPreferenceState() {
   return { mode, setMode, permission, setPermission, channels, setChannels, loading, setLoading };
 }
 
-export function useChatStore(): ChatStore {
-  const s = useStateBundle();
-
-  const activeIdRef = useRef<string | null>(null);
-  const agentsRef = useRef<ChatAgent[]>([]);
-  agentsRef.current = s.agents;
-
-  // 模式与权限档是**应用级偏好**：用户手动选过就记住，换群 / 重开应用都沿用。
-  // 首次挂载把读到的值原样写回（幂等），省掉「什么时候该写」的分支判断。
-  useEffect(() => {
-    saveChatMode(s.mode);
-  }, [s.mode]);
-  useEffect(() => {
-    saveChatPermission(s.permission);
-  }, [s.permission]);
-
+/**
+ * 话题切换动作：清空旧话题状态，或按新话题重建状态。
+ *
+ * 独立成 hook 是为了让 `useChatStore` 只负责组装容器，同时保持两个回调
+ * 在重置与装载时遵守同一组「哪些字段属于话题态」的边界。
+ */
+function useChatSessionActions(s: ReturnType<typeof useStateBundle>) {
   const resetSession = useCallback(() => {
     s.setActiveId(null);
     s.setActiveGroupId(null);
     s.setMessages([]);
+    // 三态是讨论态、属于上一个话题：不随话题沿用，切走即清（与 messages 同批）
+    s.setDiscussion(EMPTY_DISCUSSION_STATE);
     s.setAgents([]);
     s.setStreaming({});
     s.setThinking(null);
@@ -294,9 +288,6 @@ export function useChatStore(): ChatStore {
     s.setProfileProposal(null);
     // 拟令属于上一个话题：复制去别的群时，会把上一个话题的指令带过去
     s.setOrder(null);
-    // 「已达上限」属于上一个话题的额度：留着会让新话题一打开就挂着一颗
-    // 「再续 10 轮」的按钮，而它对应的会话已经不在了
-    s.setCapBlock(null);
     // 状态属于上一个话题的成员：留着会让新话题一打开就显示别人「已完成」
     s.setAgentStatus({});
     // 工作台同理：上一个话题的时间线留在新话题里，用户会以为它还在干活
@@ -316,6 +307,8 @@ export function useChatStore(): ChatStore {
       s.setActiveGroupId(groupId);
       s.setAgents(nextAgents);
       s.setMessages(nextMessages);
+      // 三态随话题切换即清：换到别的话题后，上一个话题的主张不该还挂在这里
+      s.setDiscussion(EMPTY_DISCUSSION_STATE);
       s.setStreaming({});
       s.setThinking(null);
       s.setRunning(false);
@@ -326,9 +319,6 @@ export function useChatStore(): ChatStore {
       s.setProfileProposal(null);
       // 拟令同理：别的话题的指令留在横幅上，用户会把它当成本话题的结论复制走
       s.setOrder(null);
-      // 换话题时这条必须清：「已达上限」对应的是**上一个话题**的额度，
-      // 留着会让新话题一打开就挂着一颗指向别人的「再续 10 轮」
-      s.setCapBlock(null);
       // 按这一话题的成员重建：全员 idle，等事件推着走
       s.setAgentStatus(initialAgentStatus(nextAgents));
       s.setToolProgress({});
@@ -337,6 +327,27 @@ export function useChatStore(): ChatStore {
     },
     [s],
   );
+
+  return { resetSession, loadSessionData };
+}
+
+export function useChatStore(): ChatStore {
+  const s = useStateBundle();
+
+  const activeIdRef = useRef<string | null>(null);
+  const agentsRef = useRef<ChatAgent[]>([]);
+  agentsRef.current = s.agents;
+
+  // 模式与权限档是**应用级偏好**：用户手动选过就记住，换群 / 重开应用都沿用。
+  // 首次挂载把读到的值原样写回（幂等），省掉「什么时候该写」的分支判断。
+  useEffect(() => {
+    saveChatMode(s.mode);
+  }, [s.mode]);
+  useEffect(() => {
+    saveChatPermission(s.permission);
+  }, [s.permission]);
+
+  const { resetSession, loadSessionData } = useChatSessionActions(s);
 
   return { ...s, activeIdRef, agentsRef, resetSession, loadSessionData };
 }

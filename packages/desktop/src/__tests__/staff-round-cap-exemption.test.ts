@@ -1,5 +1,8 @@
 /**
- * 参谋会话不吃「讨论轮次硬顶」（2026-12-03 用户报障的回归）。
+ * 深轮次不拦任何会话（2026-12-08 取消轮次上限后的回归）。
+ *
+ * 原先这里锁的是「参谋豁免 10 轮硬顶」；硬顶整体取消后，参谋与群聊都
+ * 不该再被轮次拦住。保留这些用例是为了防止上限以任何形式回潮。
  *
  * ## 报障现场
  *
@@ -38,6 +41,8 @@ const hoisted = vi.hoisted(() => ({
   /** 每次 runRound 收到的开轮参数：`mode` 是「参谋有没有继承全局偏好」的证据 */
   rounds: [] as Array<{ mode?: string; round?: number; autoTurn?: boolean; closing?: boolean }>,
   home: '',
+  /** 收敛判定队列：空队列返回 null（不判定），与生产侧的「没有中立模型」同义 */
+  verdicts: [] as ({ hasNewEvidence: boolean; reason: string } | null)[],
   /**
    * 每个用例一个**独立窗口 id**。
    *
@@ -82,7 +87,7 @@ vi.mock('../../electron/agent-channels/registry', () => ({
 }));
 
 vi.mock('../../electron/ipc/chat-judge', () => ({
-  runVerdict: async () => null,
+  runVerdict: async () => hoisted.verdicts.shift() ?? null,
 }));
 
 vi.mock('../../electron/ipc/chat-round', () => ({
@@ -121,6 +126,7 @@ beforeEach(() => {
     migrationsDir: join(__dirname, '../../../db/migrations'),
   });
   hoisted.rounds.length = 0;
+  hoisted.verdicts.length = 0;
   hoisted.handlers.clear();
   registerChatIpc();
 });
@@ -141,16 +147,21 @@ function seedStaffSession(roundLearned: number): string {
   return sessionId;
 }
 
-async function send(sessionId: string, mode = 'exchange'): Promise<Record<string, unknown>> {
+async function send(
+  sessionId: string,
+  mode = 'exchange',
+  /** 等到的开轮次数：讨论档会持续续跑，用例按需等到收束轮落地 */
+  untilRounds = 1,
+): Promise<Record<string, unknown>> {
   const handler = hoisted.handlers.get('chat:send')!;
   const res = await handler({}, { sessionId, text: '你好', mode });
-  for (let i = 0; i < 50 && hoisted.rounds.length === 0; i += 1) {
+  for (let i = 0; i < 100 && hoisted.rounds.length < untilRounds; i += 1) {
     await new Promise((r) => setTimeout(r, 5));
   }
   return res;
 }
 
-describe('参谋不受讨论轮次硬顶约束', () => {
+describe('参谋在深轮次照常可用', () => {
   it('轮次已过 10 轮仍发得出去（报障现场：16 轮 / 6 条现存发言）', async () => {
     const sessionId = seedStaffSession(16);
     const res = await send(sessionId);
@@ -176,9 +187,9 @@ describe('参谋不受讨论轮次硬顶约束', () => {
     expect(hoisted.rounds.filter((r) => r.autoTurn === true)).toHaveLength(0);
   });
 
-  it('参谋仍拒绝执行档与流水线档（这条门禁不能因豁免轮次而松动）', async () => {
+  it('参谋仍拒绝流水线档（这条门禁不能因豁免轮次而松动）', async () => {
     const sessionId = seedStaffSession(0);
-    const res = await send(sessionId, 'execute');
+    const res = await send(sessionId, 'pipeline');
     expect(res.ok).toBe(false);
     expect(hoisted.rounds).toHaveLength(0);
   });
@@ -213,18 +224,25 @@ describe('参谋不受讨论轮次硬顶约束', () => {
   });
 });
 
-describe('群聊一侧不受影响', () => {
-  it('普通群聊到第 10 轮照样被拦，且带着「再续」的出路标记', async () => {
+describe('群聊同样不受轮次上限约束', () => {
+  it('普通群聊到第 10 轮照常发得出去（取消上限的核心回归）', async () => {
     const db = hoisted.db!;
     const sessionId = 'chat_group_cap';
     createChatSession(db, { id: sessionId, title: '群聊' });
     expect(getChatSession(db, sessionId)?.group_id).toBeNull();
     setChatSessionRound(db, sessionId, 10);
 
-    const res = await send(sessionId);
+    // 两轮无新增 → 补一轮收束并结束：给循环一个确定性终点，避免用例挂死
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '无新增' },
+      { hasNewEvidence: false, reason: '无新增' },
+    ];
+    const res = await send(sessionId, 'exchange', 3);
 
-    expect(res.ok).toBe(false);
-    expect(res.capReached).toBe(true);
-    expect(hoisted.rounds).toHaveLength(0);
+    expect(res.ok, `群聊第 11 句被拦：${String(res.error)}`).toBe(true);
+    expect(res.capReached).toBeUndefined();
+    // 首轮确实发出去了；后续两轮是自动续跑（取消上限后的预期行为）
+    expect(hoisted.rounds.length).toBeGreaterThanOrEqual(1);
+    expect(hoisted.rounds[0].autoTurn).toBe(false);
   });
 });

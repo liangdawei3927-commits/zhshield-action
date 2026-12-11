@@ -31,7 +31,7 @@ import { getChannel, probeAllCached, providerLabel } from '../agent-channels/reg
 export interface JudgeOpts {
   db: NonNullable<Parameters<typeof addChatSessionCost>[0]>;
   sessionId: string;
-  mode: 'debate' | 'rebut';
+  mode: 'exchange' | 'debate' | 'rebut';
   /** 本轮各家发言（含失败占位，函数内部会剔除） */
   messages: readonly ChatMessage[];
   /** 已在群里的厂商：判定者必须避开它们 */
@@ -43,8 +43,18 @@ export interface JudgeOpts {
 /**
  * 挑一个可用的判定厂商。
  *
- * 只挑「已安装且不在群里」的：装了但没登录要等真调用才知道，
- * 那一步的失败由 `runVerdict` 兜底（返回 null=不判定）。
+ * 优先「已安装且不在群里」的（装了但没登录要等真调用才知道，
+ * 那一步的失败由 `runVerdict` 兜底，返回 null=不判定）。
+ *
+ * ## 群外一家都没有时，退而用群内的（2026-12-08 修）
+ *
+ * 原先这里返回 null 就彻底不判定。但「多 Agent 核实」恰好把本机可用的厂商
+ * 全拉进群（核实群的建群逻辑就是取可用厂商），于是这个兜底永远命中：
+ * 判不出收敛 → 讨论跑到 30 分钟 / $5 硬限 → 方案早就出来了却不进流水线。
+ *
+ * 现在的取舍：**群外优先，群内兜底**。群内判定仍有动机偏差，但用全新会话
+ * （`sessionId: null`）+ 只给结构判据的提示词，把「它认得自己那段话」的
+ * 影响压到最低；而「永远判不出来」是确定性的坏结果，两害相权取轻。
  */
 async function pickJudgeProvider(
   speakerProviders: readonly string[],
@@ -52,8 +62,11 @@ async function pickJudgeProvider(
   const inGroup = new Set(speakerProviders);
   // 与侧边栏共用同一份缓存：两边各存一份会让同一时刻出现两种探测结论
   const channels = await probeAllCached();
-  const free = channels.find((c) => c.available && !inGroup.has(c.provider));
-  return free?.provider ?? null;
+  const available = channels.filter((c) => c.available);
+  const outside = available.find((c) => !inGroup.has(c.provider));
+  if (outside) return outside.provider;
+  // 兜底：取群里第一位 —— 排序稳定，同一场讨论里判定者不会来回跳
+  return available.find((c) => inGroup.has(c.provider))?.provider ?? null;
 }
 
 /**

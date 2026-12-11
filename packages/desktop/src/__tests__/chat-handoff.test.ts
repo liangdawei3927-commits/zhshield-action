@@ -90,6 +90,19 @@ describe('交接校验：目标与权限', () => {
     expect(d.ok && d.target.key).toBe('claude');
   });
 
+  it('目标是「仅讨论」的成员：拒绝，并说清为什么', () => {
+    // 用一个群里还没有的成员名，避免解析命中前面同名的顾问
+    const idle = agent('deepseek', 'DeepSeek', 'none');
+    const d = validateHandoff({
+      handoff: { target: 'DeepSeek', reason: '', next: '' },
+      from,
+      agents: [...agents, idle],
+      chain: [],
+    });
+    expect(d.ok).toBe(false);
+    if (!d.ok) expect(d.reason).toContain('只参加讨论');
+  });
+
   it('目标不在群里、或交接给自己：拒绝', () => {
     const missing = validateHandoff({
       handoff: { target: '不存在的', reason: '', next: '' },

@@ -20,7 +20,7 @@ function card(over: Partial<RoundCardView> = {}): RoundCardView {
   return {
     roundId: 'r1',
     round: 1,
-    mode: 'execute',
+    mode: 'pipeline',
     status: 'done',
     signal: 'task_done',
     todos: [],

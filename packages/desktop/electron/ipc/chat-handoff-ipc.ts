@@ -19,12 +19,12 @@ import {
   clearChatHandoffLinks,
   getChatSession,
   getChatSessionRound,
-  getChatSessionRoundCapExtra,
   listChatHandoffLinks,
   listChatMessages,
   setChatSessionRound,
 } from '@zh/db';
 import { ensureAgents, toChatMessage } from './chat-agents';
+import { runAutoDiscussion } from './chat-autorounds';
 import { runRound, type RoundSummary } from './chat-round';
 import { recordRoundOutcome, verdictSignalToOutcome } from './chat-round-summary';
 import {
@@ -37,12 +37,7 @@ import {
   type HandoffProposal,
 } from '../../src/agent-chat/chat-handoff';
 import { normalizeChatPermission, type ChatAgent, type ChatMessage } from '../../src/agent-chat/chat-core';
-import {
-  effectiveRoundCap,
-  normalizeSessionMode,
-  roundBudgetRejection,
-  roundPhase,
-} from '../../src/agent-chat/chat-session-mode';
+import { normalizeSessionMode, roundPhase } from '../../src/agent-chat/chat-session-mode';
 import { parseVerdict, pipelineStopAfter } from '../../src/agent-chat/chat-pipeline';
 import type { ConfirmHandoffPayload } from '../../src/agent-chat/chat-contract';
 import type { ChatEvent } from './chat-events-type';
@@ -154,8 +149,6 @@ interface ConfirmRoundContext {
   sessionId: string;
   mode: ReturnType<typeof normalizeSessionMode>;
   round: number;
-  /** 本会话的有效轮次上限（硬顶 + 手动解除额度），徽标分母要用它 */
-  cap: number;
   agents: readonly ChatAgent[];
   emit: (win: BrowserWindow, e: ChatEvent) => void;
 }
@@ -193,8 +186,7 @@ function reportConfirmRound(ctx: ConfirmRoundContext, summary: RoundSummary): vo
   ctx.emit(ctx.win, {
     type: 'round-phase',
     round: ctx.round,
-    cap: ctx.cap,
-    phase: roundPhase(ctx.mode, ctx.round, ctx.cap),
+    phase: roundPhase(ctx.mode, ctx.round),
     mode: ctx.mode,
     note: stop.stop ? stop.reason : '这一步没有给出验收结论，可点确认继续下一步',
   });
@@ -216,8 +208,66 @@ async function resolveConfirmTargets(db: Db, payload: ConfirmHandoffPayload) {
   const resolved = resolveHandoff(db, payload.sessionId, agents, target.key);
   if ('error' in resolved) return { ok: false as const, error: resolved.error };
   // chain 不在这里取：新边直接落库（appendChatHandoffLink），校验时读的是库里的现行值
-  const { from, handoff, messages } = resolved;
-  return { ok: true as const, session, agents, target, from, handoff, messages };
+  const { from, handoff, messages, chain } = resolved;
+  return { ok: true as const, session, agents, target, from, handoff, messages, chain };
+}
+
+/**
+ * 自动流水线的交接轮：把交接目标当作这一段（执行步 / 验收步）继续跑自动循环。
+ *
+ * ## 为什么不能只跑一轮
+ *
+ * 自动接力承诺的是「全程自动、不需要我授权」。只跑一轮的话，审查者给出
+ * `VERDICT: FAIL` 或干脆没给结论时，流程停在最后一条发言上等用户点按钮 ——
+ * 用户看到的是「讨论完了、执行者也交接了，但一行代码没修」（2026-12-08 现场）。
+ * 交给 `runAutoDiscussion` 才能拿到验收通过、打转刹车、预算 / 墙钟三道收尾。
+ *
+ * 返回下一跳交接提案（由调用方在释放 running 槽位后接力）；没有则 null。
+ */
+async function runAutoPipelineLoop(args: {
+  db: Db;
+  win: BrowserWindow;
+  sessionId: string;
+  projectPath: string | null;
+  target: ChatAgent;
+  from: ChatAgent;
+  handoff: Handoff;
+  chain: readonly HandoffLink[];
+  agents: readonly ChatAgent[];
+  history: readonly ChatMessage[];
+  startingRound: number;
+  announcement: string;
+  mcp: { prepared: PreparedMcp; tier: McpTier };
+  signal: AbortSignal;
+  emit: (win: BrowserWindow, e: ChatEvent) => void;
+}): Promise<HandoffProposal | null> {
+  let next: HandoffProposal | null = null;
+  await runAutoDiscussion({
+    win: args.win,
+    db: args.db,
+    sessionId: args.sessionId,
+    projectPath: args.projectPath,
+    speakers: [args.target],
+    groupAgents: args.agents,
+    history: args.history,
+    userInput: '',
+    attachments: [],
+    signal: args.signal,
+    permission: 'auto',
+    mode: 'pipeline',
+    startingRound: args.startingRound,
+    handoff: { fromName: args.from.name, reason: args.handoff.reason, next: args.handoff.next },
+    handoffChain: args.chain,
+    announcement: args.announcement,
+    mcp: args.mcp,
+    emit: args.emit,
+    // 自动流水线里没有「收束」按钮可点：收手靠停止键（abort）与预算 / 打转兜底
+    shouldConclude: () => false,
+    autoHandoff: (p) => {
+      next = p;
+    },
+  });
+  return next;
 }
 
 /**
@@ -227,6 +277,160 @@ async function resolveConfirmTargets(db: Db, payload: ConfirmHandoffPayload) {
  * 而不是另写一条只信事件内容的捷径：两条路径若各有一套规则，
  * 「界面上确认了、自动的是另一套」只是时间问题。
  */
+/** 一次交接确认的运行上下文：主流程与分支共用，避免长参数列表到处重复 */
+interface ConfirmRun {
+  db: Db;
+  win: BrowserWindow;
+  payload: ConfirmHandoffPayload;
+  deps: HandoffIpcDeps;
+  emitForSession: (win: BrowserWindow, e: ChatEvent) => void;
+  controller: AbortController;
+  session: NonNullable<ReturnType<typeof getChatSession>>;
+  agents: readonly ChatAgent[];
+  target: ChatAgent;
+  from: ChatAgent;
+  handoff: Handoff;
+  messages: readonly ChatMessage[];
+  startingRound: number;
+  mode: ReturnType<typeof normalizeSessionMode>;
+  permission: ReturnType<typeof normalizeChatPermission>;
+  chain: readonly HandoffLink[];
+  mcp: { prepared: PreparedMcp; tier: McpTier };
+}
+
+/** 记账 + 读链 + 准备 MCP + 装配运行上下文 */
+async function prepareConfirmRun(input: {
+  db: Db;
+  win: BrowserWindow;
+  payload: ConfirmHandoffPayload;
+  deps: HandoffIpcDeps;
+  targets: {
+    session: ConfirmRun['session'];
+    agents: readonly ChatAgent[];
+    target: ChatAgent;
+    from: ChatAgent;
+    handoff: Handoff;
+    messages: readonly ChatMessage[];
+  };
+  controller: AbortController;
+}): Promise<ConfirmRun> {
+  const { db, win, payload, deps, controller } = input;
+  const { session, agents, target, from, handoff, messages } = input.targets;
+  // 先记账再开跑：即使这一轮抛错，「这次交接已经发生过」也不该被抹掉
+  appendChatHandoffLink(db, {
+    sessionId: payload.sessionId,
+    fromKey: from.key,
+    toKey: target.key,
+  });
+  // 链要在记账**之后**读：自动循环里目标若马上交回发起者，防环判据必须
+  // 看得见刚发生的这条边，否则「A→B→A」会被当成一条全新的链放过去
+  const chain = handoffChainOf(db, payload.sessionId);
+  const permission = normalizeChatPermission(payload.permission);
+  return {
+    db,
+    win,
+    payload,
+    deps,
+    emitForSession: (t, e) => deps.emit(t, e, payload.sessionId),
+    controller,
+    session,
+    agents,
+    target,
+    from,
+    handoff,
+    messages,
+    startingRound: getChatSessionRound(db, payload.sessionId) + 1,
+    mode: normalizeSessionMode(payload.mode),
+    permission,
+    chain,
+    mcp: await deps.prepareMcp(permission),
+  };
+}
+
+/** 确认轮：自动流水线走循环，手动档只跑一轮并报告结论 */
+async function runConfirmRound(c: ConfirmRun): Promise<HandoffProposal | null> {
+  const announcement = c.deps.announcementOf(c.db, c.session.group_id);
+  // 自动档的流水线交接不是「一锤子」：执行者与审查者会来回交接多次，
+  // 直到验收通过。手动档仍只跑这一轮，结论与下一步交给用户点。
+  if (c.mode === 'pipeline' && c.permission === 'auto') {
+    return runAutoPipelineLoop({
+      db: c.db,
+      win: c.win,
+      sessionId: c.payload.sessionId,
+      projectPath: c.payload.projectPath ?? null,
+      target: c.target,
+      from: c.from,
+      handoff: c.handoff,
+      chain: c.chain,
+      agents: c.agents,
+      history: c.messages,
+      startingRound: c.startingRound,
+      announcement,
+      mcp: c.mcp,
+      signal: c.controller.signal,
+      emit: c.emitForSession,
+    });
+  }
+  const summary = await runRound({
+    win: c.win,
+    db: c.db,
+    sessionId: c.payload.sessionId,
+    projectPath: c.payload.projectPath ?? null,
+    speakers: [c.target],
+    groupAgents: c.agents,
+    history: c.messages,
+    userInput: '',
+    signal: c.controller.signal,
+    permission: c.permission,
+    mode: c.mode,
+    round: c.startingRound,
+    handoff: { fromName: c.from.name, reason: c.handoff.reason, next: c.handoff.next },
+    announcement,
+    mcp: c.mcp,
+    emit: c.emitForSession,
+  });
+  if (!c.controller.signal.aborted) {
+    reportConfirmRound(
+      {
+        db: c.db,
+        win: c.win,
+        sessionId: c.payload.sessionId,
+        mode: c.mode,
+        round: c.startingRound,
+        agents: c.agents,
+        emit: c.emitForSession,
+      },
+      summary,
+    );
+  }
+  return null;
+}
+
+/** 收尾：有下一跳就接力（不先发 run-end），否则结束这一场 */
+function finishConfirmRun(c: ConfirmRun, nextHandoff: HandoffProposal | null): void {
+  c.deps.running.done(c.win.id);
+  if (nextHandoff === null || c.controller.signal.aborted) {
+    c.emitForSession(c.win, { type: 'run-end' });
+    return;
+  }
+  // 自动流水线的下一跳交接：不先发 run-end，由下一场自带起止，
+  // 否则按钮会在两个事件之间闪一下（与 `chat-send-round` 同一纪律）
+  relayAutoHandoff({
+    db: c.db,
+    win: c.win,
+    proposal: nextHandoff,
+    payload: {
+      sessionId: c.payload.sessionId,
+      targetKey: nextHandoff.targetKey,
+      permission: 'auto',
+      mode: 'pipeline',
+      projectPath: c.payload.projectPath,
+    },
+    deps: c.deps,
+    emit: c.emitForSession,
+  });
+}
+
 export async function handleConfirmHandoff(
   db: Db,
   win: BrowserWindow,
@@ -235,73 +439,19 @@ export async function handleConfirmHandoff(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const targets = await resolveConfirmTargets(db, payload);
   if (!targets.ok) return { ok: false, error: targets.error };
-  const { session, agents, target, from, handoff, messages } = targets;
-
-  const startingRound = getChatSessionRound(db, payload.sessionId) + 1;
-  const mode = normalizeSessionMode(payload.mode);
-  // 有效上限要跟着会话走：用户手动解除过上限时，交接确认不能还按 10 轮拦
-  const roundCap = effectiveRoundCap(getChatSessionRoundCapExtra(db, payload.sessionId));
-  const capError = roundBudgetRejection(startingRound - 1, mode, roundCap);
-  if (capError) return { ok: false, error: capError };
-
   const controller = deps.running.start(win.id, payload.sessionId);
   if (!controller) return { ok: false, error: '上一轮还在进行，请稍候或先停止' };
-
-  // 确认轮的事件同样要归属到这条会话：用户切群时不能画进别的群
-  const emitForSession = (target: BrowserWindow, e: ChatEvent) =>
-    deps.emit(target, e, payload.sessionId);
-
-  const permission = normalizeChatPermission(payload.permission);
-  // 先记账再开跑：即使这一轮抛错，「这次交接已经发生过」也不该被抹掉
-  appendChatHandoffLink(db, {
-    sessionId: payload.sessionId,
-    fromKey: from.key,
-    toKey: target.key,
-  });
-  const mcp = await deps.prepareMcp(permission);
+  const run = await prepareConfirmRun({ db, win, payload, deps, targets, controller });
 
   // 确认轮同样是一整场运行：渲染层据此把暂停 / 收束按钮放回输入框
   // （自动接力时上一场故意没发 run-end，靠这对事件接续运行态）
-  emitForSession(win, { type: 'run-start' });
+  run.emitForSession(win, { type: 'run-start' });
+  let nextHandoff: HandoffProposal | null = null;
   try {
-    const summary = await runRound({
-      win,
-      db,
-      sessionId: payload.sessionId,
-      projectPath: payload.projectPath ?? null,
-      speakers: [target],
-      groupAgents: agents,
-      history: messages,
-      userInput: '',
-      signal: controller.signal,
-      permission,
-      mode,
-      round: startingRound,
-      roundCap,
-      handoff: { fromName: from.name, reason: handoff.reason, next: handoff.next },
-      announcement: deps.announcementOf(db, session.group_id),
-      mcp,
-      emit: emitForSession,
-    });
-    if (!controller.signal.aborted) {
-      reportConfirmRound(
-        {
-          db,
-          win,
-          sessionId: payload.sessionId,
-          mode,
-          round: startingRound,
-          cap: roundCap,
-          agents,
-          emit: emitForSession,
-        },
-        summary,
-      );
-    }
+    nextHandoff = await runConfirmRound(run);
     return { ok: true };
   } finally {
-    deps.running.done(win.id);
-    emitForSession(win, { type: 'run-end' });
+    finishConfirmRun(run, nextHandoff);
   }
 }
 

@@ -75,6 +75,14 @@ describe('核实落地：一次性标记必须是 ref', () => {
     expect(code).toContain("sendMode: 'debate'");
     expect(code).not.toContain('sendMode: chat.mode');
   });
+
+  it('核实轮不自动升反驳：反驳档禁止新方案，与核实要求「给出修复方案」冲突', () => {
+    // 核实提示词第 2 条要求「属实的问题给出修复方案」，第 3 条要求直接指出分歧；
+    // 自动升到 rebut 后规则变成「不许提新方案」，核实群会一直互相证伪、给不出方案
+    // （2026-12-08 现场：第 9 轮仍在反驳，执行者回「需要你一句开始修」）
+    const code = readCode('agent-verify/use-verify-launch.ts');
+    expect(code).toContain('noEscalate: true');
+  });
 });
 
 describe('核实落地：页面挂载不许替用户建群', () => {

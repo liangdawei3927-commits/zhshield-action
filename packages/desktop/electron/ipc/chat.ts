@@ -34,7 +34,6 @@ import {
   getChatGroup,
   getChatSession,
   getChatSessionRound,
-  getChatSessionRoundCapExtra,
   listChatAgents,
   listChatMessages,
   upsertChatAgent,
@@ -57,9 +56,8 @@ import type {
 } from '../../src/agent-chat/chat-contract';
 import {
   countUserRounds,
-  effectiveRoundCap,
+  isRepairCommand,
   normalizeSessionMode,
-  roundBudgetRejection,
   type ChatSessionMode,
 } from '../../src/agent-chat/chat-session-mode';
 import { normalizeIncomingAttachments } from '../../src/agent-chat/chat-attachments';
@@ -81,7 +79,6 @@ import { ensureAgents, toChatAgent, toChatMessage } from './chat-agents';
 import { registerChatGroupIpc } from './chat-groups';
 import { registerChatLedgerIpc } from './chat-ledger';
 import { registerCreateSession, registerSessionRead } from './chat-session-ipc';
-import { registerRoundCapIpc } from './chat-round-cap';
 import { registerProfileProposalIpc } from './chat-profile-ipc';
 import { auditProfileProposal } from './staff-profile-write';
 import { STAFF_AGENT_KEY, ensureStaffGroup, isStaffGroupId } from './staff-group';
@@ -163,7 +160,7 @@ function upsertAgentFromPayload(
     model: payload.model ?? null,
     name: payload.name.trim(),
     duty: payload.duty.trim(),
-    // 脏值一律落到 executor：角色决定默认权限，不能在 IPC 边界猜
+    // 脏值一律落到「仅讨论」：角色决定流水线席位，不能在 IPC 边界猜
     role: normalizeChatAgentRole(payload.role),
     // 人格提示词可以为空：留给该厂商的默认风格
     systemPrompt: payload.systemPrompt,
@@ -253,13 +250,6 @@ interface SendContext {
    */
   startingRound: number;
   /**
-   * 本会话的有效轮次上限（硬顶 + 手动解除的额度）。
-   *
-   * 与 `startingRound` 同源：上限判据在 handler 里算一次、提示词判「收束轮」用它，
-   * 两处各算会出现「拦截按 10 轮、提示词按 20 轮」的漂移。
-   */
-  roundCap: number;
-  /**
    * 本会话是否属于参谋群（`prepareSend` 算定，**全流程唯一判据**）。
    *
    * 24 号稿 R3：原先 `handleSend` 自己再查一次库，与 `prepareSend` 里的
@@ -310,7 +300,7 @@ function groupAnnouncementOf(db: SendContext['db'], groupId: string | null | und
  * 2. **档位拒绝看的是「用户请求的模式」**：提前兜底成 `undefined` 会让
  *    「参谋 + 执行档」被静默放行 —— 这是安全边界，不能打折。
  * 3. **回落发生在拒绝之后**：参谋把 debate/rebut 落回无模式（24 号稿 R4），
- *    但 execute/pipeline 已经在第 2 步被拒掉了，走不到这里。
+ *    但 pipeline 已经在第 2 步被拒掉了，走不到这里。
  *
  * ## 为什么「模式」与「发言人」必须一起算
  *
@@ -324,24 +314,45 @@ function planSpeakers(input: {
   text: string;
   mode: string | undefined;
   mention: readonly string[] | undefined;
+  permission: ChatPermission;
 }):
-  | { ok: true; mode: ChatSessionMode | undefined; speakers: ChatAgent[] }
+  | { ok: true; mode: ChatSessionMode | undefined; speakers: ChatAgent[]; repairSwitch: boolean }
   | { ok: false; error: string } {
   const requested = input.mode === undefined ? undefined : normalizeSessionMode(input.mode);
   const rejection = staffModeRejection(input.staffSession, requested);
   if (rejection) return { ok: false, error: rejection };
 
+  // 用户明确说「开始修」/「开始修复」：核实 / 讨论到此为止，本轮切流水线。
+  // 核实 / 讨论里的执行者会回「需要你一句开始修」（核实提示词第 4 条），发送链路
+  // 若不认这句话，用户照着说了也仍按「反驳」跑，执行者只能继续找漏洞（2026-12-08 现场）。
+  // 规划档下切过去也写不了文件，直接给出可执行的下一步，而不是开一场空转的流水线。
+  const wantsRepair = !input.staffSession && isRepairCommand(input.text);
+  if (wantsRepair && !canWriteFiles(input.permission)) {
+    return {
+      ok: false,
+      error: '开始修复需要先把权限切到「手动」或「自动」档（当前是规划档，Agent 只能给方案）。',
+    };
+  }
+
   // 参谋回落成「无模式」：轮次上限 / 自动续跑 / 收敛判定 / 收束轮都是为多模型
   // 辩论设计的，而模式是应用级偏好，用户上次在项目群选的「辩论」会被渲染层带上来
-  const mode = input.staffSession ? undefined : requested;
+  const mode = input.staffSession ? undefined : wantsRepair ? 'pipeline' : requested;
   // @ 提及既可能来自输入框的显式选择，也可能来自正文里的 @名字
   const mention = [
     ...new Set([...(input.mention ?? []), ...parseMentions(input.text, input.agents)]),
   ];
-  // 执行档只允许一个执行者：多人同时改同一工作区会互相覆盖
+  // 流水线只收有席位的成员：其余 Agent 在这一档休眠
   const speakers = pickSpeakersForMode(mode, input.agents, mention);
-  if (speakers.length === 0) return { ok: false, error: '没有可发言的参与者' };
-  return { ok: true, mode, speakers };
+  if (speakers.length === 0) {
+    return {
+      ok: false,
+      error:
+        mode === 'pipeline'
+          ? '流水线需要至少一个席位成员（执行者 / 审查者 / 顾问）；当前群里都是「仅讨论」'
+          : '没有可发言的参与者',
+    };
+  }
+  return { ok: true, mode, speakers, repairSwitch: wantsRepair && requested !== 'pipeline' };
 }
 
 type StaffSendPlan =
@@ -350,6 +361,8 @@ type StaffSendPlan =
       mode: ChatSessionMode | undefined;
       speakers: ChatAgent[];
       staffOpts: Awaited<ReturnType<typeof staffRoundOpts>>;
+      /** 本轮是否因用户明确说「开始修」而从讨论档切到了流水线 */
+      repairSwitch: boolean;
     }
   | { ok: false; error: string };
 
@@ -373,6 +386,7 @@ async function planStaffSend(
     text,
     mode: payload.mode,
     mention: payload.mention,
+    permission: ctx.permission,
   });
   if (!plan.ok) return plan;
   return { ...plan, staffOpts };
@@ -381,8 +395,7 @@ async function planStaffSend(
 async function handleSend(
   ctx: SendContext,
 ): Promise<{ ok: true; userMessage: ChatMessage } | { ok: false; error: string }> {
-  const { db, win, payload, attachments, permission, controller, mcp, startingRound, roundCap, emit } =
-    ctx;
+  const { db, win, payload, attachments, permission, controller, mcp, startingRound, emit } = ctx;
   const { text } = ctx;
   const session = getChatSession(db, payload.sessionId);
   // 参谋会话不属于任何项目，参数与群聊不同（17 号稿 §C.6）。判定**只做一次**，
@@ -392,7 +405,10 @@ async function handleSend(
   // 用户亲自发新消息 = 新任务：上一场的交接链到此为止
   resetHandoffChain(db, payload.sessionId);
   const agents = await ensureAgents(db, payload.sessionId, session?.group_id ?? null);
-  if (agents.length === 0) return { ok: false, error: '群里没有参与者' };
+  if (agents.length === 0) {
+    running.done(win.id);
+    return { ok: false, error: '群里没有参与者' };
+  }
 
   // 用户发言先落库：即使后面全部失败，说过的话也不该丢
   const { userMessage, history } = recordUserMessage({
@@ -403,8 +419,19 @@ async function handleSend(
     session,
   });
   const planned = await planStaffSend(ctx, agents);
-  if (!planned.ok) return { ok: false, error: planned.error };
-  const { mode, speakers, staffOpts } = planned;
+  if (!planned.ok) {
+    // 开轮前的规划失败（参谋模式被拒 / 没有可发言的人 / 开始修但没写权限）
+    // 也必须释放槽位，否则该窗口再也发不了言
+    running.done(win.id);
+    return { ok: false, error: planned.error };
+  }
+  const { mode, speakers, staffOpts, repairSwitch } = planned;
+
+  // 用户说「开始修」后本轮实际按流水线跑：输入区的模式胶囊必须跟着换档，
+  // 否则界面还停在「反驳」，下一条消息又会把档位带回去（2026-12-08 现场）
+  if (repairSwitch) {
+    emit(win, { type: 'mode-changed', mode: 'pipeline' });
+  }
 
   // 开轮与自动交接接力的细节在 `chat-send-round.ts`：自动模式下交接不再挂横幅，
   // 一轮结束、槽位释放后直接跑下一轮（2026-12-06 用户要求）。
@@ -424,10 +451,10 @@ async function handleSend(
     attachments,
     mode,
     permission,
+    noEscalate: payload.noEscalate === true,
     mcp,
     signal: controller.signal,
     startingRound,
-    roundCap,
     announcement: groupAnnouncementOf(db, session?.group_id),
     handoffChain: handoffChainOf(db, payload.sessionId),
     staffAgentKey: staffSession ? STAFF_AGENT_KEY : undefined,
@@ -464,27 +491,13 @@ type PreparedSend =
       permission: ChatPermission;
       attachments: ChatAttachmentRef[];
       startingRound: number;
-      roundCap: number;
       /**
        * 本会话是否属于参谋群。在这里算定并往下传（R3）：
        * MCP 是否准备、参谋参数是否注入、是否发档案降级提示，全部用它。
        */
       staffSession: boolean;
     }
-  | {
-      ok: false;
-      error: string;
-      /**
-       * 这次失败是「轮次上限」而不是别的。
-       *
-       * 界面据此把错误条换成「再续 N 轮」的按钮：只给一句红字的话，
-       * 用户除了新开话题（等于让各家 CLI 全部失忆）没有别的出路。
-       * 用布尔标记而不是让渲染层去匹配文案：文案随时会改写，匹配不上就静默失去入口。
-       */
-      capReached?: true;
-      /** 已达的上限（按钮上要写明「再续到第几轮」） */
-      cap?: number;
-    };
+  | { ok: false; error: string };
 
 async function prepareSend(
   db: NonNullable<Awaited<ReturnType<typeof requireDbReady>>>,
@@ -526,23 +539,9 @@ async function prepareSend(
       getChatSessionRound(db, sessionId),
       countUserRounds(listChatMessages(db, sessionId).map(toChatMessage)),
     ) + 1;
-  // 有效上限 = 硬顶 + 本会话手动解除的额度。用户点过「再续 10 轮」之后，
-  // 这里必须放行 —— 否则解除功能只改了界面，拦截仍按旧上限把人挡在门外
-  const roundCap = effectiveRoundCap(getChatSessionRoundCapExtra(db, sessionId));
-  // 参谋不受讨论轮次硬顶约束（`roundBudgetRejection` 的第四参数）。
-  // 判据用会话真正所属的组，不信调用方声称的：与 `upsertAgentFromPayload`
+  // 参谋判据用会话真正所属的组，不信调用方声称的：与 `upsertAgentFromPayload`
   // 里那条参谋守卫同一口径。
   const staffSession = isStaffGroupId(db, getChatSession(db, sessionId)?.group_id);
-  // 执行与流水线不设轮数上限，故把模式一并传进去（拦截只对讨论三档生效）
-  const capError = roundBudgetRejection(
-    startingRound - 1,
-    payload.mode === undefined ? undefined : normalizeSessionMode(payload.mode),
-    roundCap,
-    staffSession,
-  );
-  // capReached 让界面知道「这条错误有出路」：把它换成可点的解除按钮，
-  // 而不是只给一句红字把人推去新开话题
-  if (capError) return { ok: false, error: capError, capReached: true, cap: roundCap };
 
   return {
     ok: true,
@@ -551,7 +550,6 @@ async function prepareSend(
     permission,
     attachments: imported.attachments,
     startingRound,
-    roundCap,
     staffSession,
   };
 }
@@ -586,13 +584,8 @@ function registerSendIpc(): void {
     if (!db || !win) return { ok: false, error: '数据库或窗口不可用' };
 
     const prepared = await prepareSend(db, payload);
-    // capReached / cap 要原样回给渲染层：那是「这条错误可以用按钮解决」的唯一凭据
-    if (!prepared.ok) {
-      return prepared.capReached === true
-        ? { ok: false, error: prepared.error, capReached: true, cap: prepared.cap }
-        : { ok: false, error: prepared.error };
-    }
-    const { text, permission, attachments, startingRound, roundCap, staffSession } = prepared;
+    if (!prepared.ok) return { ok: false, error: prepared.error };
+    const { text, permission, attachments, startingRound, staffSession } = prepared;
 
     // 校验全部通过后才占槽位：拒绝若发生在登记之后，槽位会漏掉。
     // 顺手登记会话 id：中止时要按它作废交接链（需求稿六）
@@ -619,7 +612,6 @@ function registerSendIpc(): void {
         permission,
         controller,
         startingRound,
-        roundCap,
         staffSession,
         mcp,
         emit: emitForSession,
@@ -639,7 +631,6 @@ function registerSendIpc(): void {
   });
   // 收束：不打断当前轮，跑完补一轮只出三项结论（与「停止」是两条路）
   registerConcludeHandler('chat:conclude', running, '当前没有进行中的讨论');
-  registerRoundCapIpc();
   registerProfileProposalIpc();
 }
 

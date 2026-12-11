@@ -65,10 +65,13 @@ describe('停止规则', () => {
     expect(shouldStopByConvergence(3)).toBe(true);
   });
 
-  it('只有辩论与反驳需要判定：交流一轮即止', () => {
+  it('三个讨论档都需要判定：取消轮数上限后交流档也得有收尾信号', () => {
+    expect(needsConvergenceJudge('exchange')).toBe(true);
     expect(needsConvergenceJudge('debate')).toBe(true);
     expect(needsConvergenceJudge('rebut')).toBe(true);
-    expect(needsConvergenceJudge('exchange')).toBe(false);
+    // 非讨论档（执行 / 流水线 / 未指定）不判定：它们有自己的收尾条件
+    expect(needsConvergenceJudge('execute')).toBe(false);
+    expect(needsConvergenceJudge('pipeline')).toBe(false);
     expect(needsConvergenceJudge(undefined)).toBe(false);
   });
 });

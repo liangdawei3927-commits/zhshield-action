@@ -7,15 +7,20 @@
  * 2026-11-27：改成风琴式 —— 平时仍是绿点、最后一个常亮；悬停原地展开成长条，
  * 里面是那次发言的正文与时间；点整条直接跳过去。
  *
- * 这里锁七件事，每一条都对应一种会让功能变味的具体失误：
+ * 2026-12-07：悬停内容卡片放大（13px、最多三行）并整块可点 —— 用户反馈
+ * 「卡片有点小、文字太小」「只能点圆点，点卡片跳不了」。
+ *
+ * 这里锁八件事，每一条都对应一种会让功能变味的具体失误：
  *
  * 1. 只收用户消息 —— 把 AI 发言也算进去，20 条讨论会变成 60 个点，刻度失去分辨率
  * 2. 位置是竖中线上的一小簇 —— 百分比方案会让 3 条发言就撒到整栏上下两端
  * 3. 平时是圆点不是横杠 —— 一字排开的横杠会像「滚动条刻度」
- * 4. 悬停展开成长条（而不是另开一张悬浮卡）—— 卡片与点之间的空隙会让 hover 丢失
+ * 4. 悬停展开成长条；放大的内容卡片必须紧贴长条、不留空隙（空隙会让 hover 丢失），
+ *    且卡片整块可点 —— 否则用户还要先去对准 6px 的点
  * 5. 长条内容既要有正文也要有时间 —— 用户要的是「那次说了什么」
  * 6. 点整条即跳转 —— 展开不是终点，跳过去才是
  * 7. 最后一个点常亮 —— 一眼看出「我现在聊到哪儿了」，不用数点
+ * 8. 卡片上的悬停索引是冻结的 —— 卡片比点间距高，不拦冒泡会被反算成相邻条
  */
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -132,7 +137,9 @@ describe('发言导航：和滚动条换位（2026-11-25 晚）', () => {
     // 2026-11-30：「管理Agent」面板移到滚动区外，滚动区从 `h-full` 改成
     // `flex-1 min-h-0`（外层变成 flex 列）—— 判据仍是「滚动区自己铺满，
     // 导航压在它内侧」，不是 flex 兄弟。
-    expect(scroll).toContain('flex-1 min-h-0 overflow-auto flex flex-col');
+    // 2026-12-07：横滚关闭（`overflow-y-auto overflow-x-hidden`，那条压在输入框
+    // 上方的「假进度条」就是它的横向滚动条拇指），判据不变、只换了滚动轴写法。
+    expect(scroll).toContain('flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col');
     expect(area).toContain('absolute inset-y-0 right-2 z-10');
     // 导航必须落在这个绝对定位的壳里面，不是滚动区的兄弟
     expect(area.indexOf('absolute inset-y-0 right-2 z-10')).toBeLessThan(
@@ -360,6 +367,55 @@ describe('发言导航：点击直接跳过去', () => {
     );
     expect(single).toBe('');
     expect(NAV_MIN_DOTS).toBe(2);
+  });
+});
+
+describe('发言导航：悬停内容卡片（2026-12-07 放大 + 整块可点）', () => {
+  /**
+   * 用户原话：「弹出的内容卡片有点小，文字太小了，而且鼠标只能点击点才能
+   * 跳转到该内容记录，无法点击聊天内容卡片跳转，点不到」。
+   *
+   * 旧卡片是按钮之外的装饰层：`pointer-events-none`、11px 单行、
+   * 与长条之间还隔了 `mr-2` 的 8px 空档 —— 鼠标往卡片走，半路就离开命中
+   * 区，卡片还没碰到就消失，所以「点不到」是结构问题，不是手速问题。
+   */
+  const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const nav = readFileSync(join(SRC, 'agent-chat/MessageNavigator.tsx'), 'utf-8');
+  const navCode = nav.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  /** 卡片 JSX 段：从 `role="tooltip"` 到形状 span 之前（卡片必须在这两点之间） */
+  const card = navCode.slice(
+    navCode.indexOf('role="tooltip"'),
+    navCode.indexOf('data-nav-shape'),
+  );
+
+  it('卡片是按钮的子元素：点卡片与点长条走同一次跳转', () => {
+    const clickAt = navCode.indexOf('onClick={() => jumpToMessage(anchor.id)}');
+    const cardAt = navCode.indexOf('role="tooltip"');
+    const shapeAt = navCode.indexOf('data-nav-shape');
+    expect(cardAt).toBeGreaterThan(clickAt);
+    expect(cardAt).toBeLessThan(shapeAt);
+    // 旧版装饰层：点它没有任何反应
+    expect(card).not.toContain('pointer-events-none');
+  });
+
+  it('卡片放大：正文 13px、最多三行，不再是 11px 单行小药丸', () => {
+    expect(card).toContain('text-[13px]');
+    expect(card).toContain('line-clamp-3');
+    expect(card).toContain('max-w-[340px]');
+    // 单行药丸的两个旧痕迹都该消失：钉 nowrap / 单行 truncate
+    expect(card).not.toContain('whitespace-nowrap');
+    expect(card).not.toContain('truncate');
+  });
+
+  it('卡片紧贴长条：不许留 mr 空档（半路离开命中区 hover 会当场丢）', () => {
+    expect(card).toContain('right-full');
+    expect(card).not.toMatch(/right-full\s+mr-/);
+  });
+
+  it('卡片上的悬停索引冻结：pointermove 不冒泡到整列', () => {
+    // 卡片比 12px 的点间距高得多，不拦冒泡会被纵坐标反算成相邻条，
+    // 表现为「指针还在卡片上，卡片内容却闪换成邻居那条」
+    expect(card).toContain('stopPropagation');
   });
 });
 

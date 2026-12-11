@@ -29,7 +29,12 @@ import {
   chatModePromptBlock,
   type ChatSessionMode,
 } from './chat-session-mode';
-import { normalizeChatAgentRole, rolePromptBlock, type ChatAgentRole } from './chat-role';
+import {
+  normalizeChatAgentRole,
+  pipelineMembers,
+  rolePromptBlock,
+  type ChatAgentRole,
+} from './chat-role';
 import { autoRoundNote } from './chat-autorun';
 
 /** 一个群聊参与者：真实厂商 + 可选人格 */
@@ -43,9 +48,10 @@ export interface ChatAgent {
   /** 一句话职责，界面直接显示 */
   duty: string;
   /**
-   * 角色：执行者 / 审查者 / 顾问。
+   * 流水线席位：仅讨论 / 执行者 / 审查者 / 顾问。
    *
-   * 省略等同 executor —— 存量数据与旧调用方拿到的是迁移前的行为。
+   * 省略等同「仅讨论」。角色**只在流水线里生效**：讨论三档全员平等，
+   * 席位不改变发言机会；流水线阶段只保留有席位的成员，其余休眠。
    * 审查者 / 顾问的只读由 `speakerPermission` 在调度层强制，不依赖提示词。
    */
   role?: ChatAgentRole;
@@ -263,16 +269,12 @@ export function pickSpeakersForMode(
   mention: readonly string[],
 ): ChatAgent[] {
   const picked = pickSpeakers(agents, mention);
-  if (mode === 'execute') {
-    // 执行档要的是「能写文件的那一个」。群里若只有只读审查者（例如用户把
-    // 唯一成员设成了审查者，或建群预设给了审查者却没有执行者），挑第一个人
-    // 会让整轮空转 —— 它写不了文件，自报也永远是 CONTINUE。优先找执行者。
-    const doer = picked.find((a) => normalizeChatAgentRole(a.role) === 'executor');
-    return [(doer ?? picked[0]) as ChatAgent];
-  }
   if (mode !== 'pipeline') return picked;
-  const executor = picked.find((a) => normalizeChatAgentRole(a.role) === 'executor');
-  return [(executor ?? picked[0]) as ChatAgent];
+  // 流水线只收有席位的成员：仅讨论的 Agent 在这一档完全休眠，
+  // 连「被 @ 到」也不该把活交给它 —— 那不是它该参与的工作。
+  const cast = pipelineMembers(picked);
+  const executor = cast.find((a) => normalizeChatAgentRole(a.role) === 'executor');
+  return [executor ?? cast[0]].filter((a): a is ChatAgent => a !== undefined);
 }
 
 /**
@@ -313,15 +315,8 @@ export interface TurnShape {
    * `serial` 不再生效；缺省时保持旧的二档开关行为（旧调用方逐字不变）。
    */
   mode?: ChatSessionMode;
-  /** 本轮序号：模式提示词据此判断「正常 / 超建议轮次 / 收束轮」 */
+  /** 本轮序号：模式提示词据此判断「正常 / 超建议轮次」 */
   round?: number;
-  /**
-   * 本会话的**有效**轮次上限（硬顶 + 手动解除的额度），缺省按硬顶。
-   *
-   * 必须一路传到提示词里：解除上限后如果提示词还写着「第 12/10 轮，已到上限」，
-   * 模型会按收束轮的规矩只出三项结论 —— 用户明明续了费，讨论却照样被自我收尾。
-   */
-  roundCap?: number;
   /**
    * 自动续轮：本轮不是用户触发，没有新的用户发言。
    *
@@ -515,7 +510,7 @@ function incomingLine(
   }
   if (autoMode !== undefined) {
     // 末尾两个换行是原样保留的：后面紧跟授权段，少了它两段会黏在一行
-    return `${peerHint}${autoRoundNote(autoMode, opts.round ?? 1, opts.taskNextStep, opts.roundCap)}\n\n`;
+    return `${peerHint}${autoRoundNote(autoMode, opts.round ?? 1)}\n\n`;
   }
   return `${peerHint}你（人类）刚说：「${userInput}」\n\n请回应。`;
 }
@@ -532,7 +527,7 @@ function openingAsk(opts: BuildPromptOpts, peerHint: string, autoMode: ChatSessi
     return `${peerHint}你刚接手 ${opts.handoff.fromName} 交来的活。先按上面的交接说明接手，不要从头开始。`;
   }
   if (autoMode !== undefined) {
-    return `${peerHint}${autoRoundNote(autoMode, opts.round ?? 1, opts.taskNextStep, opts.roundCap)}`;
+    return `${peerHint}${autoRoundNote(autoMode, opts.round ?? 1)}`;
   }
   const ask = canWriteFiles(opts.permission)
     ? opts.permission === 'auto'
@@ -548,8 +543,8 @@ function modePromptHead(opts: BuildPromptOpts): string {
   if (opts.mode === undefined) return '';
   const block =
     opts.closing === true
-      ? chatModeClosingBlock(opts.mode, opts.round ?? 1, opts.agent.role, opts.roundCap)
-      : chatModePromptBlock(opts.mode, opts.round ?? 1, opts.agent.role, opts.roundCap);
+      ? chatModeClosingBlock(opts.mode, opts.round ?? 1, opts.agent.role)
+      : chatModePromptBlock(opts.mode, opts.round ?? 1, opts.agent.role);
   return block === '' ? '' : `${block}\n\n`;
 }
 
@@ -618,8 +613,8 @@ export function buildChatPrompt(opts: BuildPromptOpts): string {
   const incoming =
     roundSoFar.length > 0 ? roundSoFar.map(messageLine).join('\n\n') : '';
 
-  // 角色段只对审查者 / 顾问生成文字；执行者返回空串，保持存量提示词逐字不变
-  const roleHint = rolePromptBlock(agent.role);
+  // 角色段只在流水线里注入：讨论三档全员平等，席位不该改变它们收到的规则
+  const roleHint = opts.mode === 'pipeline' ? rolePromptBlock(agent.role) : '';
   const roleText = [roleHint, agent.systemPrompt.trim()].filter(Boolean).join('\n\n');
   const roleBlock = roleText ? `${roleText}\n\n` : '';
 

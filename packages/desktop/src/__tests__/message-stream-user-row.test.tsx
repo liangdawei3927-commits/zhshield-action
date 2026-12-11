@@ -80,7 +80,8 @@ describe('用户发言的行头', () => {
  *
  * 用户原话：「每个厂商名字后面有用其他颜色的文字重复了一下名字，这个多余了，
  * 把后面重复的那个名字改成当前 Agent 选择的模型，这样用户一眼就知道当前用的是
- * 哪个模型」。故这里守三层：有模型写模型名、无模型写「默认」、用户发言没有这一格。
+ * 哪个模型」。故这里守三层：有模型写模型名、无模型（自动档）写解析到的具体模型名、
+ * 用户发言没有这一格。
  */
 describe('Agent 发言的行头：署名后面是模型', () => {
   const agentMsg: ChatMessage = {
@@ -118,11 +119,13 @@ describe('Agent 发言的行头：署名后面是模型', () => {
     expect(html).not.toContain('title="来自 claude"');
   });
 
-  it('没指定模型的成员：角标写「默认」，不写「跟随 CLI 默认」把行挤成两行', () => {
+  it('没指定模型的成员：角标写出自动解析到的具体模型，不再出现「默认」两个字', () => {
     const html = renderWith(null);
     expect(html).toContain('data-model-badge=""');
-    expect(html).toContain('>默认</span>');
-    expect(html).not.toContain('跟随 CLI 默认');
+    // 内置兜底里 Claude 的自动档 = fable alias（永远指向最新 fable 版）
+    expect(html).toContain('>Fable</span>');
+    expect(html).toContain('title="自动档：当前解析为 Fable"');
+    expect(html).not.toContain('默认');
   });
 
   it('清单外的模型名按同一套规则派生显示名，且原始值不被吞掉', () => {

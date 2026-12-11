@@ -174,8 +174,8 @@ async function runConcurrent(
         projectPath: opts.projectPath,
         ...staffMemoryFor(opts, agent.key),
         signal: opts.signal,
-        // 按发言人下发：审查者 / 顾问即使本轮选了写档也只读
-        permission: speakerPermission(agent.role, opts.permission),
+        // 按发言人下发：流水线里审查者 / 顾问即使选了写档也只读
+        permission: speakerPermission(agent.role, opts.permission, opts.mode),
         mcp: opts.mcp,
         onStream: sinks.stream,
         onTool: sinks.tool,
@@ -228,7 +228,7 @@ async function runSerial(
       projectPath: opts.projectPath,
       ...staffMemoryFor(opts, agent.key),
       signal: opts.signal,
-      permission: speakerPermission(agent.role, opts.permission),
+      permission: speakerPermission(agent.role, opts.permission, opts.mode),
       mcp: opts.mcp,
       onStream: sinks.stream,
       onTool: sinks.tool,
@@ -239,8 +239,8 @@ async function runSerial(
     // 串行时这一家之后还有六家要跑，若也攒到整轮结束，「已完成」要等几分钟
     // 才出现，而它这期间一直挂在「生成中」（同 runConcurrent 的理由）
     emitSpoken(opts, r);
-    // 只有能写的人值得一次快照：审查者 / 顾问只读，不会改动任何文件
-    if (attribution && canWriteFiles(speakerPermission(agent.role, opts.permission))) {
+    // 只有能写的人值得一次快照：流水线验收步的审查者 / 顾问只读，不会改动任何文件
+    if (attribution && canWriteFiles(speakerPermission(agent.role, opts.permission, opts.mode))) {
       await trackSpeakerChanges(opts.projectPath as string, attribution, agent.key);
     }
   }
@@ -386,17 +386,14 @@ function makePromptBuilder(
         opts.mode === 'pipeline'
           ? (opts.groupAgents ?? []).filter((a) => a.key !== agent.key).map((a) => ({
               name: a.name,
-              role: a.role ?? 'executor',
+              role: a.role ?? 'none',
             }))
           : undefined,
       // 模型收到的授权说明必须与它实际拿到的档位一致：审查者看到
       // 「你可以改文件」却写不了，会把失败归因成环境坏了
-      permission: speakerPermission(agent.role, opts.permission),
+      permission: speakerPermission(agent.role, opts.permission, opts.mode),
       mode: opts.mode,
       round: opts.round,
-      // 有效上限要跟着轮次一起进提示词：解除上限后若仍是「第 12/10 轮已到上限」，
-      // 模型会按收束轮只出三项，用户续的费白花
-      roundCap: opts.roundCap,
       autoTurn: opts.autoTurn,
       closing: opts.closing,
       taskNextStep: opts.taskNextStep,
@@ -566,7 +563,7 @@ export async function runRound(opts: RoundOpts): Promise<RoundSummary> {
     // 步骤事件带上轮次：工作台按轮分段、跨轮保留（27 号稿 §6 M1）
     round: opts.round,
   });
-  const attribution = makeAttribution(opts.speakers, opts.permission, ctx.before);
+  const attribution = makeAttribution(opts.speakers, opts.permission, ctx.before, opts.mode);
   const results = shouldRunSerial(serial, opts.permission)
     ? await runSerial(opts, makePromptBuilder(opts, peers), sinks, attribution)
     : await runConcurrent(opts, makePromptBuilder(opts, peers), sinks);

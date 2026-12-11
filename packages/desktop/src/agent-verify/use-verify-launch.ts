@@ -25,6 +25,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { useChat } from '../agent-chat/chat-logic';
 import type { useChatGroups } from '../agent-chat/chat-groups-logic';
+import { loadProviderOrder } from '../agent-chat/provider-order';
 import { useVerifySeed } from '../contexts/VerifySeedContext';
 import {
   buildVerifyPrompt,
@@ -110,7 +111,11 @@ function useVerifyGroupCreate(opts: {
     void createGroup({
       name: verifyGroupName(request),
       announcement: verifyGroupAnnouncement(request),
-      providers: pickVerifyProviders(channels),
+      // 顺序读盘而不是走 `useProviderOrder()`：本 hook 挂在 `ChatPage` 里的
+      // `<ProviderOrderProvider>` 之外（`useChatPageCore` 在 Provider 之上调用），
+      // 拿不到 Context 只会回落默认序。`loadProviderOrder` 是同一份 localStorage
+      // 的纯函数读取，放哪一层调都一样。
+      providers: pickVerifyProviders(channels, loadProviderOrder()),
     })
       .then((created) => {
         if (created) setGroup(created.id);
@@ -164,6 +169,9 @@ function useVerifySend(opts: {
       mention: [],
       attachments: [],
       sendMode: 'debate',
+      // 核实要求「属实的问题给出修复方案」，而反驳档禁止提新方案；
+      // 自动升档会让核实群只剩互相证伪，永远给不出方案（2026-12-08 现场）
+      noEscalate: true,
     });
   }, [request, group, chat, projectPath]);
 

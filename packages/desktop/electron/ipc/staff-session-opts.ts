@@ -11,7 +11,7 @@
  *
  * - `workDir`：不传就等于参谋能读到**全部项目源码**，而且它自己都不知道越界
  * - `memoryBlock`：不传则参谋是个没有档案的普通顾问，等于整个功能没做
- * - 档位拒绝：`execute` / `pipeline` 一旦放行，参谋就能改文件
+ * - 档位拒绝：`pipeline` 一旦放行，参谋就能改文件
  */
 import { app } from 'electron';
 import { appendFile, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
@@ -380,17 +380,16 @@ export async function logInjection(
   }
 }
 
-/** 参谋只做判断，不支持的两档 */
-const REJECTED_MODES = new Set(['execute', 'pipeline']);
+/** 参谋只做判断，不支持的流水线档 */
+const REJECTED_MODES = new Set(['pipeline']);
 
 /**
  * 档位校验：返回拒绝原因，允许则返回 null。
  *
  * **必须显式拒绝，不能指望自然失败**：
- * - `execute`：参谋是无执行者的单成员群，`pickSpeakersForMode` 照样返回自己。
- *   真正拦住它的是「写档必须绑定 projectPath」，而参谋的 projectPath 恒为
- *   null——一旦哪天那条约束放宽，参谋就静默获得了改文件能力。
- * - `pipeline`：单成员跑流水线只会在「执行者 / 审查者」之间死循环。
+ * - `pipeline`：参谋是无执行者的单成员群，`pickSpeakersForMode` 照样返回自己。
+ *   真正拦住它的是「流水线必须绑定 projectPath」，而参谋的 projectPath 恒为
+ *   null；单成员跑流水线也只会在「执行者 / 审查者」之间死循环。
  *
  * ## 为什么不拦 debate / rebut（24 号稿 R4 的裁定）
  *
@@ -405,7 +404,7 @@ export function staffModeRejection(
   mode: string | undefined,
 ): string | null {
   if (!isStaff || !mode || !REJECTED_MODES.has(mode)) return null;
-  return '参谋只做判断，不支持执行档与流水线档。要改代码请到项目群聊里。';
+  return '参谋只做判断，不支持流水线档。要改代码请到项目群聊里。';
 }
 
 /**

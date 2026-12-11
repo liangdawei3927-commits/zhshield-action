@@ -30,7 +30,7 @@ import {
   type RoundTodoItem,
 } from '@zh/db';
 import type { ChatSessionMode } from '../../src/agent-chat/chat-session-mode';
-import { parseTaskSignal, type TaskSignal } from '../../src/agent-chat/chat-task';
+import type { TaskSignal } from '../../src/agent-chat/chat-task';
 import { parseVerdict, type VerdictSignal } from '../../src/agent-chat/chat-pipeline';
 
 /**
@@ -165,11 +165,9 @@ export function recordRoundOutcomeFromMarks(args: {
   // 被中止的轮次没有可信的结论：发言可能只落了一半，末尾那句标记未必是最终自评
   if (aborted) return false;
   const outcome =
-    mode === 'execute'
-      ? taskSignalToOutcome(parseTaskSignal(lastStatement))
-      : mode === 'pipeline'
-        ? verdictSignalToOutcome(parseVerdict(lastStatement))
-        : { signal: null, signalNote: null };
+    mode === 'pipeline'
+      ? verdictSignalToOutcome(parseVerdict(lastStatement))
+      : { signal: null, signalNote: null };
   return recordRoundOutcome({
     db,
     roundId,

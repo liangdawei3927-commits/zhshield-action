@@ -72,11 +72,11 @@ type T = ReturnType<typeof useT>;
 /**
  * 讨论档顶部的「待办 + 工具调用」两块。
  *
- * 只给讨论档：执行档 / 流水线的信息由下方工作台承载，这里再画一遍
+ * 只给讨论档：流水线的信息由下方工作台承载，这里再画一遍
  * 就是同一批调用出现两次（2026-11-28 截图中确认）。
  */
 function DiscussionTrace({ chat }: { chat: ReturnType<typeof useChat> }) {
-  if (chat.mode === 'execute' || chat.mode === 'pipeline') return null;
+  if (chat.mode === 'pipeline') return null;
   return (
     <>
       <TodoPanel todos={chat.todos} running={chat.running} />
@@ -86,16 +86,16 @@ function DiscussionTrace({ chat }: { chat: ReturnType<typeof useChat> }) {
 }
 
 /**
- * 执行 / 流水线的实时工作台槽位。
+ * 流水线的实时工作台槽位。
  *
  * 跟在最后一条消息下面，而不是钉在顶部：它描述的是「这一轮在干什么」，
  * 读起来本就该接在发言之后；置顶时它顶着聊天记录、和正文割裂
  * （用户 2026-12-02 的反馈）。参谋单聊一律不渲染：模式是应用级偏好，
- * 用户上次在项目群选了执行档时切回参谋仍会读到 `mode === 'execute'`，
+ * 用户上次在项目群选了流水线时切回参谋仍会读到 `mode === 'pipeline'`，
  * 而主进程已把它回落成无模式 —— 留着会让参谋窗口凭空挂一块工作台。
  */
 function WorkbenchSlot({ chat, solo }: { chat: ReturnType<typeof useChat>; solo: boolean }) {
-  if (solo || (chat.mode !== 'execute' && chat.mode !== 'pipeline')) return null;
+  if (solo || chat.mode !== 'pipeline') return null;
   return (
     <div className="mt-3.5">
       <ExecuteWorkbench
@@ -147,7 +147,14 @@ export function MessageScrollBody({
   });
 
   return (
-    <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto flex flex-col">
+    /* 只允许竖向滚动（2026-12-07 用户报障）：`overflow-auto` 时，聊天内容里
+       任何一处比列宽更宽的横向溢出（如工具提示行里的长命令）都会让容器底部
+       长出一条带薄荷色拇指的横向滚动条 —— 它正好压在输入框上方，看起来像
+       一条进度条；且内容变宽时浏览器会自动调 `scrollLeft`，整片聊天区跟着
+       拇指左右滑。横条一旦不存在，这两个症状都不会再有。内容侧的量宽源头
+       同时收紧（`ToolTrace` 换行、`StepList` 禁横滚），不会因为这里藏了
+       溢出而把字裁掉。 */
+    <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col">
       <div className={`py-4 pl-5 flex-1 flex flex-col ${withNav ? 'pr-7' : 'pr-5'}`}>
         {empty && <MessageEmptyHint centered={centered} t={t} solo={solo} />}
 
@@ -157,6 +164,7 @@ export function MessageScrollBody({
           streaming={chat.streaming}
           thinking={chat.thinking}
           agents={chat.agents}
+          discussion={chat.discussion}
           onEditMessage={onEditMessage}
           onRetractMessage={onRetractMessage}
           actionsDisabledReason={actionsDisabledReason}

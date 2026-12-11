@@ -28,12 +28,13 @@ import {
 } from './chat-write-audit';
 import type { RoundAttribution } from './chat-write-ledger';
 
-/** 本轮可能写盘的发言人（审查者 / 顾问已被排除） */
+/** 本轮可能写盘的发言人（流水线验收步的审查者 / 顾问已被排除） */
 export function writersOf(
   speakers: readonly ChatAgent[],
   permission: ChatPermission | undefined,
+  mode?: string | undefined,
 ): ChatAgent[] {
-  return speakers.filter((a) => canWriteFiles(speakerPermission(a.role, permission)));
+  return speakers.filter((a) => canWriteFiles(speakerPermission(a.role, permission, mode)));
 }
 
 /**
@@ -46,9 +47,10 @@ export function makeAttribution(
   speakers: readonly ChatAgent[],
   permission: ChatPermission | undefined,
   before: WorkspaceSnapshot | null,
+  mode?: string | undefined,
 ): RoundAttribution | undefined {
   if (before === null || !before.ok) return undefined;
-  const writers = writersOf(speakers, permission);
+  const writers = writersOf(speakers, permission, mode);
   if (writers.length === 0) return undefined;
   // 不用非空断言：下标访问在 noUncheckedIndexedAccess 下仍是可选值，
   // 显式判空既让扫描器闭嘴，也让「正好一人」的前提在类型上站得住。

@@ -29,9 +29,23 @@ const hoisted = vi.hoisted(() => ({
   handlers: new Map<string, Handler>(),
   db: null as Database.Database | null,
   /** 每次 runRound 收到的开轮参数（顺序即第几轮） */
-  rounds: [] as Array<{ announcement?: string; round?: number; autoTurn?: boolean }>,
+  rounds: [] as Array<{
+    announcement?: string;
+    round?: number;
+    autoTurn?: boolean;
+    mode?: string;
+  }>,
+  /** 推给渲染层的事件（目前只用于断言「开始修」把模式胶囊切到流水线） */
+  events: [] as Array<{ type?: string; mode?: string }>,
+  verdicts: [] as ({ hasNewEvidence: boolean; reason: string } | null)[],
   /** 每轮返回的摘要；用例可改它来控制「续不续轮」 */
-  summary: () => ({ costUsd: 0, tokens: 0, allFailed: false, messages: [], changedFiles: 0 }),
+  summary: () => ({
+    costUsd: 0,
+    tokens: 0,
+    allFailed: false,
+    messages: [] as unknown[],
+    changedFiles: 0,
+  }),
   home: '',
 }));
 
@@ -43,7 +57,10 @@ vi.mock('electron', () => ({
     fromWebContents: () => ({
       id: 1,
       isDestroyed: () => false,
-      webContents: { send: () => {} },
+      webContents: {
+        send: (_channel: string, event: { type?: string; mode?: string }) =>
+          hoisted.events.push(event),
+      },
     }),
     getAllWindows: () => [],
   },
@@ -66,25 +83,38 @@ vi.mock('../../electron/agent-channels/registry', () => ({
   verifyCommand: () => null,
 }));
 
-// 只在第 2 步以后才会触发判定者；这里让它永远「没有中立模型可用」，
-// 以保证续轮由轮次硬顶驱动，而不是被判定结果提前掐断
+// 判定队列：空队列返回 null（没有中立模型）。取消轮数上限后，交流档会
+// 持续续跑，本文件只关心公告是否随每轮下发，故默认不发模式、只跑一轮；
+// 唯一需要自动续轮的 debate 用例显式给两轮「无新增」收束。
 vi.mock('../../electron/ipc/chat-judge', () => ({
-  runVerdict: async () => null,
+  runVerdict: async () => hoisted.verdicts.shift() ?? null,
 }));
 
 vi.mock('../../electron/ipc/chat-round', () => ({
-  runRound: async (opts: { announcement?: string; round?: number; autoTurn?: boolean }) => {
+  runRound: async (opts: {
+    announcement?: string;
+    round?: number;
+    autoTurn?: boolean;
+    mode?: string;
+  }) => {
     hoisted.rounds.push({
       announcement: opts.announcement,
       round: opts.round,
       autoTurn: opts.autoTurn,
+      mode: opts.mode,
     });
     return hoisted.summary();
   },
 }));
 
 import { registerChatIpc } from '../../electron/ipc/chat';
-import { createChatGroup, createChatSession, initDatabase, updateChatGroupMeta } from '@zh/db';
+import {
+  createChatGroup,
+  createChatSession,
+  initDatabase,
+  updateChatGroupMeta,
+  upsertChatGroupMember,
+} from '@zh/db';
 
 let dir: string;
 
@@ -96,6 +126,8 @@ beforeEach(() => {
     migrationsDir: join(__dirname, '../../../db/migrations'),
   });
   hoisted.rounds.length = 0;
+  hoisted.events.length = 0;
+  hoisted.verdicts.length = 0;
   hoisted.summary = () => ({
     costUsd: 0,
     tokens: 0,
@@ -126,7 +158,8 @@ function seedGroup(groupId: string, announcement: string): string {
 async function send(sessionId: string, text = '大家好，具体看群公告'): Promise<void> {
   const handler = hoisted.handlers.get('chat:send')!;
   const before = hoisted.rounds.length;
-  const res = await handler({}, { sessionId, text, mode: 'exchange' });
+  // 不带模式：本文件只验证「公告进开轮参数」，不需要自动续跑
+  const res = await handler({}, { sessionId, text });
   expect(res.ok, `发送失败：${String(res.error)}`).toBe(true);
   // 整轮在 `void runAutoDiscussion(...)` 里跑；先等它真的开了新的一轮。
   for (let i = 0; i < 50 && hoisted.rounds.length === before; i += 1) {
@@ -157,7 +190,11 @@ describe('群公告进入开轮参数', () => {
   });
 
   it('自动续轮也带公告（不是只有首轮带）', async () => {
-    // 一句「无新增」不会让 exchange 续轮，故这里用 debate：它会自动往下跑
+    // debate 会持续续跑；给两轮「无新增」让它在收束轮后自然结束
+    hoisted.verdicts = [
+      { hasNewEvidence: false, reason: '无新增' },
+      { hasNewEvidence: false, reason: '无新增' },
+    ];
     const sessionId = seedGroup('g3', '辩论要给出反例');
     const handler = hoisted.handlers.get('chat:send')!;
     const res = await handler({}, { sessionId, text: '开个辩论', mode: 'debate' });
@@ -183,5 +220,64 @@ describe('群公告进入开轮参数', () => {
     createChatSession(hoisted.db!, { id: 'solo', title: '临时' });
     await send('solo');
     expect(hoisted.rounds[0].announcement).toBe('');
+  });
+});
+
+describe('开始修指令：从讨论档切到流水线', () => {
+  it('用户说「开始修」时本轮按流水线跑，并把模式胶囊切到 pipeline', async () => {
+    const db = hoisted.db!;
+    createChatGroup(db, { id: 'g5', name: '核实群', announcement: '' });
+    // 流水线只收有席位的成员：给一个执行者，否则开轮前就会报「没有可发言的人」
+    upsertChatGroupMember(db, {
+      groupId: 'g5',
+      agentKey: 'claude',
+      provider: 'claude',
+      model: null,
+      name: 'Claude',
+      duty: '',
+      systemPrompt: '',
+      role: 'executor',
+      sortOrder: 0,
+    });
+    createChatSession(db, { id: 'chat_g5', groupId: 'g5', title: '话题' });
+    // 第一轮直接给 PASS，让流水线在开轮后收住，避免测试留下后台循环
+    hoisted.summary = () => ({
+      costUsd: 0,
+      tokens: 0,
+      allFailed: false,
+      changedFiles: 1,
+      messages: [
+        {
+          id: 'm1',
+          kind: 'agent',
+          agentKey: 'claude',
+          name: 'Claude',
+          content: 'VERDICT: PASS',
+          failed: false,
+          createdAt: Date.now(),
+          attachments: [],
+        },
+      ],
+    });
+
+    const handler = hoisted.handlers.get('chat:send')!;
+    const res = await handler({}, {
+      sessionId: 'chat_g5',
+      text: '开始修',
+      mode: 'rebut',
+      permission: 'auto',
+      projectPath: dir,
+    });
+    expect(res.ok, `发送失败：${String(res.error)}`).toBe(true);
+    for (let i = 0; i < 50 && hoisted.rounds.length === 0; i += 1) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+
+    // 关键：不是继续按「反驳」只找漏洞，而是真的开了一场流水线
+    expect(hoisted.rounds[0].mode).toBe('pipeline');
+    // 输入区的模式胶囊也要跟着换档，否则下一条消息会把档位带回去
+    expect(
+      hoisted.events.some((e) => e.type === 'mode-changed' && e.mode === 'pipeline'),
+    ).toBe(true);
   });
 });

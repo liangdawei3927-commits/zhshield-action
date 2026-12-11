@@ -70,6 +70,16 @@ export function pipelineStopAfter(verdict: VerdictSignal): PipelineStop {
   return { stop: false };
 }
 
+/**
+ * 这个档位是否「改了文件才算推进」。
+ *
+ * 流水线此前只认验收通过：执行者若被只读约束卡住、一步接一步复述同一个阻塞，
+ * 循环会无限续跑（2026-12-07 现场）。这条打转刹车是它的唯一兜底。
+ */
+export function tracksFileProgress(mode: string | undefined): boolean {
+  return mode === 'pipeline';
+}
+
 /** 给用户的「为什么没停」说明；没有验收结论时提示下一步该发生什么 */
 export function pipelineProgressNote(verdict: VerdictSignal): string {
   if (verdict.kind === 'fail') {

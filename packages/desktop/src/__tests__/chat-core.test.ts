@@ -74,48 +74,46 @@ describe('pickSpeakers：谁来说话', () => {
   });
 });
 
-describe('pickSpeakersForMode：执行档只有一个执行者', () => {
+describe('pickSpeakersForMode：流水线只收有席位的成员', () => {
   const agents = [agent('a'), agent('b'), agent('c')];
+  const CAST: ChatAgent[] = [
+    { ...agent('claude', 'claude'), role: 'reviewer' },
+    { ...agent('codex', 'codex'), role: 'executor' },
+    { ...agent('cursor', 'cursor'), role: 'advisor' },
+  ];
 
-  it('讨论档沿用原行为：没 @ 就全员', () => {
+  it('讨论档沿用原行为：没 @ 就全员（席位不改变发言机会）', () => {
     expect(pickSpeakersForMode('debate', agents, []).map((x) => x.key)).toEqual(['a', 'b', 'c']);
+    expect(pickSpeakersForMode('exchange', CAST, []).map((x) => x.key)).toEqual([
+      'claude',
+      'codex',
+      'cursor',
+    ]);
   });
 
-  it('执行档没 @ 时只交给第一个参与者（用户定的默认）', () => {
-    expect(pickSpeakersForMode('execute', agents, []).map((x) => x.key)).toEqual(['a']);
+  it('流水线起始发言优先给执行者，跳过排在前面的只读审查者', () => {
+    expect(pickSpeakersForMode('pipeline', CAST, []).map((x) => x.key)).toEqual(['codex']);
   });
 
-  it('执行档 @ 了多个也只留第一个：多人同时改同一工作区会互相覆盖', () => {
-    expect(pickSpeakersForMode('execute', agents, ['b', 'c']).map((x) => x.key)).toEqual(['b']);
+  it('仅讨论的成员即使被 @ 也不进流水线（休眠的人不该被叫醒）', () => {
+    const mixed: ChatAgent[] = [...CAST, { ...agent('gemini', 'gemini'), role: 'none' }];
+    expect(pickSpeakersForMode('pipeline', mixed, ['gemini']).map((x) => x.key)).toEqual([]);
   });
 
-  it('执行档 @ 到已删除的参与者时退化为第一个，而不是全员', () => {
-    expect(pickSpeakersForMode('execute', agents, ['gone']).map((x) => x.key)).toEqual(['a']);
+  it('没有执行者时取第一个有席位的人，而不是全员', () => {
+    const noExecutor: ChatAgent[] = [
+      { ...agent('claude', 'claude'), role: 'reviewer' },
+      { ...agent('cursor', 'cursor'), role: 'advisor' },
+    ];
+    expect(pickSpeakersForMode('pipeline', noExecutor, []).map((x) => x.key)).toEqual(['claude']);
+  });
+
+  it('全员仅讨论时返回空：调用方据此报「没有可执行修复的参与者」', () => {
+    expect(pickSpeakersForMode('pipeline', agents, [])).toEqual([]);
   });
 
   it('未选模式（旧调用方）不受影响', () => {
     expect(pickSpeakersForMode(undefined, agents, []).map((x) => x.key)).toEqual(['a', 'b', 'c']);
-  });
-
-  /**
-   * 2026-12-05：建群会把 Claude 预设成只读审查者。执行档若仍「取第一个」，
-   * 一个 Claude 在前的群切执行档就会挑到一个写不了文件的人 —— 整轮空转，
-   * 自报永远是 CONTINUE。这里锁的是「执行档优先挑能写的那一个」。
-   */
-  it('执行档优先挑执行者，跳过排在前面的只读审查者', () => {
-    const reviewerFirst: ChatAgent[] = [
-      { ...agent('claude'), role: 'reviewer' },
-      { ...agent('codex', 'codex'), role: 'executor' },
-    ];
-    expect(pickSpeakersForMode('execute', reviewerFirst, []).map((x) => x.key)).toEqual(['codex']);
-  });
-
-  it('执行档全员只读时退回第一个，而不是无人发言', () => {
-    const allReadOnly: ChatAgent[] = [
-      { ...agent('claude'), role: 'reviewer' },
-      { ...agent('gemini', 'gemini'), role: 'advisor' },
-    ];
-    expect(pickSpeakersForMode('execute', allReadOnly, []).map((x) => x.key)).toEqual(['claude']);
   });
 });
 

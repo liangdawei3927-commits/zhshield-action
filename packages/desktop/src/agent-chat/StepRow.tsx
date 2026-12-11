@@ -213,7 +213,11 @@ export function StepList({
 }) {
   return (
     <ol
-      className="m-0 max-h-72 overflow-y-auto list-none rounded-md border border-zh-line-light p-0"
+      /* 只许竖向滚动：`overflow-y-auto` 会把另一轴的计算值抬成 auto，里面的
+         行一旦横向溢出就会在列表底部长出第二条横向滚动条（同一条假「进度条」
+         问题，见 MessageScrollBody）。行内的 detail 已 truncate，这里显式
+         关掉横滚只是兜底，不裁内容。 */
+      className="m-0 max-h-72 overflow-y-auto overflow-x-hidden list-none rounded-md border border-zh-line-light p-0"
       data-testid={testId}
     >
       {[...items].reverse().map((it, i) => (

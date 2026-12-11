@@ -109,9 +109,24 @@ describe('详情页顶部按钮必须接排队态', () => {
     it(`${file} 的 DomainActionButton 收到 queued`, () => {
       const block = jsxBlock(read(file), marker);
       expect(block, `${file} 里找不到 ${marker}`).not.toBe('');
-      expect(block).toMatch(/queued=\{/);
+      // 两种合规写法：逐行写 queued={...}，或整块交付给共享尾巴 domainRunProps(...)。
+      // 后者的等价性由下面「domainRunProps 仍带 queued」用例自证 —— 否则把 queued 从
+      // 共享尾巴里删掉，这里会继续绿而排队文案已经丢了。
+      expect(block).toMatch(/queued=\{|\{\.\.\.domainRunProps\(/);
     });
   }
+
+  it('domainRunProps 仍带 queued（共享尾巴与逐行写法等价）', async () => {
+    const { domainRunProps } = await import('../components/business/domain-report-shell');
+    const out = domainRunProps({
+      loading: true,
+      queued: true,
+      onCancel: (): void => undefined,
+      stopping: false,
+    });
+    expect(out.queued).toBe(true);
+    expect(out.loading).toBe(true);
+  });
 });
 
 describe('PageShell 把排队信息同时给按钮和进度条', () => {

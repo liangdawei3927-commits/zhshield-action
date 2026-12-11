@@ -138,9 +138,9 @@ const TOOL_BTN =
 const MANAGE_BTN = `${TOOL_BTN} ${BRAND_PILL_TONE}`;
 
 /**
- * 轮次徽标：第 N/10 轮 + 当前档位 + 阶段。
+ * 轮次徽标：第 N 轮 + 当前档位 + 阶段。
  *
- * 为什么要显示「阶段」而不只是数字：第 6 轮之后模型按提示词只补新论据，
+ * 为什么要显示「阶段」而不只是数字：超过建议轮数后模型按提示词只补新论据，
  * 用户看不出差别会以为它在偷懒重复；「只补新论据 / 收束轮」把规则写在界面上，
  * 就不必再翻需求稿。
  */
@@ -148,8 +148,8 @@ const ROUND_BADGE =
   'inline-flex h-6 shrink-0 items-center rounded-full border border-zh-line bg-zh-panel px-2 text-[11px] text-zh-ink-2';
 
 function RoundBadge({ info }: { info: RoundInfo }) {
-  // 执行档与流水线都说「步」：它们没有 10 轮封顶，写「第 3/10 轮」会让用户以为快结束了
-  const stepping = info.mode === 'execute' || info.mode === 'pipeline';
+  // 流水线说「步」：它按任务推进，不按讨论轮次
+  const stepping = info.mode === 'pipeline';
   const phaseText = stepping
     ? info.phase === 'overdue'
       ? ' · 已超建议步数'
@@ -164,15 +164,13 @@ function RoundBadge({ info }: { info: RoundInfo }) {
       className={ROUND_BADGE}
       title={
         info.note ??
-        (info.mode === 'execute'
-          ? '执行档：一直干到它自报完成或你点停止；连续两步没有改动会先停下'
-          : info.mode === 'pipeline'
+        (info.mode === 'pipeline'
             ? '流水线：执行者干完交接给审查者验收；结束于验收通过或你点停止（不限步数）'
-            : '自动续跑中：到第 10 轮、连续两轮无新增，或你点停止才结束')
+            : '自动续跑中：讨论出结论会自动转流水线修复；没有结论就一直继续，直到你点停止')
       }
       data-testid="round-badge"
     >
-      {stepping ? `第 ${info.round} 步` : `第 ${info.round}/${info.cap} 轮`}
+      {stepping ? `第 ${info.round} 步` : `第 ${info.round} 轮`}
       {' · '}
       {chatModeLabel(info.mode)}
       {phaseText}
@@ -188,7 +186,7 @@ function RoundBadge({ info }: { info: RoundInfo }) {
  * 这里只回答「现在到第几轮」，不再带阶段词 —— 停着的轮次没有阶段可言。
  */
 function IdleRoundBadge({ round, mode }: { round: number; mode: RoundInfo['mode'] }) {
-  const stepping = mode === 'execute' || mode === 'pipeline';
+  const stepping = mode === 'pipeline';
   return (
     <span
       className={ROUND_BADGE}

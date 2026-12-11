@@ -109,7 +109,7 @@ function optsOf(over: Partial<RoundOpts> = {}): RoundOpts {
     userInput: '把这个做完',
     // plan 档：`canWriteFiles` 为 false，`openRound` 直接走只读分支
     permission: 'plan',
-    mode: 'execute',
+    mode: 'pipeline',
     round: 1,
     signal: new AbortController().signal,
     emit: (_w: unknown, _e: ChatEvent) => {},
@@ -141,7 +141,7 @@ describe('只读轮次也要有摘要（A2）', () => {
 
     const row = onlySummary();
     expect(row.round_seq).toBe(3);
-    expect(row.mode).toBe('execute');
+    expect(row.mode).toBe('pipeline');
   });
 
   it('花费与 token 照实记账', async () => {

@@ -158,7 +158,7 @@ function syncProviders(
       model: tpl?.model ?? null,
       name: tpl?.name ?? provider,
       duty: tpl?.duty ?? '',
-      role: existing?.role ?? defaultRoleForJoin(provider, wanted.filter((p) => p !== provider)),
+      role: existing?.role ?? defaultRoleForJoin(provider),
       systemPrompt: tpl?.systemPrompt ?? '',
       sortOrder: index,
     });

@@ -296,7 +296,9 @@ describe('聊天侧不再写死浅色', () => {
   });
 
   it('失败态与提示态走语义色（不再出现难看的裸红裸黄）', () => {
-    const stream = readFileSync(join(SRC_DIR, 'agent-chat/MessageStream.tsx'), 'utf-8');
+    // 气泡与尾部在 `MessageBubble.tsx`：`MessageStream.tsx` 现在只负责
+    // 「按轮串起来 + 接任务卡」，颜色不在它那里，判据要跟着实现走
+    const stream = readFileSync(join(SRC_DIR, 'agent-chat/MessageBubble.tsx'), 'utf-8');
     expect(stream).toContain('rgb(var(--zh-danger-50))');
     expect(stream).toContain('rgb(var(--zh-danger-700))');
     // 气泡卡片底走「第三层背景」（卡片），这个名字才是真的

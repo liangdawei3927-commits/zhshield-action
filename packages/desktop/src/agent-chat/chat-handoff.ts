@@ -28,7 +28,7 @@
  * 一次未经确认的交接就可能把「验收」变成「另一个 Agent 直接改工作区」。
  * 所以只要目标是执行者，无论发起者是谁，都必须由用户点确认。
  */
-import { normalizeChatAgentRole, type ChatAgentRole } from './chat-role';
+import { hasPipelineSeat, normalizeChatAgentRole, type ChatAgentRole } from './chat-role';
 import type { ChatMessage } from './chat-core';
 
 /** 一条解析出来的交接 */
@@ -162,6 +162,10 @@ export function validateHandoff(opts: {
   const target = resolveTarget(opts.handoff.target, opts.agents);
   if (!target) return { ok: false, reason: `交接目标「${opts.handoff.target}」不在群里` };
   if (target.key === opts.from.key) return { ok: false, reason: '不能把交接交给自己' };
+  // 仅讨论的成员在流水线里休眠：交接过去会让一个不该干活的人开始干活
+  if (!hasPipelineSeat(target.role)) {
+    return { ok: false, reason: `「${target.name}」只参加讨论，不进流水线` };
+  }
 
   // 深度按「本场讨论累计的交接边数」算：A→B 是 1 层，B→C 是 2 层
   if (opts.chain.length + 1 > maxDepth) {

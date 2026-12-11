@@ -149,7 +149,7 @@ describe('collectSituation / buildSituationBlock（S1-1）', () => {
       roundId: 'r-1',
       sessionId: 'S-proj-1',
       roundSeq: 1,
-      mode: 'execute',
+      mode: 'pipeline',
       status: 'done',
     });
     updateChatRoundOutcome(db, 'r-1', { signal: 'task_done' });
@@ -176,7 +176,7 @@ describe('collectSituation / buildSituationBlock（S1-1）', () => {
       roundId: 'r-a',
       sessionId: 'S-a',
       roundSeq: 1,
-      mode: 'execute',
+      mode: 'pipeline',
       status: 'done',
     });
     updateChatRoundOutcome(db, 'r-a', {
@@ -204,7 +204,7 @@ describe('collectSituation / buildSituationBlock（S1-1）', () => {
       roundId: 'r-c',
       sessionId: 'S-c',
       roundSeq: 1,
-      mode: 'execute',
+      mode: 'pipeline',
       status: 'done',
     });
     updateChatRoundOutcome(db, 'r-c', { signal: null, signalNote: null });

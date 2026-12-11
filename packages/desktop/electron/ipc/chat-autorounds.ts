@@ -30,6 +30,7 @@
  * 而那才是这个功能要防的事。
  */
 import { setChatSessionRound } from '@zh/db';
+import { concludedOutcome, STOPPED_OUTCOME as STOPPED, type DiscussionOutcome } from '../../src/agent-chat/chat-discussion-outcome';
 import { nextAutoRound } from '../../src/agent-chat/chat-autorun';
 import {
   DEFAULT_CHAT_BUDGET,
@@ -40,25 +41,20 @@ import {
 } from '../../src/agent-chat/chat-budget';
 import {
   detectHandoffFromMessages,
-  lastStatementOf,
   type HandoffLink,
   type HandoffProposal,
 } from '../../src/agent-chat/chat-handoff';
+import { shouldStopByConvergence, statementsOf } from '../../src/agent-chat/chat-converge';
+import { roundPhase } from '../../src/agent-chat/chat-session-mode';
+import { escalationForRound } from '../../src/agent-chat/discussion-escalate';
+import { isHighRisk } from '../../src/agent-chat/discussion-high-risk';
 import {
-  needsConvergenceJudge,
-  repeatedAgainst,
-  shouldStopByConvergence,
-  statementsOf,
-} from '../../src/agent-chat/chat-converge';
-import { CHAT_MAX_ROUNDS, roundPhase } from '../../src/agent-chat/chat-session-mode';
-import {
-  parseVerdict,
   pipelineProgressNote,
   pipelineStopAfter,
+  tracksFileProgress,
   type VerdictSignal,
 } from '../../src/agent-chat/chat-pipeline';
-import { parseTaskSignal, type TaskSignal } from '../../src/agent-chat/chat-task';
-import type { ChatAgent, ChatMessage } from '../../src/agent-chat/chat-core';
+import type { TaskSignal } from '../../src/agent-chat/chat-task';
 import { orderFromMessages } from '../../src/agent-chat/chat-order';
 import { isAutoPermission } from '../../src/agent-chat/chat-permission';
 import {
@@ -66,10 +62,14 @@ import {
   type ProfileProposal,
 } from '../../src/agent-chat/chat-profile';
 import type { ColdStartHooks } from '../../src/agent-chat/chat-cold-start';
-import { runVerdict } from './chat-judge';
+import {
+  checkConvergence,
+  recordOutcomeOf,
+  taskOf,
+  verdictOf,
+} from './chat-autorounds-signals';
 import { runRound, type RoundOpts, type RoundSummary } from './chat-round';
 import { markColdStartAsked, withStaffProfilePrompt } from './staff-round-prompt';
-import { recordRoundOutcomeFromMarks } from './chat-round-summary';
 
 export type AutoDiscussionOpts = Omit<RoundOpts, 'round' | 'autoTurn' | 'closing'> &
   ColdStartHooks & {
@@ -103,6 +103,21 @@ export type AutoDiscussionOpts = Omit<RoundOpts, 'round' | 'autoTurn' | 'closing
    */
   ruleConvergence?: boolean;
   /**
+   * 本场讨论不自动升档（辩论 → 反驳）。
+   *
+   * 核实群专用：核实提示词要求「属实的问题给出修复方案」，而反驳档的规则是
+   * 「不许提新方案」—— 自动升档会让核实群只剩互相证伪，永远给不出修复方案
+   * （2026-12-08 现场：核实群第 9 轮仍在反驳，执行者只做只读分析）。
+   */
+  noEscalate?: boolean;
+  /**
+   * 群里是否至少有一个流水线席位（执行者 / 审查者 / 顾问）。
+   *
+   * 决定「讨论耗尽预算 / 墙钟时，要不要把结论转交流水线修复」。没有席位时转了也没人干，
+   * 只能照旧停手 —— 与 `relayAutoHandoff` 判「目标在不在群里」是同一类前置条件。
+   */
+  canRepair?: boolean;
+  /**
    * 自动模式下的交接触发（2026-12-06 用户要求）。
    *
    * 用户已在自动模式明确授权「Agent 自行决定改哪些文件、跑哪些命令」，
@@ -115,7 +130,7 @@ export type AutoDiscussionOpts = Omit<RoundOpts, 'round' | 'autoTurn' | 'closing
   autoHandoff?: (proposal: HandoffProposal) => void;
 };
 
-/** 广播轮次指示（第 N/有效上限 轮 + 阶段 + 本轮说明）；没有模式（旧调用方）时不发 */
+/** 广播轮次指示（第 N 轮 + 阶段 + 本轮说明）；没有模式（旧调用方）时不发 */
 function announceRound(
   opts: AutoDiscussionOpts,
   round: number,
@@ -124,14 +139,10 @@ function announceRound(
 ): void {
   const { win, emit, mode } = opts;
   if (mode === undefined) return;
-  // 上限取有效值（硬顶 + 手动解除的额度）：徽标上的分母若还写 10，
-  // 用户点了「再续 10 轮」之后会看到「第 11/10 轮」，等于告诉他自己续的没用
-  const cap = opts.roundCap ?? CHAT_MAX_ROUNDS;
   emit(win, {
     type: 'round-phase',
     round,
-    cap,
-    phase: closing ? 'closing' : roundPhase(mode, round, cap),
+    phase: closing ? 'closing' : roundPhase(mode, round),
     mode,
     note,
   });
@@ -142,9 +153,9 @@ async function runClosingRound(
   opts: AutoDiscussionOpts,
   round: number,
   roundOpts: RoundOpts,
-): Promise<void> {
+): Promise<RoundSummary> {
   announceRound(opts, round, true);
-  await runRound({ ...roundOpts, userInput: '', round, autoTurn: true, closing: true });
+  return runRound({ ...roundOpts, userInput: '', round, autoTurn: true, closing: true });
 }
 
 /** 识别并把「为什么拒绝」播给用户；没有交接或校验不过都返回 null */
@@ -167,111 +178,10 @@ function proposeHandoff(
   return d.proposal;
 }
 
-/**
- * 执行档：读执行者自报的 `TASK: DONE / CONTINUE`。
- *
- * 解析不出来按「未完成」：宁可多跑一轮，也不能把一个改了半截的任务
- * 当成已完成收工（见 chat-task.ts 的取舍说明）。
- */
-function taskOf(summary: RoundSummary): TaskSignal {
-  return parseTaskSignal(lastStatementOf(summary.messages));
-}
-
-/** 流水线的验收结论；其他档不做这件事（它们的结束条件与验收无关） */
-function verdictOf(opts: AutoDiscussionOpts, summary: RoundSummary): VerdictSignal {
-  return opts.mode === 'pipeline'
-    ? parseVerdict(lastStatementOf(summary.messages))
-    : { kind: 'unknown' };
-}
-
-/** 把这一轮的自报结论落进摘要卡（细节与取舍见 `chat-round-summary.ts`） */
-function recordOutcomeOf(
-  opts: AutoDiscussionOpts,
-  summary: RoundSummary,
-  extraCostUsd: number,
-): void {
-  recordRoundOutcomeFromMarks({
-    db: opts.db,
-    roundId: summary.roundId,
-    mode: opts.mode,
-    lastStatement: lastStatementOf(summary.messages),
-    aborted: opts.signal.aborted,
-    extraCostUsd,
-  });
-}
-
-/**
- * 本轮是否「无新增论据」+ 给用户看的一句话说明。
- *
- * 判定不出来一律当有新增（见文件头最后一段）。说明走 `round-phase` 的
- * `note` 而不是 `error`：判定结论是过程信息，不是故障，红色错误条会让用户
- * 以为出了问题。它也是「为什么提前停了」的唯一解释来源，必须能看到。
- */
-async function checkConvergence(
-  opts: AutoDiscussionOpts,
-  round: number,
-  summary: RoundSummary,
-  prior?: RoundSummary,
-): Promise<{ noNew: boolean; note?: string; costUsd: number }> {
-  if (!needsConvergenceJudge(opts.mode) || round >= (opts.roundCap ?? CHAT_MAX_ROUNDS)) {
-    return { noNew: false, costUsd: 0 };
-  }
-  // needsConvergenceJudge 只接受 string，这里再显式收窄一次，避免 as 断言
-  if (opts.mode !== 'debate' && opts.mode !== 'rebut') return { noNew: false, costUsd: 0 };
-  const verdict = await runVerdict({
-    db: opts.db,
-    sessionId: opts.sessionId,
-    mode: opts.mode,
-    messages: summary.messages,
-    speakerProviders: opts.speakers.map((s) => s.provider),
-    projectPath: opts.projectPath,
-    signal: opts.signal,
-  });
-  if (verdict === null) {
-    // C4 规则降级：没有中立判定者时，只有「本轮每条发言都几乎逐字重复上一轮」
-    // 才算无新增。默认关闭（见 AutoDiscussionOpts.ruleConvergence），
-    // 避免把旧行为「判不出来就跑满硬顶」悄悄改掉。
-    if (opts.ruleConvergence === true && prior) {
-      const rule = repeatedAgainst(statementsOf(summary.messages), statementsOf(prior.messages));
-      if (rule.repeated) {
-        return {
-          noNew: true,
-          costUsd: 0,
-          note: `本轮未做收敛判定：没有可用的中立模型；${rule.reason}，按重复度规则收束`,
-        };
-      }
-    }
-    return {
-      noNew: false,
-      costUsd: 0,
-      note: '本轮未做收敛判定：没有可用的中立模型，将与硬顶一起兜底',
-    };
-  }
-  return {
-    noNew: !verdict.hasNewEvidence,
-    // 判定确实花了钱；预算硬限必须把它算进去，否则每轮都判定的会话会低估成本
-    costUsd: verdict.costUsd ?? 0,
-    note: verdict.hasNewEvidence
-      ? `本轮有新增：${verdict.reason}`
-      : `本轮无新增：${verdict.reason}`,
-  };
-}
 
 /** 执行档「打转」时给用户的解释 */
 const NO_PROGRESS_NOTE =
   '连续两步没有改动任何文件，已停下：请把任务拆小，或直接在消息里告诉它下一步做什么';
-
-/**
- * 这个档位是否「改了文件才算推进」。
- *
- * 执行与流水线都是执行者动手写字的档位，共用同一条打转刹车。流水线此前
- * 只认 `VERDICT: PASS`：执行者若被群公告 / 授权限制卡住（一步接一步地
- * 复述同一个阻塞、一个文件都不改），循环会无限续跑，直到预算或墙钟硬限
- * 才停（2026-12-07 现场，50+ 步仍在继续）。
- */
-function tracksFileProgress(mode: AutoDiscussionOpts['mode']): boolean {
-  return mode === 'execute' || mode === 'pipeline';
-}
 
 /**
  * 一轮跑完后的滚动状态。
@@ -310,15 +220,14 @@ function absorbConvergence(
  * 每轮开跑前的终止判定；返回 undefined 表示还能再跑一轮。
  *
  * 顺序有意如此：用户收束在调用方先判（它连第一条都要能拦住）；
- * 这里先看「执行者自报完成」，再看「打转」，最后才是「无新增」——
- * 自报完成比收敛更确定，打转比收敛更该早停。
+ * 这里先看「打转」，最后才是「无新增」—— 打转比收敛更该早停，
+ * 而流水线停在验收通过（`stopByPipeline`），不由这里判。
  */
 function terminalAction(
   opts: AutoDiscussionOpts,
   state: LoopState,
-): 'done' | 'no-progress' | 'converged' | undefined {
-  if (opts.mode === 'execute' && state.task.status === 'done') return 'done';
-  // 流水线也接这道打转刹车：它同样是一步一步写文件的档位，只认验收通过
+): 'no-progress' | 'converged' | undefined {
+  // 流水线接这道打转刹车：它是一步一步写文件的档位，只认验收通过
   // 而没有别的刹车时，被只读约束卡住的执行步会无限复述同一个阻塞
   if (tracksFileProgress(opts.mode) && state.noProgress >= 2) return 'no-progress';
   if (shouldStopByConvergence(state.noNewStreak)) return 'converged';
@@ -355,10 +264,10 @@ async function advanceOneRound(
   const round = state.round + 1;
   // 流水线的「为什么还要再跑」挂在开轮指示上：同一轮不再另发一条 round-phase
   announceRound(
-    opts,
+    { ...opts, mode: roundOpts.mode },
     round,
     false,
-    opts.mode === 'pipeline' ? pipelineProgressNote(state.verdict) : undefined,
+    roundOpts.mode === 'pipeline' ? pipelineProgressNote(state.verdict) : undefined,
   );
   const summary = await runRound({
     ...roundOpts,
@@ -454,14 +363,15 @@ async function handleConclude({
   hit: readonly BudgetBreach[];
   limits: ChatBudgetLimits;
   roundOpts: RoundOpts;
-}): Promise<boolean> {
-  if (!opts.shouldConclude()) return false;
+}): Promise<DiscussionOutcome | null> {
+  if (!opts.shouldConclude()) return null;
   if (hit.length > 0) {
     announceRound(opts, state.round, false, budgetNote(hit, limits));
-    return true;
+    return STOPPED;
   }
   await runClosingRound(opts, state.round, roundOpts);
-  return true;
+  // 用户主动点收束只是要结论，不自动转流水线：那是用户的决定，不是系统替他开工
+  return STOPPED;
 }
 
 /**
@@ -481,38 +391,121 @@ function stopByPipeline(opts: AutoDiscussionOpts, state: LoopState): boolean {
   return true;
 }
 
-/** 讨论档的三条终止（完成 / 打转 / 收敛）。返回 true 表示已停 */
+/**
+ * 讨论因子预算 / 墙钟收手时，把已有结论转交流水线修复。
+ *
+ * ## 为什么必须有这一条
+ *
+ * 讨论档的自动转流水线此前**只有一条路**：连续两轮无新增、判定者确认收敛
+ * （`handleTerminal` 的 `converged` 分支）。但真实的分析型讨论里，各家每轮都在
+ * 补新数据（196→147→158 对……），判定者几乎永远说「有新增」，于是讨论一路续到
+ * 预算 / 墙钟硬限，收手时只返回 `STOPPED`，永远走不到修复。2026-12-09 现场：
+ * 核实群跑了 7 轮、花了十几美元、改了 0 个业务文件，用户连问「修复了没有」都只能
+ * 得到「没修，一处没动」。
+ *
+ * 硬限的正确含义是「讨论该收手了」，不是「这件事到此为止」。群里有执行者席位时，
+ * 收手就该把结论交给执行者接着干 —— 这正是用户说的「有系统和我决定吧」：轮数不设上限，
+ * 但系统不能把「讨论的钱花完了」当成「任务完成了」。
+ *
+ * ## 两条边界
+ *
+ * 1. 只在**讨论档**（非 pipeline）生效：pipeline 本身就在修复，再转只会自接力成环。
+ * 2. 必须有**可交接的结论**（最后一轮确有过发言），空讨论转过去只会让执行者空跑。
+ *
+ * 返回非 null 表示已决定转修复（调用方据此返回 `concludedOutcome`，由
+ * `startAutoDiscussion` 的收尾把它接力进流水线）。
+ */
+function handoffOnLimit(opts: AutoDiscussionOpts, state: LoopState): DiscussionOutcome | null {
+  if (!opts.canRepair) return null;
+  if (opts.mode === undefined || opts.mode === 'pipeline') return null;
+  const plan = statementsOf(state.summary.messages).join('\n\n').trim();
+  if (plan === '') return null;
+  announceRound(
+    opts,
+    state.round,
+    false,
+    '讨论预算 / 时长已到上限：结论已作为修复任务转交流水线，执行者开始修复',
+  );
+  return concludedOutcome(plan);
+}
+
+/**
+ * 讨论档的三条终止（完成 / 打转 / 收敛）。返回非 null 表示已停。
+ *
+ * 收敛与另外两条不同：它不是「停下来等用户」，而是**补一轮收束、拿到方案
+ * 原文**，交给调用方自动转进流水线（2026-12-08 用户要求）。所以这里要把
+ * 方案文本带出去，不能只返回一个布尔。
+ */
 async function handleTerminal(
   opts: AutoDiscussionOpts,
   state: LoopState,
   roundOpts: RoundOpts,
-): Promise<boolean> {
+): Promise<DiscussionOutcome | null> {
   const terminal = terminalAction(opts, state);
-  if (terminal === 'done') return true;
   if (terminal === 'no-progress') {
     announceRound(opts, state.round, false, NO_PROGRESS_NOTE);
-    return true;
+    return STOPPED;
   }
   if (terminal === 'converged') {
-    await runClosingRound(opts, state.round, roundOpts);
-    return true;
+    const closing = await runClosingRound(opts, state.round, roundOpts);
+    const plan = statementsOf(closing.messages).join('\n\n').trim();
+    if (plan === '') return STOPPED;
+    announceRound(
+      opts,
+      state.round,
+      false,
+      '讨论已收敛：结论与方案已转交流水线，执行者开始修复，审查者随后验收',
+    );
+    return concludedOutcome(plan);
   }
-  return false;
+  return null;
 }
 
-export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void> {
-  const { startingRound, limits: limitsIn, clock, ...roundOptsBase } = opts;
+/**
+ * 辩论档自动升级（M1）：本轮出现定向攻击或高风险 → 后续轮改用严格证伪(rebut)。
+ *
+ * 只辩论档参与 —— effectiveMode 仅「辩论→反驳」会升，其他档原样返回，波及面天然最小。
+ * 抽成独立函数而不是循环里的闭包：闭包的两个分支会把 `runAutoDiscussion`
+ * 的圈复杂度推过门禁阈值，而这段逻辑与循环本身无关（只读一轮产出、回写模式）。
+ * ⚠ 这是唯一改真实多轮行为的主进程逻辑，需真机跑一轮辩论验证。
+ */
+function maybeEscalateDebate(
+  opts: AutoDiscussionOpts,
+  roundOpts: Pick<RoundOpts, 'mode'>,
+  state: { done: boolean },
+  summary: RoundSummary,
+): void {
+  if (opts.noEscalate || opts.mode !== 'debate' || state.done) return;
+  const texts = summary.messages.filter((m) => m.kind === 'agent').map((m) => m.content);
+  const esc = escalationForRound({
+    texts,
+    baseMode: 'debate',
+    highRisk: texts.some((t) => isHighRisk(t)),
+    escalatedOnce: false,
+  });
+  if (esc.mode !== 'rebut') return;
+  state.done = true;
+  roundOpts.mode = 'rebut';
+  opts.emit(opts.win, { type: 'mode-escalated', mode: 'rebut' });
+}
+
+export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<DiscussionOutcome> {
+  // 交接上下文只属于开轮：自动续轮每轮重念「上一轮 X 交给你」会让模型反复重新开始
+  const { startingRound, limits: limitsIn, clock, handoff: openingHandoff, ...roundOptsBase } = opts;
   const roundOpts: RoundOpts = {
     ...roundOptsBase,
     speakers: withStaffProfilePrompt(opts),
   };
+
+  const escalated = { done: false };
   const { db, sessionId, signal } = opts;
   const limits = limitsIn ?? DEFAULT_CHAT_BUDGET;
   const now = clock ?? Date.now;
   const startedAt = now();
 
   announceRound(opts, startingRound);
-  const opening = await runRound({ ...roundOpts, round: startingRound, autoTurn: false });
+  const opening = await runRound({ ...roundOpts, round: startingRound, autoTurn: false, handoff: openingHandoff });
+  maybeEscalateDebate(opts, roundOpts, escalated, opening);
   // 被用户中止的轮次不算完成：它可能只落了几家的发言，记进去会让
   // 「10 轮封顶」提前耗尽，用户少看几轮
   if (!signal.aborted) setChatSessionRound(db, sessionId, startingRound);
@@ -531,14 +524,17 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
 
   for (;;) {
     const hit = breachesOf(state);
-    // 收束优先于「该不该续」：交流档一轮即止，但用户点了收束仍要出三项结论。
-    // 而硬限优先于收束：预算/墙钟已用尽时连收束轮也不补，否则「硬上限」
-    // 会被用户点一次停止就突破，等于上限不存在。
-    if (await handleConclude({ opts, state, hit, limits, roundOpts })) return;
-    // 硬限优先于一切「还要不要再跑」的判断：预算/墙钟用尽时，连交接也不能开新轮
+    // 收束优先于「该不该续」：用户点了收束，即使硬限已到也先把结论补出来。
+    // 硬限优先于其他一切「还要不要再跑」的判断：预算/墙钟用尽时不再开新轮。
+    const concluded = await handleConclude({ opts, state, hit, limits, roundOpts });
+    if (concluded !== null) return concluded;
     if (hit.length > 0) {
+      // 讨论耗尽预算 / 墙钟时，若群里有执行者席位，把结论转交流水线继续修复，
+      // 而不是停在「讨论的钱花完了」就收工（见 `handoffOnLimit` 的取舍说明）
+      const handoff = handoffOnLimit(opts, state);
+      if (handoff !== null) return handoff;
       announceRound(opts, state.round, false, budgetNote(hit, limits));
-      return;
+      return STOPPED;
     }
     // 合法交接：停止自动续跑。自动模式下直接交给主进程开下一轮（无人值守
     // 流水线的主路径）；手动 / 规划档仍挂提案等用户点头。
@@ -547,25 +543,26 @@ export async function runAutoDiscussion(opts: AutoDiscussionOpts): Promise<void>
     if (state.handoff) {
       if (opts.autoHandoff && isAutoPermission(opts.permission)) {
         opts.autoHandoff(state.handoff);
-        return;
+        return STOPPED;
       }
       opts.emit(opts.win, { type: 'handoff-proposed', proposal: state.handoff });
-      return;
+      return STOPPED;
     }
     // 流水线结束于「验收通过」而不是「收敛」：只认结构化标记
-    if (stopByPipeline(opts, state)) return;
-    if (await handleTerminal(opts, state, roundOpts)) return;
+    if (stopByPipeline(opts, state)) return STOPPED;
+    const terminal = await handleTerminal(opts, state, roundOpts);
+    if (terminal !== null) return terminal;
     const action = nextAutoRound({
       mode: opts.mode,
       rounds: state.round,
-      cap: opts.roundCap,
       aborted: signal.aborted,
       allFailed: state.summary.allFailed,
     });
-    if (action === 'stop') return;
+    if (action === 'stop') return STOPPED;
 
     const next = await advanceOneRound(opts, roundOpts, state);
-    if (next === undefined) return;
+    if (next === undefined) return STOPPED;
+    maybeEscalateDebate(opts, roundOpts, escalated, next.summary);
     state = next;
   }
 }

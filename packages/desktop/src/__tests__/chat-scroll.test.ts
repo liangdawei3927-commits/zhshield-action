@@ -205,8 +205,12 @@ describe('接线：滚到底只有一处实现，且先于绘制', () => {
     expect(SCROLL).toContain('el.scrollTop = el.scrollHeight');
   });
 
-  it('滚动容器真的挂上了策略 ref（不是空 div 占位）', () => {
-    expect(BODY).toMatch(/<div ref=\{scrollRef\} className="flex-1 min-h-0 overflow-auto/);
+  it('滚动容器真的挂上了策略 ref（不是空 div 占位），且只许竖向滚', () => {
+    expect(BODY).toMatch(/<div ref=\{scrollRef\} className="flex-1 min-h-0 overflow-y-auto/);
+    // 横向溢出会凭空长出一条压在输入框上方的横条（2026-12-07 用户报障），
+    // 所以容器必须显式禁横滚，而不是交给 `overflow-auto` 两个方向都放开
+    expect(BODY).toContain('overflow-x-hidden');
+    expect(BODY).not.toMatch(/className="[^"]*\boverflow-auto\b[^"]*"/);
   });
 
   it('页面层不再自己写 scrollIntoView 滚到底（判据只剩一处）', () => {

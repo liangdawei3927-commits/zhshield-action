@@ -2538,6 +2538,6 @@
     "requirement1": "1. Go through them one by one and state \"real / false positive / needs more information\" first, before any explanation.",
     "requirement2": "2. For real findings, give a fix: which file, what to change, and what the change risks are. \"Consider optimizing\" is not an answer.",
     "requirement3": "3. If you disagree with someone above, say exactly where they are wrong; do not agree just to be agreeable.",
-    "requirement4": "4. This is a read-only cross-check. Do not modify files until I have read your conclusions."
+    "requirement4": "4. This round is read-only: do not modify files. Once I or the system moves to repair, follow the repair instruction and modify files."
   }
 }

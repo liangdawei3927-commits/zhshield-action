@@ -37,16 +37,17 @@ function bar(
 const DEBATE: RoundInfo = { round: 6, cap: 10, phase: 'overdue', mode: 'debate' };
 
 describe('栏头轮次徽标', () => {
-  it('运行中显示「第 N/10 轮 · 档位」，超额轮次标出只补新论据', () => {
+  it('运行中显示「第 N 轮 · 档位」，超额轮次标出只补新论据', () => {
     const h = bar({ roundInfo: DEBATE });
     expect(h).toContain('data-testid="round-badge"');
-    expect(h).toContain('第 6/10 轮 · 辩论');
+    // 2026-12-08 取消轮数上限后不再显示分母（顶部只回答「第几轮」）
+    expect(h).toContain('第 6 轮 · 辩论');
     expect(h).toContain('· 只补新论据');
   });
 
   it('收束轮单独标出：用户要能看出这一轮不是又一轮争论', () => {
     const h = bar({ roundInfo: { ...DEBATE, round: 10, phase: 'closing' } });
-    expect(h).toContain('第 10/10 轮 · 辩论');
+    expect(h).toContain('第 10 轮 · 辩论');
     expect(h).toContain('· 收束轮');
     expect(h).not.toContain('· 只补新论据');
   });
@@ -87,12 +88,12 @@ describe('栏头轮次徽标', () => {
 });
 
 describe('栏头轮次徽标：执行档', () => {
-  const EXEC: RoundInfo = { round: 7, cap: 40, phase: 'normal', mode: 'execute' };
+  const EXEC: RoundInfo = { round: 7, cap: 40, phase: 'normal', mode: 'pipeline' };
 
-  it('说「第 N 步」而不是「第 N/10 轮」：执行档没有讨论轮封顶', () => {
+  it('说「第 N 步」而不是「第 N/10 轮」：流水线没有讨论轮封顶', () => {
     const h = bar({ roundInfo: EXEC });
     expect(h).toContain('第 7 步');
-    expect(h).toContain('· 执行');
+    expect(h).toContain('· 流水线');
     expect(h).not.toContain('/10 轮');
   });
 

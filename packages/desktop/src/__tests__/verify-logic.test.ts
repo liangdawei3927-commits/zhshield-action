@@ -156,6 +156,51 @@ describe('pickVerifyProviders — 拉谁进群', () => {
     const picked = pickVerifyProviders([ch('some-future-cli', true), ch('claude', true)]);
     expect(picked).not.toContain('some-future-cli');
   });
+
+  /**
+   * 2026-12-08 用户反馈：侧边栏拖成 Claude / Codex / Cursor 之后，
+   * 点「多Agent核实」建出来的群仍是 Claude / Codex / Gemini。
+   * 原因是这里按 `PROVIDER_CATALOG` 的静态顺序切前 3 家，没读用户那份顺序。
+   */
+  it('按用户的侧边栏顺序取前 N 家，而不是目录写死的顺序', () => {
+    const allAvailable = [
+      ch('claude', true),
+      ch('codex', true),
+      ch('gemini', true),
+      ch('opencode', true),
+      ch('cursor', true),
+    ];
+    const picked = pickVerifyProviders(allAvailable, [
+      'claude',
+      'codex',
+      'cursor',
+      'gemini',
+      'opencode',
+    ]);
+    expect(picked).toEqual(['claude', 'codex', 'cursor']);
+    expect(picked).not.toContain('gemini');
+  });
+
+  it('不传顺序时回落目录顺序（老调用方与既有行为不变）', () => {
+    const allAvailable = [ch('claude', true), ch('codex', true), ch('gemini', true)];
+    expect(pickVerifyProviders(allAvailable)).toEqual(['claude', 'codex', 'gemini']);
+  });
+
+  it('可用性优先于顺序：排在前面但没登录的会被跳过，不硬拉进来', () => {
+    const picked = pickVerifyProviders(
+      [ch('claude', true), ch('codex', true), ch('cursor', false), ch('gemini', true)],
+      ['cursor', 'claude', 'codex', 'gemini'],
+    );
+    expect(picked).toEqual(['claude', 'codex', 'gemini']);
+  });
+
+  it('顺序里混了未知 / 重复 id 也不影响结果（脏 localStorage 不该漏掉厂商）', () => {
+    const picked = pickVerifyProviders(
+      [ch('claude', true), ch('codex', true), ch('cursor', true)],
+      ['nope', 'cursor', 'cursor', 'codex', 'claude'],
+    );
+    expect(picked).toEqual(['cursor', 'codex', 'claude']);
+  });
 });
 
 describe('isVerifiable — 不值得核实的请求', () => {
@@ -174,6 +219,17 @@ describe('isVerifiable — 不值得核实的请求', () => {
 
   it('正常请求通过', () => {
     expect(isVerifiable(req())).toBe(true);
+  });
+});
+
+describe('buildVerifyPrompt：只读只限本轮', () => {
+  it('第 4 条把只读约束限定在本轮，并给「转入修复」留出口', () => {
+    const text = buildVerifyPrompt('/Users/me/proj', req());
+    // 2026-12-08 现场：这条提示词作为用户发言留在会话上下文里，自动转流水线
+    // 后执行者仍按「不改文件」办。措辞必须说清它只管核实轮，修复指令来了照改。
+    expect(text).toContain('本轮只核实');
+    expect(text).toContain('修复指令');
+    expect(text).not.toContain('等我看过你们的结论再决定怎么动手');
   });
 });
 

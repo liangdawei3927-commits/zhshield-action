@@ -6,8 +6,7 @@
  */
 import type { ChatPermission } from './chat-core';
 import { pickChatDisclaimer } from './chat-permission';
-import type { RoundCapBlock, WriteLedgerState } from './chat-contract';
-import { CHAT_ROUND_EXTEND_STEP } from './chat-session-mode';
+import type { WriteLedgerState } from './chat-contract';
 import type { useChat } from './chat-logic';
 import { HandoffBanner } from './HandoffBanner';
 import { ProfileProposalBanner } from './ProfileProposalBanner';
@@ -134,56 +133,6 @@ export function WriteLedgerBanner({
   );
 }
 
-/**
- * 「已达轮次上限」的解除条：一句话 + 一颗「再续 N 轮」的按钮。
- *
- * ## 为什么不复用错误条
- *
- * 错误条是红的，讲的是「哪里坏了，去查安装 / 登录 / 网络」；而这条讲的是
- * 「你没做错，只是聊到上限了，可以继续」—— 画成故障会把人推去排查一个
- * 不存在的问题，而真正该做的只有一件事：点一下续上。
- *
- * ## 为什么要带正文回填
- *
- * 上限拦截发生在**落库之前**，那句正文从来没到过主进程，界面上这一份是唯一的一份。
- * 不回填的话，用户点完按钮还得把刚才打的一整段话重打一遍 —— 那等于把
- * 「续十轮」省下来的时间又还回去。
- */
-export function RoundCapBanner({
-  block,
-  onRelease,
-  onRestore,
-}: {
-  block: RoundCapBlock;
-  /** 点「再续 N 轮」：向主进程申请额度，成功后清掉这条横幅 */
-  onRelease: () => void;
-  /** 把被拦下的正文放回输入框（空串时不调用） */
-  onRestore: (text: string) => void;
-}) {
-  const hasText = block.text.trim() !== '';
-  return (
-    <div
-      className="px-4 py-2 text-[12px] shrink-0 flex items-center gap-3"
-      style={{ background: 'rgb(var(--zh-brand-50))', color: 'rgb(var(--zh-ink))' }}
-      data-testid="round-cap-banner"
-    >
-      <span className="flex-1 min-w-0">{block.message}</span>
-      <button
-        type="button"
-        onClick={() => {
-          // 先回填再申请：申请失败（比如多窗口抢同一句）时正文也不该丢
-          if (hasText) onRestore(block.text);
-          onRelease();
-        }}
-        className="shrink-0 px-2 h-6 rounded-md border border-zh-line bg-zh-bg text-zh-ink text-[12px] cursor-pointer hover:bg-zh-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
-        data-testid="round-cap-release"
-      >
-        再续 {CHAT_ROUND_EXTEND_STEP} 轮
-      </button>
-    </div>
-  );
-}
-
 /** 输入区底部的范围提示：档位 → 一句警示（规划档为空串，整行不占位） */
 export function composerDisclaimer(permission: ChatPermission | undefined, t: T): string {
   return pickChatDisclaimer(permission, {
@@ -193,20 +142,17 @@ export function composerDisclaimer(permission: ChatPermission | undefined, t: T)
   });
 }
 
-/** 顶部一条条：改动账本 → 交接 → 提示 → 上限 → 错误（顺序即优先级） */
+/** 顶部一条条：改动账本 → 交接 → 提示 → 错误（顺序即优先级） */
 export function TopicBanners({
   ledger,
   error,
   chat,
   t,
-  onRestoreDraft,
 }: {
   ledger: WriteLedgerState | null;
   error: string | null;
   chat: ReturnType<typeof useChat>;
   t: T;
-  /** 解除上限后把被拦下的正文放回输入框；缺省时只解锁不回填 */
-  onRestoreDraft?: (text: string) => void;
 }) {
   const handoff = chat.handoff;
   const profileProposal = chat.profileProposal;
@@ -248,14 +194,6 @@ export function TopicBanners({
           排进正文之前用户才看得到。错误条讲的是「哪里坏了」，两者不抢位 */}
       {chat.notice && (
         <ChatNoticeBanner text={chat.notice} onDismiss={() => chat.setNotice(null)} />
-      )}
-      {/* 上限解除条排在错误条之上：它带可点的出路，比一句红字更该先被看到 */}
-      {chat.capBlock && (
-        <RoundCapBanner
-          block={chat.capBlock}
-          onRelease={() => void chat.releaseRoundCap()}
-          onRestore={onRestoreDraft ?? (() => {})}
-        />
       )}
       {error && <ChatErrorBanner text={error} />}
     </>

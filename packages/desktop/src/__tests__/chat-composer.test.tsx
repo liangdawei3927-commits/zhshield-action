@@ -222,60 +222,48 @@ describe('输入区：发送状态', () => {
   });
 });
 
-describe('输入区：会话模式（下拉）', () => {
-  it('是一枚下拉触发器，排在发送之前，不再是四颗并排胶囊', () => {
+describe('输入区：会话模式（一枚触发器 + 五档菜单）', () => {
+  it('收起态只有一枚触发器回显当前档，排在发送之前', () => {
     const h = html();
     const card = h.indexOf('rounded-xl');
-    const trigger = h.indexOf('会话模式：交流');
+    const trig = h.indexOf('会话模式：交流');
     const send = h.indexOf('aria-label="发送"');
-    expect(card).toBeLessThan(trigger);
-    expect(trigger).toBeLessThan(send);
-    // 单选下拉的通用标记；旧的四颗并排（role=group）不再出现
-    expect(h).toContain('aria-haspopup="menu"');
-    expect(h).toContain('aria-expanded="false"');
-    expect(h).not.toContain('role="group" aria-label="会话模式"');
-  });
-
-  it('默认交流态：触发器显示「交流」，收起时不渲染其他三档', () => {
-    const h = html();
-    expect(h).toContain('会话模式：交流，点击选择');
-    expect(buttonTag(h, '会话模式：交流')).toContain('border-brand-200 bg-brand-50 text-brand-700');
-    // 收起时菜单不渲染：辩论 / 反驳 / 执行 都不在初始态
-    expect(h).not.toContain('role="menu"');
+    expect(card).toBeLessThan(trig);
+    expect(trig).toBeLessThan(send);
+    // 常驻三段已收回：其它档名只存在于点开后的菜单里
     expect(h).not.toContain('>辩论<');
     expect(h).not.toContain('>反驳<');
-    expect(h).not.toContain('>执行<');
+    expect(h).not.toContain('role="menu"');
     // 旧二档文案不再出现
     expect(h).not.toContain('并发（同时回答）');
     expect(h).not.toContain('串行（互相反驳）');
     expect(h).not.toContain('bg-warning-50');
   });
 
-  it('辩论态：触发器换成「辩论」，悬停说明要求漏洞给出反例/数据', () => {
+  it('辩论态：触发器回显辩论，悬停说明要求漏洞给出反例/数据', () => {
     const h = html({ mode: 'debate' });
-    expect(h).toContain('会话模式：辩论，点击选择');
-    expect(h).toContain('当前辩论；点这里切换交流 / 辩论 / 反驳 / 执行');
-    expect(h).not.toContain('会话模式：交流');
+    expect(h).toContain('aria-label="会话模式：辩论，点击选择"');
+    expect(h).toContain('辩论：各自立论并挑对方漏洞');
   });
 
-  it('反驳态与执行态：触发器分别显示「反驳」「执行」，四档都能被选中回显', () => {
-    expect(html({ mode: 'rebut' })).toContain('会话模式：反驳，点击选择');
-    expect(html({ mode: 'execute' })).toContain('会话模式：执行，点击选择');
+  it('反驳 / 流水线：触发器分别回显自己的档名', () => {
+    expect(html({ mode: 'rebut' })).toContain('aria-label="会话模式：反驳，点击选择"');
+    expect(html({ mode: 'pipeline' })).toContain('aria-label="会话模式：流水线，点击选择"');
   });
 
-  it('参谋单聊（solo）：模式胶囊与「收束」都不渲染，只留发送 / 中止', () => {
+  it('参谋单聊（solo）：模式选择器与「收束」都不渲染，只留发送 / 中止', () => {
     // 模式只属于多模型讨论。参谋会话在主进程里一律回落成无模式
-    // （`normalizeStaffMode` 的调用点见 chat.ts），留着胶囊等于给用户一个
+    // （`normalizeStaffMode` 的调用点见 chat.ts），留着选择器等于给用户一个
     // 点了不生效的开关；「收束」对一对一对话只会产出一份凭空捏的三项结论。
     const idle = html({ solo: true });
-    expect(idle).not.toContain('会话模式：');
+    expect(idle).not.toContain('会话模式');
     expect(idle).toContain('aria-label="发送"');
 
     const busy = html({ solo: true, running: true });
     expect(busy).not.toContain('收束本轮讨论');
     expect(buttonTag(busy, 'aria-label="中止本轮讨论"')).not.toContain('disabled=""');
     // 不 solo 时这两样照旧（群聊一侧不受影响）
-    expect(html()).toContain('会话模式：交流');
+    expect(html()).toContain('会话模式');
     expect(html({ running: true })).toContain('收束本轮讨论');
   });
 });
@@ -308,9 +296,9 @@ describe('输入区：运行模式下拉（默认规划模式）', () => {
       expect(h).toContain('m-0 mt-2 flex items-center');
       expect(h).toContain('text-danger-700');
       // 模式是「这一轮在干什么」，写档只改调度（强制串行），不该锁死选择：
-      // 触发器仍是可点的下拉，只是当前档回显为「辩论」
+      // 触发器仍是可点的下拉，只是当前档回显为「辩论」，强制串行在悬停说明里
       expect(buttonTag(h, '会话模式：辩论')).not.toContain('disabled=""');
-      expect(h).toContain('title="当前辩论；点这里切换交流 / 辩论 / 反驳 / 执行"');
+      expect(h).toContain('（允许修改文件时本轮强制串行执行）');
     });
   }
 
@@ -333,13 +321,13 @@ describe('输入区：三颗胶囊统一品牌浅底（与管理Agent同款）',
   const TONE = 'border-brand-200 bg-brand-50 text-brand-700';
   const countOf = (h: string, s: string) => h.split(s).length - 1;
 
-  it('默认态三颗都在，且都带同款底色', () => {
+  it('默认态：权限 / @ / 附件三颗带同款底色（会话模式走中性边，不占品牌色）', () => {
     const h = html();
     expect(buttonTag(h, '运行模式：规划模式')).toContain(TONE);
     expect(buttonTag(h, '让谁回答：所有Agent')).toContain(TONE);
-    expect(buttonTag(h, '会话模式：交流')).toContain(TONE);
-    // 恰好四处：三颗状态胶囊 + 附件「＋」（2026-11-30 用户要求 ＋ 也统一成同款底色）
-    expect(countOf(h, TONE)).toBe(4);
+    // 会话模式在讨论档是中性胶囊；TONE 只落在权限 / @ / 附件三处
+    expect(buttonTag(h, '会话模式：交流')).not.toContain(TONE);
+    expect(countOf(h, TONE)).toBe(3);
   });
 
   it('可写模式态是危险色，不被常态色覆盖', () => {
@@ -348,11 +336,13 @@ describe('输入区：三颗胶囊统一品牌浅底（与管理Agent同款）',
     expect(buttonTag(h, '运行模式：手动模式')).not.toContain(TONE);
   });
 
-  it('模式触发器始终带品牌浅底（无论当前是哪一档），是当前档的回显', () => {
-    for (const mode of ['exchange', 'debate', 'rebut', 'execute'] as const) {
-      const tag = buttonTag(html({ mode }), '会话模式：');
-      expect(tag).toContain(TONE);
-    }
+  it('讨论档触发器走中性边；写档触发器点亮品牌浅底', () => {
+    // 讨论三档不染品牌色：常态下那是「能改文件」的信号位，不能拿来当选中态
+    const debate = buttonTag(html({ mode: 'debate' }), '会话模式：辩论');
+    expect(debate).toContain('border-zh-line');
+    expect(debate).not.toContain(TONE);
+    // 流水线点亮品牌浅底
+    expect(buttonTag(html({ mode: 'pipeline' }), '会话模式：流水线')).toContain(TONE);
   });
 
   it('「指定某一家」比常态色更深一档，范围收窄的信号没丢', () => {

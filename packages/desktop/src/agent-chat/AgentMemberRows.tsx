@@ -270,7 +270,7 @@ export function AgentRow({
   canRemove: boolean;
   onEdit: () => void;
   onAskRemove: () => void;
-  /** 直接改模型；'' 表示跟随 CLI 默认 */
+  /** 直接改模型；'' 表示「自动」——发言时解析为该家最新最强的模型 */
   onModel: (model: string) => void;
   /** 重新检测这家（缺省不渲染那颗按钮） */
   onReprobe?: () => void;

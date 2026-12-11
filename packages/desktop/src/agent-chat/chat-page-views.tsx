@@ -371,15 +371,14 @@ function TopicComposer({ p }: { p: TopicPaneProps }) {
       onMention={p.setMention}
       onMode={(m) => {
         chat.setMode(m);
-        // 选「执行」/「流水线」而模式还停在「规划」时，一并抬到「手动」——**不抬到自动**。
-        // 不说的话：提示词要求直接改文件，CLI 却是只读，整个任务空转一圈
-        // 回来只有一段「我打算这样改」。抬到手动足以让动作跑起来，而「自动」
-        // 是用户明确要把判断权交出去才会选的档，不能在换模式时替他决定。
-        // 这是点击当刻就可见的档位切换，不是后台静默提权 —— 胶囊会同步亮起。
-        // 流水线同样抬：它的执行步要改文件；审查者的只读由角色另行强制，
-        // 不靠全局档位保证（见 chat-role.ts 的 speakerPermission）。
-        if ((m === 'execute' || m === 'pipeline') && chat.permission === 'plan') {
-          chat.setPermission('manual');
+        // 选「流水线」就抬到「自动」：流水线是「方案已定、去把它做出来」的
+        // 执行阶段，全自动运行不再逐条问授权（2026-12-08 用户要求）。
+        // 不说的话：提示词要求直接改文件、逐次弹确认只会把人从结论页拽回来
+        // 点按钮。这是点击当刻就可见的档位切换，不是后台静默提权 —— 胶囊会同步亮起。
+        // 审查者的只读由角色另行强制，不靠全局档位保证（见 chat-role.ts 的
+        // speakerPermission）。
+        if (m === 'pipeline' && chat.permission !== 'auto') {
+          chat.setPermission('auto');
         }
       }}
       onPermission={(perm) => chat.setPermission(perm)}
@@ -468,13 +467,7 @@ export function TopicPane(p: TopicPaneProps) {
         onToggleManage={() => setShowAgents(!showAgents)}
         onAddMissing={(m) => void chat.saveAgent(memberToAgent(m))}
       />
-      <TopicBanners
-        ledger={ledger}
-        error={error}
-        chat={chat}
-        t={t}
-        onRestoreDraft={p.setDraft}
-      />
+      <TopicBanners ledger={ledger} error={error} chat={chat} t={t} />
       <MessageArea
         chat={chat}
         showAgents={showAgents}

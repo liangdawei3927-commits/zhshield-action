@@ -125,6 +125,9 @@ export type {
   EslintFile,
   SemgrepResult,
   SemgrepOutput,
+  SemgrepError,
+  SemgrepLocation,
+  SemgrepTaintTrace,
   SemgrepDataflowTrace,
   SemgrepCodeFlow,
   SemgrepThreadFlow,
@@ -151,6 +154,7 @@ export {
 } from './tool-scope';
 export type { ScopeProfile } from './tool-scope';
 export { BUILTIN_FALLBACK_RULES } from './builtin-rules';
+export { SEMGREP_TOOL_META_BASE } from './tool-meta-presets';
 export { AuditLogger } from './audit-logger';
 export { ToolsConfigLoader } from './tools-config-loader';
 export { parseSimpleYaml } from './simple-yaml';
@@ -266,7 +270,8 @@ export {
   clearRefactorBaseline,
 } from './refactor-baseline-io';
 export type { RefactorBaselineCounts, RefactorBaselineRecord } from './refactor-baseline-io';
-export { safeReadDirEntries, expandHome, writeJsonFile } from './fs-safe';
+export { safeReadDirEntries, expandHome, writeJsonFile, parseJsonObject } from './fs-safe';
+export type { ParseJsonObjectOptions } from './fs-safe';
 export { REGENERABLE_BUILD_DIRS } from './build-artifact-dirs';
 export { NOISE_DIRS } from './noise-dirs';
 export { NODE_BUILTIN_MODULES } from './node-builtins';

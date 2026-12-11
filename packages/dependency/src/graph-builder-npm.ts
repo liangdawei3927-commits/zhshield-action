@@ -8,7 +8,7 @@ import { isRecord, readJsonSafe } from './lockfile-utils';
 import type { DependencyEdge, DependencyNode } from './types';
 import { ROOT_NODE_ID } from './types';
 import type { BuildResult, DirectDeps } from './graph-builder-shared';
-import { makeNode, trustFromIntegrity } from './graph-builder-shared';
+import { makeTransitiveNode, makeNode, trustFromIntegrity } from './graph-builder-shared';
 
 // ────────────────────────────── npm ──────────────────────────────
 
@@ -47,16 +47,7 @@ function collectNpmPackageEntry(
   const integrity = typeof meta.integrity === 'string' ? meta.integrity : undefined;
   const license = typeof meta.license === 'string' ? meta.license : undefined;
   const deprecated = typeof meta.deprecated === 'string' ? true : undefined;
-  const node = makeNode({
-    name,
-    version,
-    declaredRange: '',
-    kind: 'transitive',
-    integrity,
-    trust: trustFromIntegrity(integrity),
-    deprecated,
-    license,
-  });
+  const node = makeTransitiveNode(name, version, integrity, { deprecated, license });
   byId.set(id, node);
   if (!firstIdByName.has(name)) firstIdByName.set(name, id);
 }

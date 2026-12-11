@@ -8,7 +8,7 @@ import type {
   IssueCategory,
   AccessScope,
 } from '@zh/shared';
-import { resolveSourceScanTarget } from '@zh/shared';
+import { resolveSourceScanTarget, SEMGREP_TOOL_META_BASE } from '@zh/shared';
 import { isCommandAvailable } from './tool-available';
 import { buildAccessScope, ToolCommandResolver } from './tool-runner';
 import { resolveInjectedConfigPath } from './injected-config';
@@ -20,15 +20,9 @@ import { isSemgrepRuleArray, removeInlineRuleFile, type SemgrepRule } from './se
 const CHECK_ID_TAIL_RE = /(?:^|\.)(zhb\d+--[A-Za-z0-9._-]+)$/;
 
 const META: ToolMeta = {
-  id: 'semgrep',
-  name: 'Semgrep',
+  ...SEMGREP_TOOL_META_BASE,
   category: 'inspect',
-  priority: 'P0',
-  installMode: 'builtin',
   description: 'SAST 代码漏洞扫描（SQL 注入、XSS、CSRF、命令注入、路径遍历等）',
-  cliCommand: 'semgrep',
-  homepage: 'https://semgrep.dev',
-  license: 'LGPL-2.1',
 };
 
 /** runScanWithCleanup 的参数对象：扫描选项、命令行参数、类别、起始时间与内联规则临时文件 */

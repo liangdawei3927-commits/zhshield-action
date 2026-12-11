@@ -2,63 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { toRelativePath } from '@zh/shared';
 import type { Issue, IssueCategory, CodeFlow, CodeFlowLocation } from '@zh/shared';
 
-/** Semgrep 输出中的位置（dataflow_trace 内部复用） */
-interface SemgrepLocation {
-  path?: string;
-  start?: { line?: number; col?: number; column?: number };
-}
+/**
+ * Semgrep 输出类型统一由 `@zh/shared` 提供（单一事实源），此处仅做本包内的再导出。
+ * 真实 Semgrep JSON 把 dataflow_trace 放在 result 顶层；部分包装器会嵌到 extra 下，两处都接受。
+ */
+import type {
+  SemgrepError,
+  SemgrepLocation,
+  SemgrepOutput,
+  SemgrepResult,
+} from '@zh/shared';
 
-/** Semgrep JSON 输出中的单条结果 */
-export interface SemgrepResult {
-  check_id?: string;
-  rule?: { id?: string };
-  severity?: string;
-  path?: string;
-  start?: { line?: number; col?: number; column?: number };
-  /**
-   * taint 数据流追踪：source → intermediate_vars → sink。
-   * 真实 Semgrep JSON 把 dataflow_trace 放在 result 顶层；部分包装器会嵌到 extra 下，两处都接受。
-   */
-  dataflow_trace?: {
-    taint_source?: { location?: SemgrepLocation };
-    intermediate_vars?: Array<{ var_name?: string; location?: SemgrepLocation }>;
-    taint_sink?: { location?: SemgrepLocation };
-  };
-  extra?: {
-    severity?: string;
-    message?: string;
-    fix?: string;
-    metadata?: { fix?: string };
-    /** taint 数据流追踪（extra 嵌套变体，兼容读取） */
-    dataflow_trace?: {
-      taint_source?: { location?: SemgrepLocation };
-      intermediate_vars?: Array<{ var_name?: string; location?: SemgrepLocation }>;
-      taint_sink?: { location?: SemgrepLocation };
-    };
-    /** Semgrep 验证状态：NO_VALIDATOR / CONFIRMED / REJECTED / UNCONFIRMED */
-    validation_state?: string;
-    /** 供应链可达性信息（supply-chain mode 输出） */
-    sca_info?: {
-      reachable?: boolean;
-      sca_kind?: string;
-    };
-  };
-  message?: string;
-}
-
-/** Semgrep JSON 输出中的单条错误（如无效扫描目标、规则解析失败） */
-export interface SemgrepError {
-  code?: number;
-  level?: string;
-  type?: string;
-  message?: string;
-}
-
-/** Semgrep JSON 输出结构 */
-export interface SemgrepOutput {
-  results?: SemgrepResult[];
-  errors?: SemgrepError[];
-}
+export type { SemgrepError, SemgrepOutput, SemgrepResult };
 
 /**
  * SemgrepResultMapper — 将 Semgrep JSON 输出映射为统一的 Issue 结构

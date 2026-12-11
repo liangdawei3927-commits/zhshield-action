@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { parseJsonObject } from '@zh/shared';
 import { InjectionGuard } from './injection-guard';
 import { scanNpmThreats } from './npm-threat-scanner';
 import type { MalwareItem } from './types';
@@ -138,10 +139,7 @@ function applyDepEntries(
 /** 读取并解析 package.json；缺失或非法返回 null */
 function readPackageJson(file: string): Record<string, unknown> | null {
   try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf-8'));
-    return typeof parsed === 'object' && parsed !== null
-      ? (parsed as Record<string, unknown>)
-      : null;
+    return parseJsonObject(fs.readFileSync(file, 'utf-8'));
   } catch {
     return null;
   }

@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import type { ToolAdapter, ToolMeta, ToolResult, ToolScanOptions, Issue } from '@zh/shared';
 import { grypeMapper, resolveToolCommandDetailed, runToolOnce } from '@zh/shared';
 import type { ExecError, GrypeOutput } from './tool-output-types';
-import { buildStandardErrorResult, isToolAvailable } from './adapter-helpers';
+import { buildStandardErrorResult, isToolAvailable, runToolJson } from './adapter-helpers';
 
 // 仅失败的后台 DB 初始化（fire-and-forget，600s、不参与扫描去重）仍直连 execFile；
 // 一切"扫描/探测"调用必须走 runToolOnce（A12，见 AGENTS.md「工具调用约定」）。
@@ -105,12 +105,12 @@ export class GrypeAdapter implements ToolAdapter {
       throw new Error('grype 漏洞库未就绪（首次使用需联网下载，已后台初始化，稍后重新扫描即生效）');
     }
     // A12：经 runToolOnce 派发（运行作用域内同参只跑一次；作用域外与 execFile 等价）
-    const { stdout } = await runToolOnce(command, [source, '-o', 'json'], {
-      cwd: path.resolve(options.projectPath),
-      timeout: options.timeout || 120000,
-      maxBuffer: 20 * 1024 * 1024,
-    });
-    return JSON.parse(stdout);
+    return runToolJson<GrypeOutput>(
+      command,
+      [source, '-o', 'json'],
+      options.projectPath,
+      options.timeout || 120000,
+    );
   }
 
   private buildErrorResult(start: number, err: ExecError): ToolResult {

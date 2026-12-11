@@ -1,4 +1,4 @@
-import { semgrepMapper, toRelativePath } from '@zh/shared';
+import { semgrepMapper, toRelativePath, SEMGREP_TOOL_META_BASE } from '@zh/shared';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -13,23 +13,16 @@ import type {
 } from '@zh/shared';
 import {
   resolveToolCommandDetailed,
-  runToolOnce,
   appendScanExcludeArgs,
   resolveSourceScanTarget,
 } from '@zh/shared';
 import type { ExecError, SemgrepOutput, SemgrepResult } from './tool-output-types';
-import { buildStandardErrorResult, isToolAvailable } from './adapter-helpers';
+import { buildStandardErrorResult, isToolAvailable, runToolJson } from './adapter-helpers';
 
 const META: ToolMeta = {
-  id: 'semgrep',
-  name: 'Semgrep',
+  ...SEMGREP_TOOL_META_BASE,
   category: 'security',
-  priority: 'P0',
-  installMode: 'builtin',
   description: '自定义安全 SOP 规则扫描',
-  cliCommand: 'semgrep',
-  homepage: 'https://semgrep.dev',
-  license: 'LGPL-2.1',
 };
 
 export class SemgrepAdapter implements ToolAdapter {
@@ -139,12 +132,7 @@ export class SemgrepAdapter implements ToolAdapter {
     // 统一解析：项目本地 → ~/.zhshield/bin → PATH（裸命令只认 PATH）
     const { command } = await resolveToolCommandDetailed('semgrep', options.projectPath);
     // A12：经 runToolOnce 派发（运行作用域内同参只跑一次；作用域外与 execFile 等价）
-    const { stdout } = await runToolOnce(command, args, {
-      cwd: path.resolve(options.projectPath),
-      timeout: options.timeout || 300000,
-      maxBuffer: 20 * 1024 * 1024,
-    });
-    return JSON.parse(stdout);
+    return runToolJson<SemgrepOutput>(command, args, options.projectPath, options.timeout || 300000);
   }
 
   private buildErrorResult(start: number, err: ExecError, projectRoot?: string): ToolResult {

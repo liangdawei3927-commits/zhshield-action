@@ -33,7 +33,7 @@ import { ROOT_NODE_ID } from './types';
 import { safeJoin } from '@zh/shared';
 import { satisfiesVersion } from './adapters/lockfile-verifier';
 import type { BuildResult, DirectDeps, GraphBuildContext } from './graph-builder-shared';
-import { assembleGraph, makeNode, trustFromIntegrity } from './graph-builder-shared';
+import { assembleGraph, makeNode, makeTransitiveNode, trustFromIntegrity } from './graph-builder-shared';
 import { buildNpmLockGraph } from './graph-builder-npm';
 import {
   buildPipfileGraph,
@@ -135,14 +135,7 @@ function collectPnpmTransitives(
     const at = id.lastIndexOf('@');
     const name = id.slice(0, at);
     const version = id.slice(at + 1);
-    const node = makeNode({
-      name,
-      version,
-      declaredRange: '',
-      kind: 'transitive',
-      integrity,
-      trust: trustFromIntegrity(integrity),
-    });
+    const node = makeTransitiveNode(name, version, integrity);
     nodes.push(node);
     byId.set(id, node);
   }
@@ -235,14 +228,7 @@ function collectYarnTransitives(
     const id = `${firstKey.name}@${version}`;
     if (byId.has(id)) continue;
     const integrity = block.fields.get('integrity');
-    const node = makeNode({
-      name: firstKey.name,
-      version,
-      declaredRange: '',
-      kind: 'transitive',
-      integrity,
-      trust: trustFromIntegrity(integrity),
-    });
+    const node = makeTransitiveNode(firstKey.name, version, integrity);
     nodes.push(node);
     byId.set(id, node);
   }

@@ -12,13 +12,8 @@ export interface SmellParams {
   metric: string;
   value: number;
   threshold: number;
-  suggestion: {
-    type: string;
-    description: string;
-    priority: 'high' | 'medium' | 'low';
-    effort: 'small' | 'medium' | 'large';
-    autoFixable: boolean;
-  };
+  /** 复用 CodeSmell.suggestion 的字段形状，避免第二份同形声明漂移 */
+  suggestion: CodeSmell['suggestion'];
   endLine?: number;
   endColumn?: number;
 }

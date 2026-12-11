@@ -35,6 +35,39 @@ export function safeReadDirEntries(dir: string): fs.Dirent[] {
   }
 }
 
+/** `parseJsonObject` 的可选开关 */
+export interface ParseJsonObjectOptions {
+  /**
+   * true 时把 JSON 数组判为非法（返回 null）；默认 false，数组按普通对象处理。
+   *
+   * 存在两种调用语义：桌面端合并配置要求顶层必须是对象，安全扫描读取
+   * package.json 时不排除数组（历史行为，保持原样避免判分漂移）。
+   */
+  rejectArray?: boolean;
+}
+
+/**
+ * 解析 JSON 文本并要求顶层是对象；解析失败或顶层不是对象时返回 null。
+ *
+ * 此前 desktop 的 opencode.json 解析与 security 的 package.json 读取
+ * 各自重复同一段 `try { JSON.parse } catch { null }` 守卫，收紧到此处。
+ * 调用方各自的差异（JSONC 注释剥离、空串兜底、是否拒绝数组）留在调用方，
+ * 本函数只负责共性的「安全解析 + 顶层对象校验」。
+ */
+export function parseJsonObject(
+  text: string,
+  options: ParseJsonObjectOptions = {},
+): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    if (options.rejectArray && Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 写 JSON 文件：自动创建父目录，统一 2 空格缩进与 utf-8。
  *

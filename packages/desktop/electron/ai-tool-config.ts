@@ -8,6 +8,7 @@
  */
 
 import { t } from '@zh/i18n';
+import { parseJsonObject } from '@zh/shared';
 
 /** AI 编程工具集成配置：工具标识、通信模式与工具侧配置文件路径 */
 export interface AiToolConfig {
@@ -132,14 +133,7 @@ function parseOpenCodeConfig(raw: string | null): Record<string, unknown> | null
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:])\/\/.*$/gm, '$1')
     .trim();
-  try {
-    const parsed: unknown = JSON.parse(stripped);
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
+  return parseJsonObject(stripped, { rejectArray: true });
 }
 
 /**

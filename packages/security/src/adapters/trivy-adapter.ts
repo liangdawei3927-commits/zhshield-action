@@ -2,8 +2,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { ToolAdapter, ToolMeta, ToolResult, ToolScanOptions, Issue } from '@zh/shared';
-import { resolveToolCommandDetailed, runToolOnce, trivyMapper } from '@zh/shared';
-import { isToolAvailable } from './adapter-helpers';
+import { resolveToolCommandDetailed, trivyMapper } from '@zh/shared';
+import { isToolAvailable, runToolJson } from './adapter-helpers';
 import type { ExecError, TrivyOutput } from './tool-output-types';
 
 /**
@@ -162,12 +162,12 @@ export class TrivyAdapter implements ToolAdapter {
     this.applyLocalDbArgs(args);
     // 统一解析：项目本地 → ~/.zhshield/bin → PATH（裸命令只认 PATH）
     const { command } = await resolveToolCommandDetailed('trivy', options.projectPath);
-    const { stdout } = await runToolOnce(command, args, {
-      cwd: projectPath,
-      timeout: options.timeout || 300000,
-      maxBuffer: 20 * 1024 * 1024,
-    });
-    const output = JSON.parse(stdout);
+    const output = await runToolJson<TrivyOutput>(
+      command,
+      args,
+      projectPath,
+      options.timeout || 300000,
+    );
     return this.mapOutput(output);
   }
 

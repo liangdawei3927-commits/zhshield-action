@@ -88,6 +88,29 @@ export function makeNode(draft: {
   return node;
 }
 
+/**
+ * 构建传递依赖节点：npm packages 条目、pnpm 余量、yarn 传递块三处此前各写一遍
+ * `makeNode({ version, declaredRange: '', kind: 'transitive', integrity, trust })`，
+ * 差异只在 npm 额外带 deprecated / license。统一由本函数构造。
+ */
+export function makeTransitiveNode(
+  name: string,
+  version: string,
+  integrity: string | undefined,
+  extra?: { deprecated?: boolean; license?: string },
+): DependencyNode {
+  return makeNode({
+    name,
+    version,
+    declaredRange: '',
+    kind: 'transitive',
+    integrity,
+    trust: trustFromIntegrity(integrity),
+    deprecated: extra?.deprecated,
+    license: extra?.license,
+  });
+}
+
 /** 边：根 → 直接依赖 */
 export function buildRootEdges(
   declared: Map<string, string>,

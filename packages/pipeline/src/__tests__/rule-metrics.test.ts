@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 
 import { createRuleMetricsProvider, readDeclaredMetricKeys } from '../rule-metrics';
 import type { SopRule } from '@zh/kernel';
+import { composeRuleContext } from '../pipeline-runner-phase-helpers';
 
 /**
  * 度量提供者：把「规则声明要什么」翻译成真实测量值。
@@ -294,5 +295,30 @@ describe('createRuleMetricsProvider', () => {
       expect(readDeclaredMetricKeys(rule({ id: 'x', content: { patterns: ['a'] } }))).toEqual([]);
       expect(provider(rule({ id: 'x', content: {} }), { repoRoot })).toEqual({ metrics: {} });
     });
+  });
+});
+
+describe('composeRuleContext 指标基线', () => {
+  it('GIVEN 扫描的是仓库子目录 WHEN 仓库根有基线 THEN 继承仓库根的棘轮值', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'metric-baseline-'));
+    try {
+      mkdirSync(path.join(root, '.git'));
+      writeFileSync(
+        path.join(root, '.metric-baseline.json'),
+        JSON.stringify({
+          metrics: { 'inspect.scan.official.complexity': { functionLength: 80 } },
+        }),
+        'utf-8',
+      );
+      const sub = path.join(root, 'packages', 'desktop');
+      mkdirSync(sub, { recursive: true });
+      writeFileSync(path.join(sub, 'package.json'), '{}', 'utf-8');
+      const context = composeRuleContext(sub, 'inspect');
+      expect(context.extra?.metricBaseline).toEqual({
+        'inspect.scan.official.complexity': { functionLength: 80 },
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

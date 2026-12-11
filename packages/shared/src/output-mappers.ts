@@ -20,26 +20,58 @@ export interface EslintFile {
   }>;
 }
 
+/** Semgrep 输出中的位置：文件路径 + 起始行列（taint 链内部复用） */
+export interface SemgrepLocation {
+  path?: string;
+  start?: { line?: number; col?: number; column?: number };
+}
+
+/** Semgrep taint 追踪链：source → intermediate_vars → sink（真实 semgrep JSON 的 dataflow_trace 形态） */
+export interface SemgrepTaintTrace {
+  taint_source?: { location?: SemgrepLocation };
+  intermediate_vars?: Array<{ var_name?: string; location?: SemgrepLocation }>;
+  taint_sink?: { location?: SemgrepLocation };
+}
+
 /** Semgrep 单条匹配：规则 ID、命中位置与 extra 元信息（severity / message / fix / 污点链） */
 export interface SemgrepResult {
   check_id?: string;
+  /** 部分包装器把规则 ID 放在 rule 下 */
+  rule?: { id?: string };
+  /** 部分包装器把严重级放在顶层 */
+  severity?: string;
+  /** 部分包装器把消息放在顶层 */
+  message?: string;
   path?: string;
-  start?: { line?: number; col?: number };
+  start?: { line?: number; col?: number; column?: number };
   extra?: {
     severity?: string;
     message?: string;
     fix?: string;
-    metadata?: { description?: string };
+    metadata?: { description?: string; fix?: string };
+    /** Semgrep 验证状态：NO_VALIDATOR / CONFIRMED / REJECTED / UNCONFIRMED */
+    validation_state?: string;
+    /** 供应链可达性信息（supply-chain mode 输出） */
+    sca_info?: { reachable?: boolean; sca_kind?: string };
     /** dataflow_trace 的 extra 嵌套变体（部分包装器输出），兼容读取 */
-    dataflow_trace?: SemgrepDataflowTrace;
+    dataflow_trace?: SemgrepDataflowTrace & SemgrepTaintTrace;
   };
-  /** 污点数据流链（SARIF codeFlows 子集），仅 join_mode/trace 规则输出 */
-  dataflow_trace?: SemgrepDataflowTrace;
+  /** 污点数据流链：SARIF codeFlows 子集，或 taint_source/intermediate_vars/taint_sink 变体 */
+  dataflow_trace?: SemgrepDataflowTrace & SemgrepTaintTrace;
+}
+
+/** Semgrep 单条错误（如无效扫描目标、规则解析失败） */
+export interface SemgrepError {
+  code?: number;
+  level?: string;
+  type?: string;
+  message?: string;
 }
 
 /** Semgrep JSON 输出顶层结构：results 为规则匹配列表（缺 results 表示零匹配） */
 export interface SemgrepOutput {
   results?: SemgrepResult[];
+  errors?: SemgrepError[];
 }
 
 /** 污点数据流链容器（SARIF codeFlows 子集）：仅 join_mode / trace 类规则输出 */

@@ -5,9 +5,31 @@
  * 「ENOENT→unavailable / 部分输出→available / 否则→error」三段式都在逐字重复，
  * 仅工具名与提示语不同。收敛到此处，减少结构性重复、保证错误语义一致。
  */
+import * as path from 'node:path';
 import type { Issue, ToolResult } from '@zh/shared';
-import { resolveToolCommandDetailed } from '@zh/shared';
+import { resolveToolCommandDetailed, runToolOnce } from '@zh/shared';
 import type { ExecError } from './tool-output-types';
+
+/**
+ * 派发一次工具并把 stdout 解析为 JSON。
+ *
+ * grype / semgrep / trivy 的扫描收尾此前各写一遍
+ * `runToolOnce(..., { cwd, timeout, maxBuffer: 20MB })` + `JSON.parse(stdout)`，
+ * 只有 timeout 默认值不同。统一收在这里。
+ */
+export async function runToolJson<T>(
+  command: string,
+  args: string[],
+  projectPath: string,
+  timeout: number,
+): Promise<T> {
+  const { stdout } = await runToolOnce(command, args, {
+    cwd: path.resolve(projectPath),
+    timeout,
+    maxBuffer: 20 * 1024 * 1024,
+  });
+  return JSON.parse(stdout) as T;
+}
 
 /** 统一构造 `ToolResult.metadata`（version / duration / timestamp / fileCount 到处重复）。 */
 export function scanMeta(start: number, fileCount: number): ToolResult['metadata'] {

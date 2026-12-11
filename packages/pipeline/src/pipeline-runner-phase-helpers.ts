@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { CheckOptions, GuardReport } from '@zh/guard';
 import type { InspectionReport } from '@zh/inspect';
 import { Logger } from '@zh/kernel';
@@ -42,9 +42,30 @@ function normalizeMetricEntry(metrics: unknown): Record<string, number> | undefi
   return Object.keys(entries).length > 0 ? entries : undefined;
 }
 
+/**
+ * 从扫描根向上定位指标棘轮基线。
+ *
+ * 子目录扫描（如 `packages/desktop`）只带 package.json，基线却在 monorepo 根；
+ * 只看目标根会让 functionLength=80 这类存量峰值退回静态阈值 50 并被判红
+ * （2026-12-03 desktop 报告实锤：一条 functionLength=80 的复杂度告警没有文件
+ * 落点，却把存量当成新违规）。向上查找在仓库根（含 .git）停住：跨仓库不继承
+ * 别人的基线，嵌套仓库仍以自己的基线为准。
+ */
+function findMetricBaseline(start: string): string | undefined {
+  let dir = resolve(start);
+  for (;;) {
+    const file = join(dir, '.metric-baseline.json');
+    if (existsSync(file)) return file;
+    if (existsSync(join(dir, '.git'))) return undefined;
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
 function loadMetricBaseline(repoRoot: string): Record<string, Record<string, number>> | undefined {
-  const file = join(repoRoot, '.metric-baseline.json');
-  if (!existsSync(file)) return undefined;
+  const file = findMetricBaseline(repoRoot);
+  if (!file) return undefined;
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8')) as { metrics?: unknown };
     if (!raw || typeof raw.metrics !== 'object' || raw.metrics === null) return undefined;

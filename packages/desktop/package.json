@@ -1,6 +1,6 @@
 {
   "name": "@zh/desktop",
-  "version": "0.12.2",
+  "version": "0.13.0",
   "private": true,
   "main": "dist-electron/main.js",
   "scripts": {

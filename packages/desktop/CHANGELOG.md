@@ -1,5 +1,15 @@
 # @zh/desktop
 
+## 0.13.0
+
+### Minor Changes
+
+- feat(chat): 讨论流 M1 · 三档合流 · 取消轮数上限并自动转流水线
+- feat(desktop): 「自动」档在发言这一刻解析成该家最新最强的具体模型
+- refactor(desktop): 分类页收敛运行态接线与三分支骨架
+- refactor(engines): 收口重复的 JSON 解析、工具元数据与工具执行
+- fix(chat): 轮次任务卡按轮内联，工作台改用可读摘要
+
 ## 0.12.2
 
 ### Patch Changes
